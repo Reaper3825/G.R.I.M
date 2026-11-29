@@ -330,8 +330,8 @@ namespace {
             throw std::runtime_error("GeoSpatial config culled_screen_space_error must be positive");
         if (config.lodSensitivityMultiplier < 0.1 || config.lodSensitivityMultiplier > 8.0)
             throw std::runtime_error("GeoSpatial config lod_sensitivity_multiplier must be within [0.1, 8.0]");
-        if (config.lodTransitionLengthSeconds <= 0.0 || config.lodTransitionLengthSeconds > 5.0)
-            throw std::runtime_error("GeoSpatial config lod_transition_length_seconds must be within (0, 5.0]");
+        if (config.lodTransitionLengthSeconds < 0.0 || config.lodTransitionLengthSeconds > 5.0)
+            throw std::runtime_error("GeoSpatial config lod_transition_length_seconds must be within [0, 5.0]");
         if (config.maximumRasterScreenSpaceError <= 0.0)
             throw std::runtime_error("GeoSpatial config maximum_raster_screen_space_error must be positive");
         if (config.mainThreadLoadingTimeLimitMilliseconds < 0.0)
@@ -456,9 +456,13 @@ namespace {
         options.mainThreadLoadingTimeLimit = config.mainThreadLoadingTimeLimitMilliseconds;
         options.tileCacheUnloadTimeLimit = config.tileCacheUnloadTimeLimitMilliseconds;
         options.enableOcclusionCulling = false;
-        options.enableLodTransitionPeriod = true;
+        // Match Cesium's fade-mode culling when the transition length is zero
+        // so the hard-switch comparison isolates the fade.
+        options.enableFrustumCulling = false;
+        options.enableFogCulling = false;
         options.lodTransitionLength = static_cast<float>(config.lodTransitionLengthSeconds);
-        options.kickDescendantsWhileFadingIn = false;
+        options.enableLodTransitionPeriod = options.lodTransitionLength > 0.0f;
+        options.kickDescendantsWhileFadingIn = true;
         options.credit = std::string("Cesium Native ") + config.terrainProvider + " terrain";
         options.loadErrorCallback = [](const Cesium3DTilesSelection::TilesetLoadFailureDetails& details) {
             // Never throw from inside Cesium callbacks: individual tile/network
@@ -756,7 +760,7 @@ struct GeoSpatialRuntime::CesiumRuntimeContext final {
             if ((s_cameraDiagFrame++ % 90u) == 0) {
                 LOG_DEBUG("GeoSpatialRuntime",
                           "Cesium camera diag selected=" + std::to_string(updateResult.tilesToRenderThisFrame.size()) +
-                          " fadingOut=" + std::to_string(updateResult.tilesFadingOut.size()) +
+                          " leavingSelection=" + std::to_string(updateResult.tilesFadingOut.size()) +
                           " pos=" + formatEcef(cameraFrame.positionEcef) +
                           " dir=" + formatEcef(cameraFrame.directionEcef) +
                           " up=" + formatEcef(cameraFrame.upEcef) +
@@ -772,12 +776,18 @@ struct GeoSpatialRuntime::CesiumRuntimeContext final {
                           " sse=" + std::to_string(tileset->getOptions().maximumScreenSpaceError));
             }
         }
+        const bool transitionsEnabled = tileset->getOptions().enableLodTransitionPeriod;
         if (logFirstFrame)
-            LOG_DEBUG("GeoSpatialRuntime", "Cesium updateFrame: set frame selection");
+            LOG_DEBUG("GeoSpatialRuntime", std::string("Cesium updateFrame: set frame selection mode=") +
+                                           (transitionsEnabled ? "fade" : "hard-switch"));
+        std::vector<Cesium3DTilesSelection::Tile::ConstPointer> fadingOutTiles;
+        // With transitions disabled, Cesium uses this list to report tiles to hide immediately.
+        if (transitionsEnabled) {
+            fadingOutTiles.assign(updateResult.tilesFadingOut.begin(),
+                                  updateResult.tilesFadingOut.end());
+        }
         renderAdapter->setFrameSelection(updateResult.tilesToRenderThisFrame,
-                                         std::vector<Cesium3DTilesSelection::Tile::ConstPointer>(
-                                             updateResult.tilesFadingOut.begin(),
-                                             updateResult.tilesFadingOut.end()),
+                                         std::move(fadingOutTiles),
                                          cameraFrame.view,
                                          cameraFrame.projection);
         if (logFirstFrame)
@@ -920,6 +930,7 @@ void GeoSpatialRuntime::requestInitializeCesium()
         cesium_ = std::make_unique<CesiumRuntimeContext>(config, viewId_);
         LOG_DEBUG("GeoSpatialRuntime", "Init Cesium: attaching viewport");
         cesium_->renderAdapter->setViewportAttachment(viewportAttachment_);
+        cesium_->renderAdapter->setTileDebugEnabled(snapshot_.tile_debug_enabled);
         if (config.terrainEnabledOnStart) {
             LOG_DEBUG("GeoSpatialRuntime", "Init Cesium: creating Cesium ion terrain tileset");
             cesium_->createOrReloadTileset();
@@ -965,6 +976,7 @@ void GeoSpatialRuntime::requestReloadTileset()
 
     cesium_ = std::make_unique<CesiumRuntimeContext>(config, viewId_);
     cesium_->renderAdapter->setViewportAttachment(viewportAttachment_);
+    cesium_->renderAdapter->setTileDebugEnabled(snapshot_.tile_debug_enabled);
     if (config.terrainEnabledOnStart)
         cesium_->createOrReloadTileset();
 
@@ -1100,6 +1112,15 @@ void GeoSpatialRuntime::requestSetLodOverrideLevel(int level)
     } catch (const std::exception& error) {
         setActionFailedStatusLocked("Set LOD level", error);
     }
+}
+
+void GeoSpatialRuntime::requestSetTileDebugEnabled(bool enabled)
+{
+    std::lock_guard lock(mutex_);
+    snapshot_.tile_debug_enabled = enabled;
+    if (cesium_)
+        cesium_->renderAdapter->setTileDebugEnabled(enabled);
+    LOG_DEBUG("GeoSpatialRuntime", enabled ? "Tile debug view enabled" : "Tile debug view disabled");
 }
 
 void GeoSpatialRuntime::requestSavePointCatalog()

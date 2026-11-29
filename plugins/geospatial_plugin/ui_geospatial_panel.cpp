@@ -82,6 +82,10 @@ UIGeoSpatialPanel::UIGeoSpatialPanel()
         if (controller_)
             controller_->requestSetLodOverrideEnabled(enabled);
     });
+    tile_debug_toggle_ = std::make_shared<UIToggle>("Tile Debug", false, [this](bool enabled) {
+        if (controller_)
+            controller_->requestSetTileDebugEnabled(enabled);
+    });
     lod_level_slider_ = std::make_shared<UISlider>("LOD Target", 0.0f, 20.0f, 6.0f, [this](float level) {
         if (controller_)
             controller_->requestSetLodOverrideLevel(static_cast<int>(std::lround(level)));
@@ -267,6 +271,7 @@ void UIGeoSpatialPanel::update(const InputState& input, float dt)
 
     if (show_layer_outliner_) {
         lod_override_toggle_->update(input, dt);
+        tile_debug_toggle_->update(input, dt);
         lod_level_slider_->update(input, dt);
         return;
     }
@@ -303,7 +308,9 @@ bool UIGeoSpatialPanel::drawOverlay(OverlayRenderer& renderer)
                       "Cesium Native Viewport",
                       UITheme::Colors::TextHeader);
     renderer.drawText({position.x + kPad, headerY + 20.0f},
-                      "Click the globe to capture a WGS84 location for the geometry editor.",
+                      snapshot_.tile_debug_enabled
+                          ? "Colors cycle by LOD. Shades distinguish neighboring tiles."
+                          : "Click the globe to capture a WGS84 location for the geometry editor.",
                       UITheme::Colors::TextSecondary);
 
     renderer.drawRoundedBorder({position.x + kPad - 1.0f, viewportY - 1.0f},
@@ -355,6 +362,7 @@ bool UIGeoSpatialPanel::drawOverlay(OverlayRenderer& renderer)
 
     if (show_layer_outliner_) {
         lod_override_toggle_->drawOverlay(renderer, position);
+        tile_debug_toggle_->drawOverlay(renderer, position);
         lod_level_slider_->drawOverlay(renderer, position);
         const std::string observedLevel = snapshot_.observed_lod_level >= 0
             ? std::to_string(snapshot_.observed_lod_level)
@@ -479,8 +487,11 @@ void UIGeoSpatialPanel::layoutControls()
     const float fieldX = sideX + 96.0f;
     const float fieldW = kSidePanelW - 110.0f;
     const float viewportY = position.y + titleBarHeight + kPad + 44.0f;
+    const float toggleWidth = (kSidePanelW - 24.0f - kControlGap) * 0.5f;
     lod_override_toggle_->setPosition(sideX + 12.0f, viewportY + 62.0f);
-    lod_override_toggle_->setSize(kSidePanelW - 24.0f, 40.0f);
+    lod_override_toggle_->setSize(toggleWidth, 40.0f);
+    tile_debug_toggle_->setPosition(sideX + 12.0f + toggleWidth + kControlGap, viewportY + 62.0f);
+    tile_debug_toggle_->setSize(toggleWidth, 40.0f);
     lod_level_slider_->setPosition(sideX + 12.0f, viewportY + 102.0f);
     lod_level_slider_->setSize(kSidePanelW - 24.0f, 48.0f);
     layer_outliner_position_ = {sideX + 12.0f, viewportY + 178.0f};
@@ -648,6 +659,7 @@ void UIGeoSpatialPanel::drawLayerOutliner(OverlayRenderer& renderer) const
 void UIGeoSpatialPanel::syncEditors()
 {
     lod_override_toggle_->setState(snapshot_.lod_override_enabled);
+    tile_debug_toggle_->setState(snapshot_.tile_debug_enabled);
     lod_level_slider_->setValue(static_cast<float>(snapshot_.lod_override_level));
 
     std::vector<std::string> nextGroupOptions{"<new group>"};

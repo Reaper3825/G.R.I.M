@@ -74,9 +74,13 @@ void main()
         discard;
     }
 
-    float fade = u_textureParams.y;
-    if (fade < 0.999 && fade < bayer4(gl_FragCoord.xy)) {
-        discard;
+    float transitionProgress = u_textureParams.y;
+    bool fadingOut = u_textureParams.w > 0.5;
+    if (fadingOut || transitionProgress < 1.0) {
+        bool incomingPixel = bayer4(gl_FragCoord.xy) <= transitionProgress;
+        if (incomingPixel == fadingOut) {
+            discard;
+        }
     }
     if (imagery.a <= 0.02) {
         discard;

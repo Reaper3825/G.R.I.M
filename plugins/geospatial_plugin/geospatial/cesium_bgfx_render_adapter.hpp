@@ -49,6 +49,7 @@ public:
     void setViewportAttachment(std::weak_ptr<UINative3DViewportAttachment> attachment);
     void setGlobeTexturePath(std::string texturePath);
     void setRasterOverlayOpacities(std::vector<float> opacities);
+    void setTileDebugEnabled(bool enabled);
     void setFrameSelection(std::vector<Cesium3DTilesSelection::Tile::ConstPointer> tiles,
                            std::vector<Cesium3DTilesSelection::Tile::ConstPointer> fadingOutTiles,
                            glm::dmat4 view,
@@ -104,6 +105,7 @@ private:
     std::vector<CesiumBgfxPointMarker> pointMarkers_;
     std::vector<CesiumBgfxAreaShape> areaShapes_;
     std::vector<float> rasterOverlayOpacities_;
+    bool tileDebugEnabled_ = false;
     glm::dmat4 view_ = glm::dmat4(1.0);
     glm::dmat4 projection_ = glm::dmat4(1.0);
     mutable std::mutex mutex_;

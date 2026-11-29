@@ -17,7 +17,6 @@ namespace {
     constexpr double kFineOrbitRadiansPerPixel = 0.0015;
     constexpr double kWheelZoomStep = 0.12;
     constexpr double kRadiansEpsilon = 1.0e-8;
-    constexpr double kPoleViewThreshold = 0.98;
     constexpr double kDynamicNearPlaneAltitudeFraction = 0.02;
     constexpr double kDynamicNearPlaneMaxAltitudeFraction = 0.5;
     constexpr double kDynamicFarPlaneHorizonMargin = 1.25;
@@ -116,8 +115,9 @@ void UICamera::setZoomLimits(const UICameraZoomLimits& limits)
 void UICamera::resetOrbit()
 {
     const CesiumGeospatial::Cartographic home = homeCartographic();
-    yawRadians_ = home.longitude;
-    pitchRadians_ = home.latitude;
+    const glm::dquat longitude = glm::angleAxis(home.longitude, glm::dvec3(0.0, 0.0, 1.0));
+    const glm::dquat latitude = glm::angleAxis(-home.latitude, glm::dvec3(0.0, 1.0, 0.0));
+    orbitOrientation_ = glm::normalize(longitude * latitude);
     orbitDistanceMeters_ = defaultOrbitDistanceMeters();
     orbitTargetEastMeters_ = 0.0;
     orbitTargetNorthMeters_ = 0.0;
@@ -143,26 +143,63 @@ void UICamera::setOrbitDistanceMeters(double distanceMeters)
     clampOrbitDistance();
 }
 
-void UICamera::orbitByRadians(double yawDeltaRadians, double pitchDeltaRadians)
+void UICamera::orbitByRadians(double horizontalRadians, double verticalRadians)
 {
-    yawRadians_ += yawDeltaRadians;
-    pitchRadians_ += pitchDeltaRadians;
+    const double angle = std::hypot(horizontalRadians, verticalRadians);
+    if (angle == 0.0)
+        return;
+
+    // Rotate the whole camera frame in screen space so the drag axes stay
+    // continuous when crossing a pole.
+    const glm::dvec3 axis(0.0, -verticalRadians / angle, horizontalRadians / angle);
+    orbitOrientation_ = glm::normalize(orbitOrientation_ * glm::angleAxis(angle, axis));
 }
 
-void UICamera::panByMeters(double eastMeters, double northMeters)
+void UICamera::panByMeters(double horizontalMeters, double verticalMeters)
 {
-    orbitByRadians(eastMeters / std::max(orbitDistanceMeters_, 1.0), northMeters / std::max(orbitDistanceMeters_, 1.0));
+    const double distance = std::max(orbitDistanceMeters_, 1.0);
+    orbitByRadians(horizontalMeters / distance, verticalMeters / distance);
+}
+
+glm::dvec3 UICamera::orbitRadialDirection() const
+{
+    return orbitOrientation_ * glm::dvec3(1.0, 0.0, 0.0);
+}
+
+double UICamera::yawRadians() const
+{
+    const glm::dvec3 radial = orbitRadialDirection();
+    return std::atan2(radial.y, radial.x);
+}
+
+double UICamera::pitchRadians() const
+{
+    const glm::dvec3 radial = orbitRadialDirection();
+    return std::atan2(radial.z, std::hypot(radial.x, radial.y));
+}
+
+double UICamera::mouseDragScale() const
+{
+    const double maxRadius = wgs84().getMaximumRadius();
+    const auto surface = wgs84().scaleToGeocentricSurface(orbitRadialDirection());
+    const double surfaceRadius = surface ? glm::length(*surface) : maxRadius;
+    const double distanceToSurface = orbitDistanceMeters_ + std::max(0.0, maxRadius - surfaceRadius);
+    const double surfaceMetersPerPixel = 2.0 * distanceToSurface *
+        std::tan(frustum_.verticalFovRadians * 0.5) / static_cast<double>(frustum_.viewportHeight);
+
+    // Use the view's ground scale up close and preserve the established speed cap.
+    return std::clamp(surfaceMetersPerPixel / (surfaceRadius * kOrbitRadiansPerPixel), 0.0, 1.0);
 }
 
 void UICamera::orbitByPixels(double deltaX, double deltaY, bool fineControl)
 {
-    const double scale = fineControl ? kFineOrbitRadiansPerPixel : kOrbitRadiansPerPixel;
-    orbitByRadians(-deltaX * scale, -deltaY * scale);
+    const double scale = mouseDragScale() * (fineControl ? kFineOrbitRadiansPerPixel : kOrbitRadiansPerPixel);
+    orbitByRadians(-deltaX * scale, deltaY * scale);
 }
 
 void UICamera::panByPixels(double deltaX, double deltaY, bool fineControl)
 {
-    const double scale = orbitDistanceMeters_ * (fineControl ? 0.0002 : 0.0008);
+    const double scale = mouseDragScale() * orbitDistanceMeters_ * (fineControl ? 0.0002 : 0.0008);
     panByMeters(-deltaX * scale, deltaY * scale);
 }
 
@@ -186,34 +223,16 @@ UICameraFrame UICamera::frame() const
         throw std::runtime_error("UICamera orbit distance must be positive before frame evaluation");
 
     const double cameraRadius = wgs84().getMaximumRadius() + orbitDistanceMeters_;
-    const double cosPitch = std::cos(pitchRadians_);
-    const glm::dvec3 radialDirection = normalizeOrThrow(
-        glm::dvec3(
-            cosPitch * std::cos(yawRadians_),
-            cosPitch * std::sin(yawRadians_),
-            std::sin(pitchRadians_)),
-        "UICamera turntable radial direction is degenerate");
+    const glm::dvec3 radialDirection = orbitRadialDirection();
     const glm::dvec3 globeCenter{0.0, 0.0, 0.0};
     const glm::dvec3 cameraPosition = radialDirection * cameraRadius;
-    const glm::dvec3 direction = normalizeOrThrow(globeCenter - cameraPosition, "UICamera direction is degenerate");
-
-    glm::dvec3 referenceUp{0.0, 0.0, 1.0};
-    if (std::abs(glm::dot(direction, referenceUp)) > kPoleViewThreshold) {
-        referenceUp = normalizeOrThrow(
-            glm::dvec3(-std::sin(yawRadians_), std::cos(yawRadians_), 0.0),
-            "UICamera pole reference up is degenerate");
-    }
-
-    glm::dvec3 right = glm::cross(direction, referenceUp);
-    if (glm::length(right) < kRadiansEpsilon)
-        right = glm::dvec3{1.0, 0.0, 0.0};
-    else
-        right = glm::normalize(right);
-    const glm::dvec3 up = glm::normalize(glm::cross(right, direction));
+    const glm::dvec3 direction = -radialDirection;
+    const glm::dvec3 right = orbitOrientation_ * glm::dvec3(0.0, 1.0, 0.0);
+    const glm::dvec3 up = orbitOrientation_ * glm::dvec3(0.0, 0.0, 1.0);
 
     const std::optional<glm::dvec3> targetSurface = wgs84().scaleToGeodeticSurface(cameraPosition);
     if (!targetSurface)
-        throw std::runtime_error("UICamera turntable camera position cannot be projected to WGS84");
+        throw std::runtime_error("UICamera orbit position cannot be projected to WGS84");
 
     UICameraFrustum frameFrustum = frustumForCameraRadius(frustum_, cameraRadius);
     const double aspect = static_cast<double>(frameFrustum.viewportWidth) / static_cast<double>(frameFrustum.viewportHeight);
@@ -233,8 +252,8 @@ UICameraFrame UICamera::frame() const
     result.frustum = frameFrustum;
     result.view = glm::lookAt(cameraPosition, globeCenter, up);
     result.projection = glm::perspective(frameFrustum.verticalFovRadians, aspect, frameFrustum.nearPlaneMeters, frameFrustum.farPlaneMeters);
-    result.yawRadians = yawRadians_;
-    result.pitchRadians = pitchRadians_;
+    result.yawRadians = yawRadians();
+    result.pitchRadians = pitchRadians();
     result.orbitDistanceMeters = orbitDistanceMeters_;
     result.altitudeMeters = result.cameraCartographic.height;
     return result;

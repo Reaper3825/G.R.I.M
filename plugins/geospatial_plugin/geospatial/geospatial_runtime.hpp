@@ -27,6 +27,7 @@ public:
     void requestSetLayerOpacity(const std::string& id, float opacity) override;
     void requestSetLodOverrideEnabled(bool enabled) override;
     void requestSetLodOverrideLevel(int level) override;
+    void requestSetTileDebugEnabled(bool enabled) override;
     void requestUpsertGroup(const std::string& originalId,
                             const std::string& name,
                             const std::string& color) override;

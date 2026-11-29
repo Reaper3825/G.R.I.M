@@ -15,7 +15,9 @@
 #include <Cesium3DTilesSelection/BoundingVolume.h>
 #include <Cesium3DTilesSelection/TileContent.h>
 #include <Cesium3DTilesSelection/TileID.h>
+#include <CesiumGeometry/OctreeTileID.h>
 #include <CesiumGeometry/QuadtreeTileID.h>
+#include <CesiumGeometry/Transforms.h>
 #include <Cesium3DTilesSelection/TileLoadResult.h>
 #include <Cesium3DTilesSelection/ViewUpdateResult.h>
 #include <CesiumAsync/AsyncSystem.h>
@@ -47,6 +49,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -136,9 +139,9 @@ namespace {
     };
 
     struct GpuPrimitive {
-        bgfx::VertexBufferHandle vertexBuffer = BGFX_INVALID_HANDLE;
-        bgfx::IndexBufferHandle indexBuffer = BGFX_INVALID_HANDLE;
+        uint32_t firstVertex = 0;
         uint32_t vertexCount = 0;
+        uint32_t firstIndex = 0;
         uint32_t indexCount = 0;
         glm::dmat4 transform = glm::dmat4(1.0);
         uint32_t surfaceID = 0;
@@ -164,11 +167,14 @@ namespace {
         glm::dvec2 translation{0.0, 0.0};
         glm::dvec2 scale{1.0, 1.0};
         bool clipToUnitUv = false;
-        float fadeAlpha = 1.0f;
+        float transitionProgress = 1.0f;
         float opacity = 1.0f;
+        bool fadingOut = false;
     };
 
     struct TileGpuResources {
+        bgfx::VertexBufferHandle vertexBuffer = BGFX_INVALID_HANDLE;
+        bgfx::IndexBufferHandle indexBuffer = BGFX_INVALID_HANDLE;
         std::vector<GpuPrimitive> primitives;
         std::vector<GpuTexture> textures;
         mutable std::mutex rasterAttachmentsMutex;
@@ -211,18 +217,6 @@ namespace {
         }
     }
 
-    void destroyGpuPrimitive(GpuPrimitive& primitive) noexcept
-    {
-        if (bgfx::isValid(primitive.vertexBuffer)) {
-            GRIM::Render::destroy(primitive.vertexBuffer);
-            primitive.vertexBuffer = BGFX_INVALID_HANDLE;
-        }
-        if (bgfx::isValid(primitive.indexBuffer)) {
-            GRIM::Render::destroy(primitive.indexBuffer);
-            primitive.indexBuffer = BGFX_INVALID_HANDLE;
-        }
-    }
-
     void destroyTileResources(TileGpuResources* resources) noexcept
     {
         if (!resources)
@@ -232,8 +226,10 @@ namespace {
         auto registryIt = std::remove(g_tileResourcesRegistry.begin(), g_tileResourcesRegistry.end(), resources);
         g_tileResourcesRegistry.erase(registryIt, g_tileResourcesRegistry.end());
 
-        for (GpuPrimitive& primitive : resources->primitives)
-            destroyGpuPrimitive(primitive);
+        if (bgfx::isValid(resources->vertexBuffer))
+            GRIM::Render::destroy(resources->vertexBuffer);
+        if (bgfx::isValid(resources->indexBuffer))
+            GRIM::Render::destroy(resources->indexBuffer);
         for (GpuTexture& texture : resources->textures)
             destroyTexture(texture);
         delete resources;
@@ -1099,6 +1095,10 @@ namespace {
             return resources;
 
         resources->images = buildImages(*model);
+        // Cesium selects tiles in Z-up ECEF, but the terrain glTF node is Y-up.
+        // Apply the up-axis before visiting nodes so it also rotates their translations.
+        const glm::dmat4 modelTransform = tileTransform * CesiumGeometry::Transforms::getUpAxisTransform(
+            tileLoadResult.glTFUpAxis, CesiumGeometry::Axis::Z);
         uint32_t surfaceID = 0;
         model->forEachPrimitiveInScene(model->scene,
             [&](const CesiumGltf::Model& gltf,
@@ -1106,7 +1106,7 @@ namespace {
                 const CesiumGltf::Mesh&,
                 const CesiumGltf::MeshPrimitive& primitive,
                 const glm::dmat4& nodeTransform) {
-                    std::vector<CpuPrimitive> primitiveVariants = buildPrimitiveVariants(gltf, primitive, tileTransform * nodeTransform, surfaceID++);
+                    std::vector<CpuPrimitive> primitiveVariants = buildPrimitiveVariants(gltf, primitive, modelTransform * nodeTransform, surfaceID++);
                     for (CpuPrimitive& primitiveVariant : primitiveVariants)
                         resources->primitives.push_back(std::move(primitiveVariant));
                 });
@@ -1160,6 +1160,24 @@ namespace {
         return vertexBuffer;
     }
 
+    bgfx::IndexBufferHandle createIndexBuffer(const std::vector<uint32_t>& indices)
+    {
+        const bgfx::Memory* indexMemory = GRIM::Render::copy(indices.data(),
+                                                            static_cast<uint32_t>(indices.size() * sizeof(uint32_t)));
+        bgfx::IndexBufferHandle indexBuffer = GRIM::Render::createIndexBuffer(indexMemory, BGFX_BUFFER_INDEX32);
+        if (!bgfx::isValid(indexBuffer)) {
+            const bgfx::Stats* stats = GRIM::Render::getStats();
+            const bgfx::Caps* caps = GRIM::Render::getCaps();
+            if (!stats || !caps)
+                throw std::runtime_error("CesiumBgfxRenderAdapter failed to create index buffer and resource statistics are unavailable");
+            const std::string message = "CesiumBgfxRenderAdapter failed to create index buffer: indexBuffers=" +
+                                        std::to_string(stats->numIndexBuffers) + "/" + std::to_string(caps->limits.maxIndexBuffers);
+            LOG_ERROR("CesiumBgfxRenderAdapter", message);
+            throw std::runtime_error(message);
+        }
+        return indexBuffer;
+    }
+
     TileGpuResources* createGpuResources(LoadTileResources* loadResources)
     {
         if (!loadResources)
@@ -1175,13 +1193,24 @@ namespace {
                 resources->textures.push_back(texture);
             }
 
+            // UV variants retain their own vertex data and use ranges of the tile's buffers.
+            constexpr size_t maxVertices = std::numeric_limits<uint32_t>::max() / sizeof(CesiumBgfxVertex);
+            constexpr size_t maxIndices = std::numeric_limits<uint32_t>::max() / sizeof(uint32_t);
+            std::vector<CesiumBgfxVertex> vertices;
+            std::vector<uint32_t> indices;
             resources->primitives.reserve(loadResources->primitives.size());
             for (const CpuPrimitive& cpuPrimitive : loadResources->primitives) {
                 if (cpuPrimitive.vertices.empty() || cpuPrimitive.indices.empty())
                     continue;
+                if (cpuPrimitive.vertices.size() > maxVertices - vertices.size() ||
+                    cpuPrimitive.indices.size() > maxIndices - indices.size()) {
+                    throw std::runtime_error("Cesium tile exceeds bgfx buffer size limits");
+                }
 
                 GpuPrimitive primitive;
+                primitive.firstVertex = static_cast<uint32_t>(vertices.size());
                 primitive.vertexCount = static_cast<uint32_t>(cpuPrimitive.vertices.size());
+                primitive.firstIndex = static_cast<uint32_t>(indices.size());
                 primitive.indexCount = static_cast<uint32_t>(cpuPrimitive.indices.size());
                 primitive.transform = cpuPrimitive.transform;
                 primitive.surfaceID = cpuPrimitive.surfaceID;
@@ -1192,30 +1221,20 @@ namespace {
                 primitive.doubleSided = cpuPrimitive.doubleSided;
                 primitive.translucent = cpuPrimitive.translucent;
 
-                primitive.vertexBuffer = createVertexBuffer(cpuPrimitive.vertices);
-
-                const bgfx::Memory* indexMemory = GRIM::Render::copy(cpuPrimitive.indices.data(),
-                                                             static_cast<uint32_t>(cpuPrimitive.indices.size() * sizeof(uint32_t)));
-                primitive.indexBuffer = GRIM::Render::createIndexBuffer(indexMemory, BGFX_BUFFER_INDEX32);
-                if (!bgfx::isValid(primitive.indexBuffer)) {
-                    const bgfx::Stats* stats = GRIM::Render::getStats();
-                    const bgfx::Caps* caps = GRIM::Render::getCaps();
-                    if (!stats || !caps)
-                        throw std::runtime_error("CesiumBgfxRenderAdapter failed to create index buffer and resource statistics are unavailable");
-                    const std::string message = "CesiumBgfxRenderAdapter failed to create index buffer: indexBuffers=" +
-                                                std::to_string(stats->numIndexBuffers) + "/" + std::to_string(caps->limits.maxIndexBuffers);
-                    LOG_ERROR("CesiumBgfxRenderAdapter", message);
-                    throw std::runtime_error(message);
-                }
-
+                vertices.insert(vertices.end(), cpuPrimitive.vertices.begin(), cpuPrimitive.vertices.end());
+                indices.insert(indices.end(), cpuPrimitive.indices.begin(), cpuPrimitive.indices.end());
                 resources->primitives.push_back(primitive);
             }
+            if (!resources->primitives.empty()) {
+                resources->vertexBuffer = createVertexBuffer(vertices);
+                resources->indexBuffer = createIndexBuffer(indices);
+            }
+            registerTileResources(resources);
         } catch (...) {
             destroyTileResources(resources);
             throw;
         }
 
-        registerTileResources(resources);
         return resources;
     }
 
@@ -1236,6 +1255,42 @@ namespace {
         for (int column = 0; column < 4; ++column)
             converted[column][2] = projection[column][2] * 0.5 + projection[column][3] * 0.5;
         return converted;
+    }
+
+    std::array<float, 4> tileDebugColor(const Cesium3DTilesSelection::Tile& tile)
+    {
+        constexpr std::array<std::array<float, 3>, 6> levelColors{{
+            {0.34f, 0.61f, 1.00f}, // Blue
+            {0.23f, 0.87f, 0.89f}, // Cyan
+            {0.52f, 0.93f, 0.33f}, // Green
+            {1.00f, 0.79f, 0.24f}, // Amber
+            {1.00f, 0.44f, 0.37f}, // Coral
+            {0.85f, 0.56f, 1.00f}  // Violet
+        }};
+        constexpr std::array<float, 4> tileShades{1.00f, 0.72f, 0.56f, 0.86f};
+
+        const auto& id = tile.getTileID();
+        const auto* quadtreeID = std::get_if<CesiumGeometry::QuadtreeTileID>(&id);
+        if (const auto* upsampled = std::get_if<CesiumGeometry::UpsampledQuadtreeNode>(&id))
+            quadtreeID = &upsampled->tileID;
+
+        uint32_t level = 0;
+        size_t shadeIndex = 0;
+        if (quadtreeID) {
+            level = quadtreeID->level;
+            shadeIndex = (quadtreeID->x & 1u) + 2u * (quadtreeID->y & 1u);
+        } else if (const auto* octreeID = std::get_if<CesiumGeometry::OctreeTileID>(&id)) {
+            level = octreeID->level;
+            shadeIndex = ((octreeID->x ^ octreeID->z) & 1u) + 2u * (octreeID->y & 1u);
+        } else {
+            for (const auto* parent = tile.getParent(); parent; parent = parent->getParent())
+                ++level;
+            shadeIndex = std::hash<std::string>{}(std::get<std::string>(id)) % tileShades.size();
+        }
+
+        const auto& rgb = levelColors[level % levelColors.size()];
+        const float shade = tileShades[shadeIndex];
+        return {rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0f};
     }
 
     // Base-layer material: the tile's own glTF texture when it has one,
@@ -1308,9 +1363,8 @@ CesiumBgfxRenderAdapter::CesiumBgfxRenderAdapter(bgfx::ViewId viewId)
     // Bumped with every rendering change so a run's log proves which adapter
     // revision the binary actually contains.
     LOG_DEBUG("CesiumBgfxRenderAdapter",
-              "Adapter revision r5: authoritative single-pass raster imagery, no terrain face culling, "
-              "rect-based generated UVs with axis-distance pole repair, sticky globe texture; "
-              "expects projected imagery coverage; resource limits vertex=" +
+              "Adapter revision r9: complementary LOD fades with terrain glTF up-axis, "
+              "resource limits vertex=" +
               std::to_string(caps->limits.maxVertexBuffers) +
               " index=" + std::to_string(caps->limits.maxIndexBuffers) +
               " texture=" + std::to_string(caps->limits.maxTextures));
@@ -1342,6 +1396,12 @@ void CesiumBgfxRenderAdapter::setRasterOverlayOpacities(std::vector<float> opaci
     }
     std::lock_guard lock(mutex_);
     rasterOverlayOpacities_ = std::move(opacities);
+}
+
+void CesiumBgfxRenderAdapter::setTileDebugEnabled(bool enabled)
+{
+    std::lock_guard lock(mutex_);
+    tileDebugEnabled_ = enabled;
 }
 
 void CesiumBgfxRenderAdapter::setFrameSelection(std::vector<Cesium3DTilesSelection::Tile::ConstPointer> tiles,
@@ -1531,6 +1591,7 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
     std::vector<CesiumBgfxPointMarker> pointMarkers;
     std::vector<CesiumBgfxAreaShape> areaShapes;
     std::vector<float> rasterOverlayOpacities;
+    bool tileDebugEnabled;
     std::shared_ptr<UINative3DViewportAttachment> attachment;
     std::string globeTexturePath;
     {
@@ -1542,6 +1603,7 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
         pointMarkers = pointMarkers_;
         areaShapes = areaShapes_;
         rasterOverlayOpacities = rasterOverlayOpacities_;
+        tileDebugEnabled = tileDebugEnabled_;
         attachment = viewportAttachment_.lock();
         globeTexturePath = globeTexturePath_;
     }
@@ -1570,22 +1632,23 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
     const float lightParams[4] = {0.75f, 0.38f, 0.0f, 0.0f};
     const float colorParams[4] = {1.0f, 1.0f, 0.0f, 0.0f};
     const float surfaceParams[4] = {0.12f, 0.72f, 0.035f, 0.035f};
+    const float debugLightParams[4] = {0.0f, 1.0f, 0.0f, 0.0f};
+    const float debugSurfaceParams[4] = {0.0f, 1.0f, 0.0f, 0.0f};
 
-    auto submitPrimitive = [&](const GpuPrimitive& primitive, const RenderMaterial& material, uint64_t state) {
+    auto submitPrimitive = [&](const TileGpuResources& resources,
+                               const GpuPrimitive& primitive,
+                               const RenderMaterial& material,
+                               uint64_t state) {
         if (!bgfx::isValid(material.texture))
             return false;
-        if (!bgfx::isValid(primitive.vertexBuffer))
-            throw std::runtime_error("CesiumBgfxRenderAdapter submitPrimitive received invalid vertex buffer");
-        if (!bgfx::isValid(primitive.indexBuffer))
-            throw std::runtime_error("CesiumBgfxRenderAdapter submitPrimitive received invalid index buffer");
         if (primitive.vertexCount == 0 || primitive.indexCount == 0)
             throw std::runtime_error("CesiumBgfxRenderAdapter submitPrimitive received empty primitive");
 
         float modelMatrix[16];
         matrixToFloatColumnMajor(view * primitive.transform, modelMatrix);
         GRIM::Render::setTransform(modelMatrix);
-        GRIM::Render::setVertexBuffer(0, primitive.vertexBuffer, 0, primitive.vertexCount);
-        GRIM::Render::setIndexBuffer(primitive.indexBuffer, 0, primitive.indexCount);
+        GRIM::Render::setVertexBuffer(0, resources.vertexBuffer, primitive.firstVertex, primitive.vertexCount);
+        GRIM::Render::setIndexBuffer(resources.indexBuffer, primitive.firstIndex, primitive.indexCount);
         const float baseColorFactor[4] = {
             material.baseColorFactor[0],
             material.baseColorFactor[1],
@@ -1600,19 +1663,21 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
         };
         const float textureParams[4] = {
             material.clipToUnitUv ? 1.0f : 0.0f,
-            material.fadeAlpha,
+            material.transitionProgress,
             material.opacity,
-            0.0f
+            material.fadingOut ? 1.0f : 0.0f
         };
 
         GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::LightDir), lightDir);
-        GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::LightParams), lightParams);
+        GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::LightParams),
+                                  tileDebugEnabled ? debugLightParams : lightParams);
         GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::BaseColorFactor), baseColorFactor);
         GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::OverlayTransform), overlayTransform);
         GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::TextureParams), textureParams);
         GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::CameraPos), cameraPos);
         GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::ColorParams), colorParams);
-        GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::SurfaceParams), surfaceParams);
+        GRIM::Render::setUniform(cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::SurfaceParams),
+                                  tileDebugEnabled ? debugSurfaceParams : surfaceParams);
         GRIM::Render::setTexture(0, cesiumShadersGetUniform(g_shaderState, CesiumShaderUniform::ImagerySampler), material.texture);
 
         if (primitive.doubleSided)
@@ -1625,27 +1690,38 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
     bool submitted = false;
     size_t baseDrawCount = 0;
     size_t overlayDrawCount = 0;
-    auto submitTile = [&](const Cesium3DTilesSelection::Tile& tile, float fadeAlpha) {
+    size_t tilesWithoutBuffers = 0;
+    auto submitTile = [&](const Cesium3DTilesSelection::Tile& tile, float transitionProgress, bool fadingOut) {
         std::lock_guard registryLock(g_tileResourcesRegistryMutex);
         TileGpuResources* resources = tileResources(tile);
-        if (!resources || !isRegisteredTileResources(resources))
+        if (!resources || !isRegisteredTileResources(resources) ||
+            !bgfx::isValid(resources->vertexBuffer) || !bgfx::isValid(resources->indexBuffer)) {
+            ++tilesWithoutBuffers;
             return;
+        }
 
+        RenderMaterial debugMaterial;
+        if (tileDebugEnabled) {
+            debugMaterial.texture = g_whiteTexture;
+            debugMaterial.baseColorFactor = tileDebugColor(tile);
+        }
         for (const GpuPrimitive& primitive : resources->primitives) {
-            if (!bgfx::isValid(primitive.vertexBuffer) || !bgfx::isValid(primitive.indexBuffer))
-                continue;
             if (primitive.requiresRasterOverlay) {
+                if (tileDebugEnabled)
+                    continue;
                 for (RenderMaterial rasterMaterial : rasterMaterialsForPrimitive(*resources, primitive, rasterOverlayOpacities)) {
-                    rasterMaterial.fadeAlpha = fadeAlpha;
-                    if (submitPrimitive(primitive, rasterMaterial, kRasterCompositeState)) {
+                    rasterMaterial.transitionProgress = transitionProgress;
+                    rasterMaterial.fadingOut = fadingOut;
+                    if (submitPrimitive(*resources, primitive, rasterMaterial, kRasterCompositeState)) {
                         submitted = true;
                         ++overlayDrawCount;
                     }
                 }
             } else {
-                RenderMaterial material = materialForPrimitive(*resources, primitive);
-                material.fadeAlpha = fadeAlpha;
-                if (submitPrimitive(primitive, material,
+                RenderMaterial material = tileDebugEnabled ? debugMaterial : materialForPrimitive(*resources, primitive);
+                material.transitionProgress = transitionProgress;
+                material.fadingOut = fadingOut;
+                if (submitPrimitive(*resources, primitive, material,
                                     primitive.translucent ? kAlphaState : kOpaqueState)) {
                     submitted = true;
                     ++baseDrawCount;
@@ -1664,21 +1740,18 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
     static uint32_t s_diagFrame = 0;
     const bool diagFrameDue = (s_diagFrame++ % 300u) == 0;
 
-    // Selected tiles first (fade percentage 0->1 is their opacity), then
-    // fading-out tiles on top. For fading-out tiles Cesium's percentage is
-    // transition *progress* (0 = just started fading, 1 = gone), so their
-    // opacity is the inverse. Drawing old tiles last means they keep covering
-    // the new ones at equal depth until the dither reveals the replacement.
+    // Cesium advances both groups from 0 to 1. The shader uses the group
+    // to choose which side of the same screen-space threshold to keep.
     for (const Cesium3DTilesSelection::Tile::ConstPointer& tilePointer : tiles) {
         if (tilePointer)
-            submitTile(*tilePointer, tileFadePercentage(*tilePointer));
+            submitTile(*tilePointer, tileFadePercentage(*tilePointer), false);
     }
     for (const Cesium3DTilesSelection::Tile::ConstPointer& tilePointer : fadingOutTiles) {
         if (!tilePointer)
             continue;
-        const float fadeAlpha = 1.0f - tileFadePercentage(*tilePointer);
-        if (fadeAlpha > 0.004f)
-            submitTile(*tilePointer, fadeAlpha);
+        const float transitionProgress = tileFadePercentage(*tilePointer);
+        if (transitionProgress < 1.0f)
+            submitTile(*tilePointer, transitionProgress, true);
     }
 
     size_t areaDrawCount = 0;
@@ -1925,14 +1998,20 @@ void CesiumBgfxRenderAdapter::render(uint32_t)
         }
     }
 
-    // Every surface contributes exactly one authoritative draw: raster
-    // imagery when attached, otherwise its glTF/globe base material.
     if (diagFrameDue) {
+        const bgfx::Stats* stats = GRIM::Render::getStats();
+        const std::string bufferUsage = stats
+            ? " vertexBuffers=" + std::to_string(stats->numVertexBuffers) +
+              " indexBuffers=" + std::to_string(stats->numIndexBuffers)
+            : "";
         LOG_DEBUG("CesiumBgfxRenderAdapter",
                   "render passes base=" + std::to_string(baseDrawCount) +
                   " overlay=" + std::to_string(overlayDrawCount) +
                   " tiles=" + std::to_string(tiles.size()) +
                   " fadingOut=" + std::to_string(fadingOutTiles.size()) +
+                  " tilesWithoutBuffers=" + std::to_string(tilesWithoutBuffers) +
+                  " tileDebug=" + std::to_string(tileDebugEnabled) +
+                  bufferUsage +
                   " markersVisible=" + std::to_string(pointMarkers.size()) +
                   " markersPrepared=" + std::to_string(preparedMarkers.size()) +
                   " areasVisible=" + std::to_string(areaShapes.size()) +

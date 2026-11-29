@@ -53,6 +53,7 @@ private:
     std::shared_ptr<UIButton> home_btn_;
     std::shared_ptr<UIButton> reset_camera_btn_;
     std::shared_ptr<UIToggle> lod_override_toggle_;
+    std::shared_ptr<UIToggle> tile_debug_toggle_;
     std::shared_ptr<UISlider> lod_level_slider_;
 
     std::shared_ptr<UIDropdown> group_dropdown_;

@@ -2,6 +2,7 @@
 
 #include <CesiumGeospatial/Cartographic.h>
 
+#include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -64,8 +65,8 @@ public:
     void resetOrbit();
     void recenterHome();
     void setOrbitDistanceMeters(double distanceMeters);
-    void orbitByRadians(double yawDeltaRadians, double pitchDeltaRadians);
-    void panByMeters(double eastMeters, double northMeters);
+    void orbitByRadians(double horizontalRadians, double verticalRadians);
+    void panByMeters(double horizontalMeters, double verticalMeters);
     void orbitByPixels(double deltaX, double deltaY, bool fineControl);
     void panByPixels(double deltaX, double deltaY, bool fineControl);
     void zoomBySteps(double wheelSteps);
@@ -76,8 +77,8 @@ public:
     std::optional<glm::dvec3> pickWgs84EllipsoidEcef(double pixelX, double pixelY) const;
     std::optional<CesiumGeospatial::Cartographic> pickWgs84Cartographic(double pixelX, double pixelY) const;
 
-    double yawRadians() const { return yawRadians_; }
-    double pitchRadians() const { return pitchRadians_; }
+    double yawRadians() const;
+    double pitchRadians() const;
     double orbitDistanceMeters() const { return orbitDistanceMeters_; }
     double orbitTargetEastMeters() const { return orbitTargetEastMeters_; }
     double orbitTargetNorthMeters() const { return orbitTargetNorthMeters_; }
@@ -95,10 +96,12 @@ private:
 
     Basis targetBasis() const;
     double defaultOrbitDistanceMeters() const;
+    double mouseDragScale() const;
+    glm::dvec3 orbitRadialDirection() const;
 
     glm::dvec3 homeEcef_{0.0, 0.0, 0.0};
-    double yawRadians_ = 0.0;
-    double pitchRadians_ = 1.25;
+    // The local +X, +Y, and +Z axes map to outward, screen-right, and screen-up.
+    glm::dquat orbitOrientation_{1.0, 0.0, 0.0, 0.0};
     double orbitDistanceMeters_ = 0.0;
     double orbitTargetEastMeters_ = 0.0;
     double orbitTargetNorthMeters_ = 0.0;
