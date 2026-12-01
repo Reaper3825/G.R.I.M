@@ -20,7 +20,6 @@ void runSchedulePluginTests() {
     {
 
         GrimPluginAPI api{};api.api_version=GRIM_API_VERSION;
-        api.replace_resources=[](GrimPluginHandle,const char*,const char*,size_t){return GRIM_OK;};
         api.subscribe_system_tick=[](GrimPluginHandle,GrimSystemTickCallback,void*){return GRIM_OK;};
         api.show_notification=[](GrimPluginHandle,const char*,const char* text){notifications.emplace_back(text);};
         api.log=[](GrimPluginHandle,GrimLogLevel,const char*){};

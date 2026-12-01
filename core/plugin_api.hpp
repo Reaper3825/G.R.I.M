@@ -1,7 +1,7 @@
 #pragma once
 
 // ============================================================================
-// G.R.I.M Plugin API v27.0
+// G.R.I.M Plugin API v28.0
 // ============================================================================
 // This header defines the stable API interface for hot-reloadable plugins.
 // Service plugins use this C table. Native UI plugins additionally import the
@@ -20,7 +20,7 @@
 // ============================================================================
 // API Versioning
 // ============================================================================
-#define GRIM_API_VERSION_MAJOR 27
+#define GRIM_API_VERSION_MAJOR 28
 #define GRIM_API_VERSION_MINOR 0
 #define GRIM_API_VERSION_PATCH 0
 
@@ -90,6 +90,34 @@ struct GrimToolReply {
     void (*release)(const char*) noexcept = nullptr;
 };
 using GrimToolDispatch = GrimToolReply (*)(const char* tool_id, const GrimToolCall*);
+
+enum GrimResourceOperation : uint32_t {
+    GRIM_RESOURCE_SNAPSHOT = 0,
+    GRIM_RESOURCE_OPEN = 1,
+    GRIM_RESOURCE_INSPECT = 2
+};
+
+// Borrowed arguments. SNAPSHOT returns a descriptor array. OPEN and INSPECT
+// return an object containing "resource". OPEN also returns "entries", "total"
+// and "next_offset". Entry IDs and runtime IDs are scoped to the provider.
+struct GrimResourceQuery {
+    uint32_t struct_size = sizeof(GrimResourceQuery);
+    GrimResourceOperation operation = GRIM_RESOURCE_SNAPSHOT;
+    const char* resource_id = nullptr;
+    const char* parent_id = nullptr;
+    uint64_t runtime_id = 0;
+    size_t offset = 0;
+    size_t limit = 25;
+};
+struct GrimResourceReply {
+    GrimResult delivery = GRIM_ERROR_UNKNOWN;
+    const char* json = nullptr;
+    size_t size = 0;
+    void (*release)(const char*) noexcept = nullptr;
+};
+// Optional grim_plugin_read_resources export. The host copies and releases the
+// reply while the DLL is pinned. Reads must not start scans or invoke tools.
+using GrimResourceRead = GrimResourceReply (*)(const GrimResourceQuery*) noexcept;
 
 enum GrimUIPanelOperation : uint32_t {
     GRIM_UI_LIST = 0, GRIM_UI_INSPECT = 1, GRIM_UI_SHOW = 2,
@@ -172,13 +200,6 @@ typedef struct GrimPluginAPI {
     // but cannot undo an effect already applied. Table/descriptor layouts unchanged.
     const char* (*ui_panel_service)(GrimPluginHandle instance, GrimUIPanelOperation operation,
                                     const char* panel_key, uint64_t request_id);
-    // Copy an entire resource kind atomically. JSON array <=64 MiB, <=10000 entries.
-    // Each entry: resource_id, kind, name, runtime_id (>0), state (object).
-    // Initialization calls are serialized on the lifecycle thread (no init workers).
-    // The provider must have a live registry record.
-    // Empty array removes the kind. Ownership is derived from the instance handle.
-    GrimResult (*replace_resources)(GrimPluginHandle instance, const char* kind,
-                                   const char* resources_json, size_t size);
     // v14 removes the copied-widget transport. Native panels use the exported
     // C++ UI interface and register during the owning provider's init scope.
     // Native UI plugins must match the host compiler, CRT and UI class ABI.
@@ -190,6 +211,9 @@ typedef struct GrimPluginAPI {
     // callback at shutdown. Keep user_data valid until then.
     GrimResult (*subscribe_system_tick)(GrimPluginHandle instance,
                                        GrimSystemTickCallback callback, void* user_data);
+    // Invalidate the host's discovery snapshot. The host reads it later via the
+    // provider's optional export. Call after committing provider-owned state.
+    void (*resources_changed)(GrimPluginHandle instance);
     
 } GrimPluginAPI;
 

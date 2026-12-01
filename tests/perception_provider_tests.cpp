@@ -19,13 +19,8 @@ std::string output;
 bool success=false;
 GrimSystemTickCallback systemTick = nullptr;
 void* tickContext = nullptr;
-int publications=0;
 void check(bool ok,const char* text) { if (!ok) throw std::runtime_error(text); }
 
-GrimResult publish(GrimPluginHandle,const char*,const char* json,size_t size) {
-    const auto value=nlohmann::json::parse(json,json+size);
-    check(value.is_array(),"Resources were not structured"); ++publications; return GRIM_OK;
-}
 GrimResult subscribe(GrimPluginHandle, GrimSystemTickCallback callback, void* context) {
     if (systemTick) return GRIM_ERROR_ALREADY_EXISTS;
     systemTick = callback;
@@ -64,7 +59,7 @@ int main(int argc,char** argv) try {
     for (const auto& tool : manifest.at("tools")) declared.insert(tool.at("tool_id").get<std::string>());
     check(init&&stop,"Missing exports");
     GrimPluginAPI api{};api.api_version=GRIM_API_VERSION;
-    api.replace_resources=publish;api.subscribe_system_tick=subscribe;api.log=log;
+    api.subscribe_system_tick=subscribe;api.log=log;
     auto old=api;old.api_version=8<<16;check(init(&old, 1)==GRIM_ERROR_API_VERSION_MISMATCH,"Old ABI accepted");
     for(int pass=0;pass<2;++pass) {
         check(init(&api, 1)==GRIM_OK,"Initialization failed");

@@ -25,7 +25,8 @@ templates.
 - `MMO/Core/Registries/ProviderRegistry.cpp`: the registry owns the provider
   entries and publishes their tools, aliases, and resources under one mutex.
 - `core/plugin_api.hpp`: the ABI uses a shared table and instance handle for
-  provider-scoped services, including `replace_resources`.
+  provider-scoped services, including resource snapshot invalidation. The host
+  reads provider data through `grim_plugin_read_resources`.
 - `ui/world_lab/world_asset.*`: templates support metadata, independent insertion,
   fresh world IDs and preserved stable resource keys. No registration connection
   or automatic availability filtering currently exists.

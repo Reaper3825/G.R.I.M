@@ -1,6 +1,7 @@
 #include <string_view>
 #include "core/plugin_api.hpp"
 #include "core/plugin_tool_result.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include "perception_runtime.hpp"
 #include "plugins/plugin_logging.hpp"
 #include <memory>
@@ -30,8 +31,8 @@ GrimToolReply call(const GrimToolCall* request, const char* toolId) {
 }
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table, GrimPluginHandle instance) {
     const grim::PluginHost api{table, instance};
-    if (!api || api->api_version != GRIM_API_VERSION || !api->subscribe_system_tick ||
-        !api->replace_resources) return GRIM_ERROR_API_VERSION_MISMATCH;
+    if (!api || api->api_version != GRIM_API_VERSION || !api->subscribe_system_tick)
+        return GRIM_ERROR_API_VERSION_MISMATCH;
     grim::plugin::setLoggingAPI(api);
     try {
         runtime = std::make_unique<perceptionPlugin::Runtime>(api);
@@ -46,6 +47,12 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     for (const auto* supported : ids)
         if (id == supported) return call(request, supported);
     return {GRIM_ERROR_NOT_FOUND};
+}
+
+extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const GrimResourceQuery* query) noexcept {
+    if (!grim::isResourceSnapshot(query) || !runtime) return {GRIM_ERROR_UNSUPPORTED};
+    try { return grim::resourceReply(runtime->resources()); }
+    catch (...) { return {GRIM_ERROR_UNKNOWN}; }
 }
 
 extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() { runtime.reset(); grim::plugin::setLoggingAPI({}); }

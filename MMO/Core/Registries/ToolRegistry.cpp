@@ -1,4 +1,5 @@
 #include "ToolRegistry.hpp"
+#include "ProviderRegistry.hpp"
 #include "../ToolResultJson.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -6,8 +7,7 @@
 namespace GRIM::MMO {
 
 ToolRegistry& ToolRegistry::instance() {
-    static ToolRegistry registry;
-    return registry;
+    return ProviderRegistry::instance().tools();
 }
 
 bool ToolRegistry::buildAliases(const ToolIndex& entries, Aliases& aliases) {
@@ -38,7 +38,7 @@ bool ToolRegistry::updateMetadata(const ToolDescriptor& descriptor, const Provid
     if (!validToolShortDescription(descriptor.short_description)) return false;
     std::vector<ToolRegistryListener*> listeners;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> lock(providers_.mutex_);
         const auto it = tool_index_.find(descriptor.tool_id);
         if (it == tool_index_.end() || *it->second->provider != owner) return false;
         Entry updated = *it->second;
@@ -66,7 +66,7 @@ bool ToolRegistry::updateMetadata(const ToolDescriptor& descriptor, const Provid
 bool ToolRegistry::unregisterTool(const std::string& id, const std::string& provider, const std::string& instance) {
     std::vector<ToolRegistryListener*> listeners;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> lock(providers_.mutex_);
         const auto it = tool_index_.find(id);
         if (it == tool_index_.end()) return false;
         const auto& descriptor = *it->second->provider;
@@ -102,7 +102,7 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
     std::shared_ptr<Entry> entry;
     std::string id;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> lock(providers_.mutex_);
         if (options.expected_registry_version && *options.expected_registry_version != version_)
             return makeToolResult(false, "Tool registry changed; inspect and retry", "ERR_TOOL_STALE", "");
         id = resolveLocked(name);
@@ -126,7 +126,7 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
     const auto status = result.find("status");
     const bool succeeded = status != result.end() && *status == "completed";
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> lock(providers_.mutex_);
         const auto it = tool_index_.find(id);
         if (it != tool_index_.end() && it->second == entry.get()) {
             auto& stats = entry->descriptor;
@@ -141,7 +141,7 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
 }
 
 std::optional<RegisteredTool> ToolRegistry::getTool(const std::string& name) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     const auto id = resolveLocked(name);
     if (id.empty()) return std::nullopt;
     const auto& entry = *tool_index_.at(id);
@@ -149,7 +149,7 @@ std::optional<RegisteredTool> ToolRegistry::getTool(const std::string& name) con
 }
 
 std::vector<ToolDescriptor> ToolRegistry::getAllTools(uint64_t* revision) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     if (revision) *revision = version_;
     std::vector<ToolDescriptor> result;
     for (const auto& [id, entry] : tool_index_) result.push_back(entry->descriptor);
@@ -160,7 +160,7 @@ std::vector<ToolDescriptor> ToolRegistry::getAllTools(uint64_t* revision) const 
 }
 
 std::vector<RegisteredTool> ToolRegistry::getRegisteredTools() const {
-    std::lock_guard lock(mutex_);
+    std::lock_guard lock(providers_.mutex_);
     std::vector<RegisteredTool> result;
     for (const auto& [id, entry] : tool_index_) result.push_back({entry->descriptor, *entry->provider});
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
@@ -204,14 +204,14 @@ std::vector<std::string> ToolRegistry::getCategories() const {
     return result;
 }
 bool ToolRegistry::isRegistered(const std::string& name) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     return !resolveLocked(name).empty();
 }
 bool ToolRegistry::isExecutable(const std::string& name) const {
     return isRegistered(name);
 }
 std::vector<std::string> ToolRegistry::getExecutableNames(bool include_aliases) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     std::vector<std::string> result;
     for (const auto& [id, entry] : tool_index_) result.push_back(id);
     if (include_aliases)
@@ -220,27 +220,27 @@ std::vector<std::string> ToolRegistry::getExecutableNames(bool include_aliases) 
     return result;
 }
 size_t ToolRegistry::toolCount() const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     return tool_index_.size();
 }
 std::optional<std::string> ToolRegistry::resolveAlias(const std::string& name) const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     const auto id = resolveLocked(name);
     if (id.empty()) return std::nullopt;
     return id;
 }
 
 uint64_t ToolRegistry::version() const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     return version_;
 }
 
 void ToolRegistry::addListener(ToolRegistryListener* listener) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     listeners_.push_back(listener);
 }
 void ToolRegistry::removeListener(ToolRegistryListener* listener) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(providers_.mutex_);
     std::erase(listeners_, listener);
 }
 } // namespace GRIM::MMO

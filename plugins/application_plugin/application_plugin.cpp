@@ -1,5 +1,6 @@
 #include "core/plugin_api.hpp"
 #include "core/plugin_tool_result.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include "application_tools.hpp"
 #include "shell_open.hpp"
 #include "user_aliases.hpp"
@@ -63,18 +64,14 @@ GrimToolReply searchWeb(const GrimToolCall* call, void*) {
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table, GrimPluginHandle instance) {
     const grim::PluginHost api{table, instance};
     if (!api || (api->api_version >> 16) != GRIM_API_VERSION_MAJOR || api->api_version < GRIM_API_VERSION ||
-        !api->get_user_error_message || !api->replace_resources) return GRIM_ERROR_API_VERSION_MISMATCH;
+        !api->get_user_error_message) return GRIM_ERROR_API_VERSION_MISMATCH;
     host = api;
     try {
         userAliases = std::make_shared<GRIM::Applications::UserAliases>(GRIM::Applications::UserAliases::defaultDirectory());
         auto backends = GRIM::Applications::systemBackends([store=userAliases] { return store->reload(); });
         catalog = std::make_unique<GRIM::Applications::Catalog>(std::move(backends),
-            GRIM::Applications::launchNative,
-            [api](const auto& resources) {
-                const auto json = nlohmann::json(resources).dump();
-                return api->replace_resources(api.instance(), "application", json.data(), json.size()) == GRIM_OK;
-            });
-        // Initial discovery publishes under the loaded provider.
+            GRIM::Applications::launchNative);
+        // Initial discovery prepares the catalog for the host's first read.
         catalog->request("refresh", nlohmann::json::object());
     } catch (...) { catalog.reset(); userAliases.reset(); return GRIM_ERROR_UNKNOWN; }
 
@@ -87,7 +84,19 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     if (id == "open") return openApplication(call, nullptr);
     if (id == "search") return searchWeb(call, nullptr);
     if (!catalog) return {GRIM_ERROR_PLUGIN_NOT_LOADED};
-    return dispatchApplicationTool(id, call, *catalog);
+    auto result = dispatchApplicationTool(id, call, *catalog);
+    if (id == "applications.refresh") grim::resourcesChanged(host);
+    return result;
+}
+
+extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const GrimResourceQuery* query) noexcept {
+    if (!query || query->struct_size != sizeof(*query) || !catalog) return {GRIM_ERROR_INVALID_PARAM};
+    try {
+        const auto result = catalog->resources(*query);
+        return result.is_null() ? GrimResourceReply{GRIM_ERROR_NOT_FOUND} : grim::resourceReply(result);
+    } catch (...) {
+        return {GRIM_ERROR_UNKNOWN};
+    }
 }
 
 extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() { catalog.reset(); userAliases.reset(); host = {}; }

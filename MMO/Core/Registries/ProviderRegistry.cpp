@@ -1,5 +1,4 @@
 #include "ProviderRegistry.hpp"
-#include "ToolRegistry.hpp"
 #include "../ToolResultJson.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -51,12 +50,38 @@ nlohmann::json ProviderRegistry::NativeState::invokeTool(const std::string& id,
     return makeToolResult(false, "Plugin did not return a JSON result", "ERR_PLUGIN_RESULT", "");
 }
 
+nlohmann::json ProviderRegistry::NativeState::queryResources(const GrimResourceQuery& query, bool initializing) {
+    CallGate::ActiveCall active(gate, initializing ? CallGate::ActiveCall::Kind::HostService
+                                                   : CallGate::ActiveCall::Kind::Dispatch);
+    if (!active || !readResources) return nullptr;
+    const auto reply = readResources(&query);
+    const std::unique_ptr<const char, decltype(reply.release)> bytes(reply.release ? reply.json : nullptr,
+                                                                    reply.release);
+    if (reply.delivery != GRIM_OK || !bytes || !reply.size || reply.size > 64 * 1024 * 1024)
+        return nullptr;
+    return nlohmann::json::parse(bytes.get(), bytes.get() + reply.size);
+}
+
 ProviderRegistry& ProviderRegistry::instance() {
-    return ToolRegistry::instance().providers_;
+    static ProviderRegistry registry;
+    return registry;
+}
+
+ProviderRegistry::Record ProviderRegistry::findProviderLocked(const ProviderDescriptor& provider) const {
+    const auto found = records_.find(provider.name);
+    if (found == records_.end() || found->second->descriptor->instance != provider.instance) return {};
+    return found->second;
+}
+
+ProviderRegistry::ProviderRecord* ProviderRegistry::findProviderByInstanceLocked(const std::string& instance) const {
+    const auto found = std::find_if(records_.begin(), records_.end(), [&](const auto& entry) {
+        return entry.second->descriptor->instance == instance;
+    });
+    return found == records_.end() ? nullptr : found->second.get();
 }
 
 std::shared_ptr<ProviderRegistry::NativeState> ProviderRegistry::nativeProvider(GrimPluginHandle handle) const {
-    std::lock_guard lock(tools_.mutex_);
+    std::lock_guard lock(mutex_);
     for (const auto& [name, record] : records_) {
         if (record->native && record->native->handle == handle)
             return {record, &*record->native};
@@ -65,7 +90,7 @@ std::shared_ptr<ProviderRegistry::NativeState> ProviderRegistry::nativeProvider(
 }
 
 std::vector<std::shared_ptr<ProviderRegistry::NativeState>> ProviderRegistry::readyNativeProviders() const {
-    std::lock_guard lock(tools_.mutex_);
+    std::lock_guard lock(mutex_);
     std::vector<std::shared_ptr<NativeState>> providers;
     for (const auto& [name, record] : records_) {
         if (record->native && record->published)
@@ -81,11 +106,20 @@ void ProviderRegistry::prepareTools(ProviderRecord& record, std::vector<ToolDesc
         if (!validToolUsage(desc.usage_type) || !validToolBindings(desc) ||
             !validToolShortDescription(desc.short_description))
             throw std::invalid_argument("Invalid tool metadata");
-        auto entry = std::make_shared<Entry>(Entry{std::move(desc), record.descriptor});
+        auto entry = std::make_shared<ToolRegistry::Entry>(ToolRegistry::Entry{std::move(desc), record.descriptor});
         const auto& id = entry->descriptor.tool_id;
         if (!record.tools.try_emplace(id, entry).second)
             throw std::invalid_argument("Duplicate tool ID: " + id);
     }
+}
+
+void ProviderRegistry::prepareResourceSnapshot(ProviderRecord& provider) {
+    provider.native->resourcesDirty = false;
+    auto resources = ResourceRegistry::decodeSnapshot(provider.native->queryResources({}, true));
+    std::lock_guard lock(mutex_);
+    if (!ResourceRegistry::fitsHostResources(resources, provider.resources))
+        throw std::invalid_argument("Provider resource snapshot conflicts with host resources");
+    provider.nativeResources = std::move(resources);
 }
 
 void ProviderRegistry::validateNativeCandidateLocked(const ProviderRecord& candidate) const {
@@ -113,7 +147,7 @@ bool ProviderRegistry::publishResourceFixture(const ProviderDescriptor& provider
     auto record = std::make_shared<ProviderRecord>();
     record->descriptor = std::make_shared<const ProviderDescriptor>(provider);
     {
-        std::lock_guard lock(tools_.mutex_);
+        std::lock_guard lock(mutex_);
         if (!records_.emplace(provider.name, record).second) return false;
     }
     try {
@@ -130,7 +164,7 @@ bool ProviderRegistry::publishResourceFixture(const ProviderDescriptor& provider
 void ProviderRegistry::publishPrepared(const std::vector<Record>& records, bool startup) {
     if (records.empty()) {
         if (startup) {
-            std::lock_guard lock(tools_.mutex_);
+            std::lock_guard lock(mutex_);
             startupProviders_.clear();
         }
         return;
@@ -143,7 +177,7 @@ void ProviderRegistry::publishPrepared(const std::vector<Record>& records, bool 
     std::vector<ToolRegistryListener*> listeners;
     std::vector<std::string> published;
     {
-        std::lock_guard lock(tools_.mutex_);
+        std::lock_guard lock(mutex_);
         auto nextTools = tools_.tool_index_;
         // Staging handles admission. Build the final indexes before making any record visible.
         for (const auto& record : records) {
@@ -165,9 +199,9 @@ void ProviderRegistry::publishPrepared(const std::vector<Record>& records, bool 
                 std::lock_guard gateLock(gate.mutex);
                 gate.state = CallGate::State::Ready;
             }
-            resourcesChanged |= !record->resources.empty();
+            resourcesChanged |= !record->resources.empty() || !record->nativeResources.empty();
         }
-        if (resourcesChanged) ++resourceVersion_;
+        if (resourcesChanged) resources_.advanceVersionLocked();
         tools_.tool_index_.swap(nextTools);
         tools_.alias_index_.swap(nextAliases);
         if (startup) startupProviders_ = std::move(startupProviders);
@@ -182,7 +216,7 @@ void ProviderRegistry::unpublishPrepared(const std::vector<Record>& records) {
     std::vector<ToolRegistryListener*> listeners;
     std::vector<std::string> removed;
     {
-        std::lock_guard lock(tools_.mutex_);
+        std::lock_guard lock(mutex_);
         listeners = tools_.listeners_;
         for (const auto& record : records) {
             if (!record->published) continue;
@@ -199,9 +233,9 @@ void ProviderRegistry::unpublishPrepared(const std::vector<Record>& records) {
             std::erase_if(tools_.alias_index_, [&](const auto& alias) {
                 return record->tools.contains(alias.second);
             });
-            resourcesChanged |= !record->resources.empty();
+            resourcesChanged |= !record->resources.empty() || !record->nativeResources.empty();
         }
-        if (resourcesChanged) ++resourceVersion_;
+        if (resourcesChanged) resources_.advanceVersionLocked();
         if (changed) ++tools_.version_;
     }
     for (const auto& id : removed) for (auto* listener : listeners) {
@@ -221,40 +255,43 @@ std::vector<ToolDescriptor> ProviderRegistry::copyTools(const ProviderRecord& pr
 
 std::vector<ResourceDescriptor> ProviderRegistry::copyResources(const ProviderRecord& provider) {
     std::vector<ResourceDescriptor> result;
-    result.reserve(provider.resources.size());
+    result.reserve(provider.resources.size() + provider.nativeResources.size());
     for (const auto& [id, resource] : provider.resources) result.push_back(resource);
+    for (const auto& [id, resource] : provider.nativeResources) result.push_back(resource);
+    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
+        return a.resource_id < b.resource_id;
+    });
     return result;
 }
 
 ProviderRegistrySnapshot ProviderRegistry::snapshot() const {
-    std::lock_guard lock(tools_.mutex_);
+    resources_.refreshSnapshots();
+    std::lock_guard lock(mutex_);
     ProviderRegistrySnapshot result;
     for (const auto& [name, record] : records_) {
         if (record->published)
-            result.providers.push_back({*record->descriptor, copyTools(*record), copyResources(*record)});
+            result.providers.push_back({*record->descriptor, copyTools(*record),
+                                        copyResources(*record)});
     }
     return result;
 }
 
 std::vector<ProviderDescriptor> ProviderRegistry::startupProviders() const {
-    std::lock_guard lock(tools_.mutex_);
+    std::lock_guard lock(mutex_);
     return startupProviders_;
 }
 
 ProviderRegistry::ProviderUpdates ProviderRegistry::subscribeProviderUpdates(
     const std::vector<ProviderDescriptor>& providers, UpdateSink sink) {
+    resources_.refreshSnapshots();
     auto subscription = std::make_shared<UpdateSubscription>();
     subscription->sink = std::move(sink);
     ProviderUpdates result{{}, subscription};
     result.initial.reserve(providers.size());
-    std::lock_guard lock(tools_.mutex_);
+    std::lock_guard lock(mutex_);
     for (const auto& provider : providers) {
         ProviderSnapshot initial{provider};
-        const auto found = records_.find(provider.name);
-        const bool active = found != records_.end() && found->second->published &&
-            found->second->descriptor->instance == provider.instance;
-        if (active) {
-            const auto& record = found->second;
+        if (const auto record = findProviderLocked(provider); record && record->published) {
             initial.tools = copyTools(*record);
             initial.resources = copyResources(*record);
             subscription->providers.try_emplace(provider.instance, UpdateSubscription::Provider{record});
@@ -280,10 +317,11 @@ void ProviderRegistry::markProviderUpdatedLocked(const ProviderRecord& provider,
 }
 
 void ProviderRegistry::dispatchProviderUpdates() {
+    resources_.refreshSnapshots();
     if (!providerUpdatesPending_) return;
     std::vector<std::pair<std::weak_ptr<UpdateSubscription>, std::vector<ProviderUpdate>>> deliveries;
     {
-        std::lock_guard lock(tools_.mutex_);
+        std::lock_guard lock(mutex_);
         std::erase_if(updateSubscriptions_, [](const auto& entry) { return entry.expired(); });
         for (const auto& entry : updateSubscriptions_) {
             const auto subscription = entry.lock();
@@ -297,7 +335,8 @@ void ProviderRegistry::dispatchProviderUpdates() {
                 if (provider.toolsChanged)
                     update.tools = active ? copyTools(*record) : std::vector<ToolDescriptor>{};
                 if (provider.resourcesChanged)
-                    update.resources = active ? copyResources(*record) : std::vector<ResourceDescriptor>{};
+                    update.resources = active ? copyResources(*record)
+                                              : std::vector<ResourceDescriptor>{};
                 updates.push_back(std::move(update));
             }
             if (!updates.empty()) deliveries.emplace_back(entry, std::move(updates));
@@ -318,112 +357,18 @@ void ProviderRegistry::dispatchProviderUpdates() {
     }
 }
 
-uint64_t ProviderRegistry::resourceVersion() const {
-    std::lock_guard lock(tools_.mutex_);
-    return resourceVersion_;
-}
-ProviderRegistry::ProviderRecord* ProviderRegistry::providerResourcesLocked(const ProviderDescriptor& provider) {
-    const auto owner = records_.find(provider.name);
-    if (owner == records_.end() || owner->second->descriptor->instance != provider.instance) return nullptr;
-    return owner->second.get();
-}
-
-ProviderRegistry::ProviderRecord* ProviderRegistry::providerForInstanceLocked(const std::string& instance) {
-    const auto found = std::find_if(records_.begin(), records_.end(), [&](const auto& entry) {
-        return entry.second->descriptor->instance == instance;
-    });
-    return found == records_.end() ? nullptr : found->second.get();
-}
-
-static bool validResourceText(const std::string& value) {
-    return !value.empty() && value.size() <= 256 &&
-        value.find_first_of("\r\n\0", 0, 3) == std::string::npos;
-}
-
-static bool validResource(const ResourceDescriptor& resource) {
-    return validResourceText(resource.resource_id) && validResourceText(resource.name) &&
-        validResourceText(resource.kind) && resource.parent_id.empty() &&
-        resource.runtime_id && resource.state.is_object();
-}
-
-bool ProviderRegistry::publishResource(const std::string& instance, const ResourceDescriptor& resource) {
-    if (!validResource(resource)) throw std::invalid_argument("Invalid live resource");
-    std::lock_guard lock(tools_.mutex_);
-    auto* owner = providerForInstanceLocked(instance);
-    if (!owner) return false;
-    auto* resources = &owner->resources;
-    const auto existing = resources->find(resource.resource_id);
-    if (existing != resources->end() && existing->second == resource) return true;
-    resources->insert_or_assign(resource.resource_id, resource);
-    if (owner->published) {
-        ++resourceVersion_;
-        markProviderUpdatedLocked(*owner, false, true);
-    }
-    return true;
-}
-
-void ProviderRegistry::removeResource(const std::string& instance, const ResourceDescriptor& resource) {
-    std::lock_guard lock(tools_.mutex_);
-    auto* owner = providerForInstanceLocked(instance);
-    if (!owner) return;
-    auto* resources = &owner->resources;
-    const auto existing = resources->find(resource.resource_id);
-    if (existing == resources->end() || existing->second.runtime_id != resource.runtime_id) return;
-    resources->erase(existing);
-    if (owner->published) {
-        ++resourceVersion_;
-        markProviderUpdatedLocked(*owner, false, true);
-    }
-}
-
-ProviderRegistry::Resources ProviderRegistry::makeResourceBatch(
-    const std::string& kind, const std::vector<ResourceDescriptor>& resources) {
-    if (!validResourceText(kind) || resources.size() > 10000)
-        throw std::invalid_argument("Invalid resource batch");
-    Resources batch;
-    for (const auto& resource : resources) {
-        if (resource.kind != kind || !validResource(resource) ||
-            !batch.emplace(resource.resource_id, resource).second)
-            throw std::invalid_argument("Invalid resource batch member");
-    }
-    return batch;
-}
-
-bool ProviderRegistry::replaceResources(const ProviderDescriptor& provider, const std::string& kind,
-                                    const std::vector<ResourceDescriptor>& resources) {
-    auto batch = makeResourceBatch(kind, resources);
-
-    std::lock_guard lock(tools_.mutex_);
-    auto* owner = providerResourcesLocked(provider);
-    if (!owner) return false;
-    auto* current = &owner->resources;
-    auto next = *current;
-    std::erase_if(next, [&](const auto& entry) { return entry.second.kind == kind; });
-    next.merge(batch);
-    if (!batch.empty()) throw std::invalid_argument("Resource ID belongs to another kind");
-    if (next.size() > 10000) throw std::invalid_argument("Provider resource limit exceeded");
-    if (next != *current) {
-        current->swap(next);
-        if (owner->published) {
-            ++resourceVersion_;
-            markProviderUpdatedLocked(*owner, false, true);
-        }
-    }
-    return true;
-}
-
 #ifdef GRIM_PROVIDER_REGISTRY_TESTS
 void ProviderRegistry::retire(const std::string& provider, const std::string& instance) {
     Record record;
     {
-        std::lock_guard lock(tools_.mutex_);
+        std::lock_guard lock(mutex_);
         const auto owner = records_.find(provider);
         if (owner == records_.end() || owner->second->descriptor->instance != instance ||
             owner->second->native) return;
         record = owner->second;
     }
     unpublishPrepared({record});
-    std::lock_guard lock(tools_.mutex_);
+    std::lock_guard lock(mutex_);
     const auto owner = records_.find(provider);
     if (owner != records_.end() && owner->second == record) records_.erase(owner);
 }

@@ -116,17 +116,20 @@ Platform references:
 - https://specifications.freedesktop.org/desktop-entry/latest-single/
 - https://developer.apple.com/documentation/appkit/nsworkspace
 
-## Generic publication boundary
+## Host catalog reads
 
-The host registry owns provider attribution and resolves it from the plugin handle.
-`replace_resources` copies a JSON array and atomically replaces one resource kind
-owned by the calling plugin handle. An empty array removes that kind. During
-initialization, the provider already has a registry record and publishes its
-initial resources on the lifecycle thread. Live updates are validated and apply
-only to the calling generation.
-Resource IDs must be unique across kinds within a provider. Resource-only
-providers are supported. Payloads are bounded to 64 MiB and 10,000 resources.
-An invalid batch leaves the registry unchanged.
+The Application provider exposes `application_catalog` as a discoverable
+resource. It holds the actual entries and supplies pages and entry details through
+`grim_plugin_read_resources`. The host resolves the provider generation, then
+checks each entry's catalog and runtime identity when reading its details.
+`applications.refresh` runs discovery and signals the host after the provider
+updates its own catalog.
+
+World Lab Live can open the catalog from the Application room and inspect the
+entries through Available actions. For TextWorld Play, add the Application room
+asset with its catalog container. Use `open application catalog`, then
+`examine <entry> in application catalog`. Both can request another page with
+`next <catalog>`.
 
 The host callback gate blocks new dispatch during retirement and drains admitted
 calls before shutdown. The catalog checks the supplied

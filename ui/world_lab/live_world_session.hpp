@@ -5,6 +5,7 @@
 #include "MMO/Core/Registries/ProviderRegistrySnapshot.hpp"
 #include "MMO/Core/Descriptors/ToolDescriptorJson.hpp"
 #include "resource_inspection.hpp"
+#include "world_resource_actions.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -89,6 +90,12 @@ public:
             }
             if (update.resources) {
                 if (provider->second.roomId == location_) {
+                    if (openResourceCatalog_.is_object() &&
+                        std::none_of(update.resources->begin(), update.resources->end(), [&](const auto& resource) {
+                            return resource.kind == applicationCatalogKind &&
+                                   resource.resource_id == openResourceCatalog_.at("resource").at("resource_id").get_ref<const std::string&>() &&
+                                   resource.runtime_id == openResourceCatalog_.at("resource").at("runtime_id").get<uint64_t>();
+                        })) openResourceCatalog_ = nullptr;
                     resourceChanges += describeResourceChanges(contents.resources, *update.resources);
                     if (!resourceInspection_.is_null() &&
                         std::none_of(update.resources->begin(), update.resources->end(), [&](const auto& resource) {
@@ -115,10 +122,13 @@ public:
             }
             else if (command == "back" || command.starts_with("go ")) {
                 move(command == "back" ? "/" : command.substr(3));
+                openResourceCatalog_ = nullptr;
                 ++moves_; record(command, describe());
+            } else if (resourceCatalogCommand(command)) {
+                return;
             } else if (command.starts_with("inspect-resource ")) {
                 const auto id = command.substr(17);
-                for (const auto& r : resourcesHere()) if (r.resource_id == id) {
+                for (const auto& r : resourcesHere()) if (r.parent_id.empty() && r.resource_id == id) {
                     inspectResource(command, r); return;
                 }
                 throw std::runtime_error("Resource is unavailable in the current provider room");
@@ -128,7 +138,8 @@ public:
                 const auto tools = inspectableTools();
                 const MMO::ResourceDescriptor* selected = nullptr;
                 for (const auto& resource : resources)
-                    if (folded(resource.resource_id) == folded(id) || folded(resource.name) == folded(id)) {
+                    if (resource.parent_id.empty() &&
+                        (folded(resource.resource_id) == folded(id) || folded(resource.name) == folded(id))) {
                         if (selected) throw std::runtime_error("Ambiguous object; use inspect-resource <resource_id>");
                         selected = &resource;
                     }
@@ -159,6 +170,14 @@ public:
         const auto* group = providerInRoom(location_);
         auto resources = nlohmann::json::array();
         for (const auto& r : resourcesHere()) {
+            if (!r.parent_id.empty()) continue;
+            if (r.kind == applicationCatalogKind) {
+                commands.push_back("open " + r.resource_id);
+                if (openResourceCatalog_.is_object()) {
+                    commands.push_back("close " + r.resource_id);
+                    appendCatalogCommands(commands, openResourceCatalog_, r.resource_id, "inspect");
+                }
+            }
             resources.push_back(MMO::RegisteredResource{r, group->provider}); commands.push_back("inspect-resource " + r.resource_id);
             bool collision = false;
             for (const auto& tool : inspectable) collision |= tool.tool_id == r.resource_id;
@@ -174,6 +193,7 @@ public:
             {"entity_id", "tool_catalog"}, {"name", "Tool catalog"}, {"kind", "container"},
             {"state", catalogOpen_ ? "open" : "closed"}, {"open_provider", "tool_catalog"}}});
         if (catalogOpen_) state["tool_catalog"] = {{"entity_id", "tool_catalog"}, {"tools", catalogTools()}};
+        if (openResourceCatalog_.is_object()) state["resource_catalog"] = openResourceCatalog_;
         if (!resourceInspection_.is_null()) state["resource_inspection"] = resourceInspection_;
         return state;
     }
@@ -187,9 +207,12 @@ public:
                 text << room.path << " - " << room.name << '\n';
         } else {
             const auto& resources = resourcesHere();
-            text << "Live resources: " << resources.size() << '\n';
+            text << "Live resources: " << std::count_if(resources.begin(), resources.end(),
+                [](const auto& r) { return r.parent_id.empty(); }) << '\n';
             for (const auto& r : resources) {
+                if (!r.parent_id.empty()) continue;
                 text << r.name << " (" << r.resource_id << ")";
+                if (r.kind == applicationCatalogKind) text << " - use open " << r.resource_id;
                 if (r.state.contains("visible")) text << (r.state.at("visible").get<bool>() ? " - visible" : " - hidden");
                 text << '\n';
             }
@@ -294,8 +317,10 @@ private:
         const auto* group = providerInRoom(location_);
         if (!group) return {};
         std::map<std::string, const MMO::ResourceDescriptor*> previous, current;
-        for (const auto& resource : before) previous.emplace(resource.resource_id, &resource);
-        for (const auto& resource : after) current.emplace(resource.resource_id, &resource);
+        for (const auto& resource : before)
+            if (resource.parent_id.empty()) previous.emplace(resource.resource_id, &resource);
+        for (const auto& resource : after)
+            if (resource.parent_id.empty()) current.emplace(resource.resource_id, &resource);
         std::ostringstream text;
         const auto line = [&](const char* change, const MMO::ResourceDescriptor& resource) {
             text << change << ": " << providerRoomName(group->provider.name) << " / " << resource.name
@@ -320,8 +345,63 @@ private:
         for (auto& c : value) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
         return value;
     }
+    bool resourceCatalogCommand(const std::string& command) {
+        const auto split = command.find(' ');
+        if (split == std::string::npos) return false;
+        const auto verb = command.substr(0, split);
+        if (verb != "open" && verb != "close" && verb != "next" && verb != "inspect") return false;
+        const auto argument = command.substr(split + 1);
+        const auto scope = verb == "inspect" ? folded(argument).rfind(" in ") : std::string::npos;
+        if (verb == "inspect" && scope == std::string::npos) return false;
+        const auto target = folded(scope == std::string::npos ? argument : argument.substr(scope + 4));
+        for (const auto& root : resourcesHere()) {
+            if (root.kind != applicationCatalogKind ||
+                (folded(root.resource_id) != target && folded(root.name) != target)) continue;
+            const auto& provider = providerInRoom(location_)->provider;
+            if (verb == "close") {
+                openResourceCatalog_ = nullptr;
+                record(command, root.name + " closed.");
+                return true;
+            }
+            if (verb == "inspect") {
+                const auto entry = catalogEntry(openResourceCatalog_, argument.substr(0, scope));
+                if (!entry) throw std::runtime_error("Open the catalog and select an entry from its current page");
+                auto result = performWorldAction({GRIM_RESOURCE_INSPECT, provider.name,
+                    openResourceCatalog_.at("provider_instance").get<std::string>(),
+                    entry->first, root.resource_id, entry->second});
+                if (result.data.is_object()) {
+                    resourceInspection_ = MMO::RegisteredResource{
+                        result.data.at("resource").get<MMO::ResourceDescriptor>(), provider};
+                }
+                record(command, result.feedback);
+                return true;
+            }
+            size_t offset = 0;
+            if (verb == "next") {
+                if (!openResourceCatalog_.is_object() || openResourceCatalog_.at("next_offset").is_null())
+                    throw std::runtime_error("No next page in this catalog");
+                offset = openResourceCatalog_.at("next_offset").get<size_t>();
+            }
+            auto result = performWorldAction({GRIM_RESOURCE_OPEN, provider.name, provider.instance,
+                root.resource_id, {}, root.runtime_id, offset});
+            openResourceCatalog_ = std::move(result.data);
+            record(command, result.feedback);
+            return true;
+        }
+        return false;
+    }
     void inspectResource(const std::string& command, const MMO::ResourceDescriptor& resource) {
         const auto* group = providerInRoom(location_);
+        if (resource.kind == applicationCatalogKind) {
+            const auto result = performWorldAction({GRIM_RESOURCE_INSPECT, group->provider.name,
+                group->provider.instance, resource.resource_id, {}, resource.runtime_id});
+            if (result.data.is_object()) {
+                resourceInspection_ = MMO::RegisteredResource{
+                    result.data.at("resource").get<MMO::ResourceDescriptor>(), group->provider};
+            }
+            record(command, result.feedback);
+            return;
+        }
         const MMO::RegisteredResource registered{resource, group->provider};
         resourceInspection_ = registered;
         record(command, resourceInspectionFeedback(registered));
@@ -366,6 +446,7 @@ private:
     uint64_t moves_ = 0;
     bool catalogOpen_ = false;
     nlohmann::json resourceInspection_ = nullptr;
+    nlohmann::json openResourceCatalog_ = nullptr;
     std::vector<Entry> history_;
 };
 }

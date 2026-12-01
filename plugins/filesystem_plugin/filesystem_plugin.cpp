@@ -2,6 +2,7 @@
 // Filesystem provider owns operations and captures its base directory at load.
 #include "core/plugin_api.hpp"
 #include "core/plugin_tool_result.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <memory>
@@ -15,19 +16,16 @@ enum Operation { Ls, Mkdir, Rm };
 struct Provider;
 struct OperationContext { Provider* provider; Operation operation; };
 struct Provider {
-    grim::PluginHost api;
     const fs::path currentDirectory = fs::current_path();
     OperationContext operations[3] = {{this, Ls}, {this, Mkdir}, {this, Rm}};
-    explicit Provider(grim::PluginHost value) : api(value) {}
-    bool publishDirectory(const fs::path& directory) const {
-        const auto path = directory.u8string();
-        const auto payload = nlohmann::json::array({{
+    nlohmann::json resources() const {
+        const auto path = currentDirectory.u8string();
+        return nlohmann::json::array({{
             {"resource_id", "working_directory"}, {"kind", "filesystem.directory"},
             {"name", "Working directory"}, {"runtime_id", uint64_t{1}},
             {"state", {{"format", "grim-filesystem-directory"}, {"version", 1},
                 {"path", std::string(path.begin(), path.end())}, {"scope", "provider"}}}
-        }}).dump();
-        return api->replace_resources(api.instance(), "filesystem.directory", payload.data(), payload.size()) == GRIM_OK;
+        }});
     }
 };
 std::unique_ptr<Provider> provider;
@@ -82,12 +80,11 @@ GrimToolReply execute(const GrimToolCall* call, void* data) {
 
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table, GrimPluginHandle instance) {
     const grim::PluginHost api{table, instance};
-    if (!api || (api->api_version >> 16) != GRIM_API_VERSION_MAJOR || api->api_version < GRIM_API_VERSION ||
-        !api->replace_resources)
+    if (!api || (api->api_version >> 16) != GRIM_API_VERSION_MAJOR || api->api_version < GRIM_API_VERSION)
         return GRIM_ERROR_API_VERSION_MISMATCH;
     try {
-        provider = std::make_unique<Provider>(api);
-        return provider->publishDirectory(provider->currentDirectory) ? GRIM_OK : GRIM_ERROR_UNKNOWN;
+        provider = std::make_unique<Provider>();
+        return GRIM_OK;
     } catch (...) { return GRIM_ERROR_UNKNOWN; }
 }
 
@@ -99,6 +96,12 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     if (id == "mkdir") return execute(request, &provider->operations[Mkdir]);
     if (id == "rm") return execute(request, &provider->operations[Rm]);
     return {GRIM_ERROR_NOT_FOUND};
+}
+
+extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const GrimResourceQuery* query) noexcept {
+    if (!grim::isResourceSnapshot(query) || !provider) return {GRIM_ERROR_UNSUPPORTED};
+    try { return grim::resourceReply(provider->resources()); }
+    catch (...) { return {GRIM_ERROR_UNKNOWN}; }
 }
 
 extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() { provider.reset(); }

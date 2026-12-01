@@ -1,4 +1,4 @@
-#include "MMO/Core/Registries/ToolRegistry.hpp"
+#include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include "ui/world_lab/live_world_session.hpp"
 #include <iostream>
 
@@ -21,7 +21,14 @@ int main() try {
         resource.resource_id = "navigation-fixture"; resource.name = "Fixture";
         resource.kind = "ui.panel"; resource.runtime_id = 1;
         resource.state = {{"visible", true}};
-        check(providers.publishResource(provider.instance, resource), "publish before opening Live");
+        auto& resources = providers.resources();
+        check(resources.publishResource(provider.instance, resource), "publish before opening Live");
+        const auto resourceVersion = resources.version();
+        auto staleBinding = resource;
+        ++staleBinding.runtime_id;
+        resources.removeResource(provider.instance, staleBinding);
+        check(resources.getResources(provider.instance) == std::vector{resource} &&
+              resources.version() == resourceVersion, "Stale removal changed the live resource");
 
         LiveWorldSession* live = nullptr;
         int deliveries = 0;
@@ -45,9 +52,9 @@ int main() try {
         std::filesystem::last_write_time(file, timestamp);
         const auto version = ToolRegistry::instance().version();
         resource.state["visible"] = false;
-        check(providers.publishResource(provider.instance, resource), "publish resource state");
+        check(providers.resources().publishResource(provider.instance, resource), "publish resource state");
         resource.state["frame"] = 1;
-        check(providers.publishResource(provider.instance, resource), "publish latest resource state");
+        check(providers.resources().publishResource(provider.instance, resource), "publish latest resource state");
         providers.dispatchProviderUpdates();
         providers.dispatchProviderUpdates();
         check(deliveries == 1 && session.providerInRoom(session.location())->resources.front() == resource &&
@@ -57,7 +64,7 @@ int main() try {
         replacement.instance = "second";
         providers.retire(provider.name, provider.instance);
         check(providers.publishResourceFixture(replacement), "navigation replacement");
-        check(providers.publishResource(replacement.instance, resource), "replacement resource fixture");
+        check(providers.resources().publishResource(replacement.instance, resource), "replacement resource fixture");
         providers.dispatchProviderUpdates();
         check(deliveries == 2 && session.observation().at("resources").empty() &&
               session.location() == room.at("room_id").get<std::string>() && session.document().json() == topology,
@@ -79,7 +86,7 @@ int main() try {
         resource.state = {{"format", "grim-system-info-resource"}, {"version", 1}, {"component", "cpu"},
             {"data", {{"cpu_cores", 12}}}, {"capture_time_ns", 123000000000LL},
             {"stale", false}, {"error", nullptr}};
-        check(providers.publishResource(provider.instance, resource), "publish CPU fixture");
+        check(providers.resources().publishResource(provider.instance, resource), "publish CPU fixture");
         LiveWorldSession* live = nullptr;
         auto feed = providers.subscribeProviderUpdates({provider}, [&](auto updates) {
             live->applyUpdates(std::move(updates));
@@ -101,7 +108,7 @@ int main() try {
         auto panel = resource;
         panel.resource_id = "panel:fixture"; panel.name = "Fixture panel"; panel.kind = "ui.panel";
         panel.state = {{"visible", true}, {"position", {{"x", 0}, {"y", 0}}}};
-        check(providers.publishResource(provider.instance, panel), "publish refresh regression fixture");
+        check(providers.resources().publishResource(provider.instance, panel), "publish refresh regression fixture");
         providers.dispatchProviderUpdates();
         check(session.history().back().action == "Resources changed" &&
               session.history().back().feedback == "Added: Hardware fixture / Fixture panel (panel:fixture)\n",
@@ -109,7 +116,7 @@ int main() try {
         const auto refreshHistory = session.history().size();
         for (int frame = 1; frame <= 100; ++frame) {
             panel.state["position"]["x"] = frame;
-            check(providers.publishResource(provider.instance, panel), "publish animated panel state");
+            check(providers.resources().publishResource(provider.instance, panel), "publish animated panel state");
             providers.dispatchProviderUpdates();
             check(session.history().size() == refreshHistory &&
                   session.observation().at("resource_inspection") == nlohmann::json(RegisteredResource{resource, provider}),
@@ -117,14 +124,14 @@ int main() try {
         }
         check(session.providerInRoom(session.location())->resources.back().state == panel.state,
               "Silent refresh failed to update live resource state");
-        const auto stableRevision = providers.resourceVersion();
+        const auto stableRevision = providers.resources().version();
         for (int frame = 0; frame < 10; ++frame) {
-            check(providers.publishResource(provider.instance, panel), "republish unchanged panel state");
+            check(providers.resources().publishResource(provider.instance, panel), "republish unchanged panel state");
             providers.dispatchProviderUpdates();
         }
-        check(session.history().size() == refreshHistory && providers.resourceVersion() == stableRevision,
+        check(session.history().size() == refreshHistory && providers.resources().version() == stableRevision,
               "Unchanged publication created history or resource revision churn");
-        providers.removeResource(provider.instance, panel); providers.dispatchProviderUpdates();
+        providers.resources().removeResource(provider.instance, panel); providers.dispatchProviderUpdates();
         check(session.history().size() == refreshHistory + 1 &&
               session.history().back().feedback == "Removed: Hardware fixture / Fixture panel (panel:fixture)\n",
               "Resource removal was missed or repeated the room snapshot");
@@ -135,7 +142,7 @@ int main() try {
         check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current", "legacy inspection format differs");
         resource.state["stale"] = true;
         resource.state["error"] = {{"kind", "exception"}, {"message", "Fixture capture failed"}};
-        check(providers.publishResource(provider.instance, resource), "publish stale CPU");
+        check(providers.resources().publishResource(provider.instance, resource), "publish stale CPU");
         providers.dispatchProviderUpdates();
         check(!session.observation().contains("resource_inspection"), "Refresh retained an outdated inspection");
         session.command("inspect cpu");
@@ -146,7 +153,7 @@ int main() try {
               historyState.at("resource_inspection").at("state").at("stale") == false,
               "Inspection changed capture provenance or historical state");
         resource.state["data"] = nullptr; resource.state["capture_time_ns"] = nullptr;
-        check(providers.publishResource(provider.instance, resource), "publish unavailable CPU");
+        check(providers.resources().publishResource(provider.instance, resource), "publish unavailable CPU");
         providers.dispatchProviderUpdates();
         session.command("inspect CPU");
         check(session.history().back().feedback.find("CPU information unavailable") != std::string::npos &&
@@ -172,7 +179,7 @@ int main() try {
               resourceInspectionFeedback({resource, provider}).find("Primary: No") != std::string::npos, "Monitor formatting lost topology");
         // A display name cannot redirect a command to a different object.
         auto duplicate = resource; duplicate.resource_id = "other";
-        check(providers.publishResource(provider.instance, duplicate), "publish ambiguous fixture");
+        check(providers.resources().publishResource(provider.instance, duplicate), "publish ambiguous fixture");
         providers.dispatchProviderUpdates();
         session.command("inspect CPU");
         check(session.history().back().feedback.starts_with("Action rejected: Ambiguous"), "Ambiguous object name was guessed");

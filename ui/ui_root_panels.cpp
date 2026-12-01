@@ -22,19 +22,19 @@ void UIRoot::bindPanelResource(const std::string& key, uint64_t runtime,
 }
 
 void UIRoot::synchronizePanelResources() {
-    auto& registry = GRIM::MMO::ProviderRegistry::instance();
+    auto& resources = GRIM::MMO::ProviderRegistry::instance().resources();
     for (auto it = m_panelResources.begin(); it != m_panelResources.end();) {
         auto panel = getPanelByKey(it->first);
         auto& [instance, r] = it->second;
         if (!panel || panel->getPanelID() != r.runtime_id) {
-            registry.removeResource(instance, r); it = m_panelResources.erase(it); continue;
+            resources.removeResource(instance, r); it = m_panelResources.erase(it); continue;
         }
         r.name = panel->getTitle();
         const auto position = panel->getPosition(), size = panel->getSize();
         r.state = {{"visible", panel->isVisible()}, {"minimized", panel->isMinimized()},
             {"maximized", panel->isMaximized()}, {"position", {{"x", position.x}, {"y", position.y}}},
             {"size", {{"width", size.x}, {"height", size.y}}}, {"z_order", panel->getZOrder()}};
-        if (!registry.publishResource(instance, r)) { it = m_panelResources.erase(it); continue; }
+        if (!resources.publishResource(instance, r)) { it = m_panelResources.erase(it); continue; }
         ++it;
     }
 }
@@ -70,7 +70,7 @@ void UIRoot::unregisterPanel(UIPanel* panel) noexcept
     const auto& key = panel->getPanelKey();
     const auto resource = m_panelResources.find(key);
     if (resource != m_panelResources.end()) {
-        GRIM::MMO::ProviderRegistry::instance().removeResource(resource->second.providerInstance, resource->second.resource);
+        GRIM::MMO::ProviderRegistry::instance().resources().removeResource(resource->second.providerInstance, resource->second.resource);
         m_panelResources.erase(resource);
     }
     m_panelKeyMap.erase(key);
@@ -97,7 +97,7 @@ void UIRoot::removePanel(const std::string& name)
         m_panelKeyMap.erase(panel->getPanelKey());
         const auto resource = m_panelResources.find(panel->getPanelKey());
         if (resource != m_panelResources.end()) {
-            GRIM::MMO::ProviderRegistry::instance().removeResource(resource->second.providerInstance, resource->second.resource);
+            GRIM::MMO::ProviderRegistry::instance().resources().removeResource(resource->second.providerInstance, resource->second.resource);
             m_panelResources.erase(resource);
         }
 

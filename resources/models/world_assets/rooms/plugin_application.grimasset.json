@@ -39,6 +39,19 @@
         "version": 1
       },
       "initial_state": {}
+    },
+    {
+      "id": "application_catalog",
+      "name": "Application Catalog",
+      "kind": "container",
+      "parent": "plugin_application",
+      "description": "A catalog of applications supplied by the Application provider.",
+      "state": "closed",
+      "open_provider": "application_catalog",
+      "resource_binding": {
+        "type": "application.catalog",
+        "key": "application_catalog"
+      }
     }
   ]
 }

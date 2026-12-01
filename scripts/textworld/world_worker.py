@@ -65,7 +65,7 @@ def build_world(document):
         need(e["kind"] in TYPES, "Unsupported entity kind", ident)
         need("examine_provider" not in e, "Use open_provider on a container for catalog observations", ident)
         provider = e.get("open_provider", "")
-        need(provider == "" or (provider == "tool_catalog" and e["kind"] == "container"),
+        need(provider == "" or (provider in ("tool_catalog", "application_catalog") and e["kind"] == "container"),
              "Unsupported container open provider", ident)
         name = game_text(e["name"], ident, True)
         game_text(e.get("description", ""), ident)
@@ -155,7 +155,10 @@ def environment_identity(document):
     if "navigation" in document:
         content["navigation"] = document["navigation"]
         content["navigation_semantics"] = "path-v1-adjacent"
-    if any(e.get("open_provider") for e in document["entities"]):
+    providers = {e.get("open_provider") for e in document["entities"]}
+    if "application_catalog" in providers:
+        content["observation_semantics"] = "native-open-resource-catalog-v1"
+    elif "tool_catalog" in providers:
         content["observation_semantics"] = "native-open-catalog-v3"
     return identity(content)
 
@@ -213,12 +216,15 @@ class Session:
             result["observation_request"] = state["_host_observation_request"]
         if self.tool_details_enabled:
             commands = list(result["admissible_commands"])
-            for ident in self.catalogs_in_scope(state):
+            for ident in self.catalogs_in_scope(state, "tool_catalog"):
                 for tool_id in sorted(self.live_catalog_tools):
                     command = f"examine {tool_id} in {self.entity_names[ident]}"
                     if len(command) <= 512:
                         commands.append(command)
             result["admissible_commands"] = sorted(set(commands))
+        if "application_catalog" in self.open_providers.values():
+            result["open_resource_catalogs"] = {ident: self.entity_names[ident]
+                for ident in self.catalogs_in_scope(state, "application_catalog")}
         # Reopening an accessible open catalog refreshes its live listing.
         for ident in self.catalogs_in_scope(state):
             result["admissible_commands"].append("open " + self.entity_names[ident])
@@ -253,13 +259,14 @@ class Session:
         symbol = self.bindings[ident]["symbol"]
         return ("open", (symbol,)) in raw_facts(state)
 
-    def catalogs_in_scope(self, state):
+    def catalogs_in_scope(self, state, provider=None):
         # Use applicable native examine rules, including closed-container and
         # inventory visibility, rather than reimplementing world accessibility.
         result = set()
         for action in state["_game_progression"].valid_actions:
             ident = self.observation_entity(state, action)
-            if self.open_providers.get(ident) == "tool_catalog" and self.catalog_is_open(state, ident):
+            actual = self.open_providers.get(ident)
+            if actual and (provider is None or actual == provider) and self.catalog_is_open(state, ident):
                 result.add(ident)
         return sorted(result)
 
@@ -279,7 +286,7 @@ class Session:
         if not match:
             return None
         target = match.group(1).strip()
-        catalogs = self.catalogs_in_scope(state)
+        catalogs = self.catalogs_in_scope(state, "tool_catalog")
         # Explicit catalog scope is unambiguous and remains replayable even if
         # a previously listed tool has since disappeared from the live registry.
         for ident in catalogs:
@@ -299,6 +306,32 @@ class Session:
             return catalogs[0], tool_id
         return None
 
+    def virtual_resource_action(self, state, command):
+        if "application_catalog" not in self.open_providers.values():
+            return None
+        for ident in self.catalogs_in_scope(state, "application_catalog"):
+            name = self.entity_names[ident]
+            if command.casefold() == ("next " + name).casefold():
+                return ident, "next", ""
+            match = re.fullmatch(r"(?:examine|x)\s+(.+)", command, re.IGNORECASE)
+            suffix = " in " + name
+            if match and match[1].casefold().endswith(suffix.casefold()):
+                entry = match[1][:-len(suffix)].strip()
+                if entry:
+                    return ident, "inspect_entry", entry
+        return None
+
+    def is_host_tool_action(self, command, host_tools):
+        verb, _, target = command.partition(" ")
+        if verb not in host_tools:
+            return False
+        if verb == "open":
+            target = " ".join(target.casefold().split()).removeprefix("the ")
+            if any(target == " ".join(self.entity_names[ident].casefold().split())
+                   for ident in self.open_providers):
+                return False
+        return True
+
     def canonical_tool_id(self, target):
         if target in self.known_catalog_tools:
             return target
@@ -308,9 +341,12 @@ class Session:
     def step(self, env, command):
         """Shared dispatch for live play and deterministic witness replay."""
         previous_moves = env.state.get("moves", 0)
+        resource_action = self.virtual_resource_action(env.state, command)
         virtual = self.virtual_examine(env.state, command)
         refresh = self.catalog_refresh(env.state, command)
-        if virtual:
+        if resource_action:
+            command = "examine " + self.entity_names[resource_action[0]]
+        elif virtual:
             need(len(f"examine {virtual[1]} in {self.entity_names[virtual[0]]}") <= 512,
                  "Catalog inspection command exceeds 512 characters")
             command = "examine " + self.entity_names[virtual[0]]
@@ -339,7 +375,19 @@ class Session:
             provider = self.open_providers.get(entity_id)
             if provider:
                 observation_request = {"provider": provider, "entity_id": entity_id}
-                if virtual and entity_id == virtual[0] and self.catalog_is_open(state, entity_id):
+                if provider == "application_catalog":
+                    opened = self.catalog_is_open(state, entity_id)
+                    if resource_action and entity_id == resource_action[0] and opened:
+                        observation_request.update(action=resource_action[1], entry=resource_action[2])
+                        name = self.entity_names[entity_id]
+                        state["_world_command"] = (f"next {name}" if resource_action[1] == "next" else
+                                                   f"examine {resource_action[2]} in {name}")
+                    elif opened and (action.name == "open/c" or refresh == entity_id):
+                        observation_request["action"] = "open"
+                    else:
+                        observation_request["action"] = "inspect_catalog"
+                    state["_host_observation_request"] = observation_request
+                elif virtual and entity_id == virtual[0] and self.catalog_is_open(state, entity_id):
                     observation_request.update(provider="tool_details", tool_id=virtual[1])
                     state["_world_command"] = f"examine {virtual[1]} in {self.entity_names[entity_id]}"
                     state["_host_observation_request"] = observation_request
@@ -383,7 +431,7 @@ class Session:
             document = request["document"]
             open_providers = {e["id"]: e["open_provider"] for e in document.get("entities", [])
                                  if e.get("open_provider")}
-            need(not open_providers or "tool_catalog" in request.get("observation_providers", []),
+            need(set(open_providers.values()).issubset(request.get("observation_providers", [])),
                  "Host observation support required; restart with the current client")
             navigation = PathNavigation(document)
             maker, mapping = build_world(document)
@@ -433,7 +481,7 @@ class Session:
         if op == "step":
             need(not self.done, "Episode is finished; reset or start another Goal")
             command = self.command(request.get("command", ""))
-            if command.partition(" ")[0] in host_tools:
+            if self.is_host_tool_action(command, host_tools):
                 result = self.observation(self.env.state)
                 result.pop("observation_request", None)
                 result["host_action_request"] = {"command": command}
@@ -445,7 +493,7 @@ class Session:
             commands = request.get("commands", [])
             need(isinstance(commands, list) and len(commands) <= 1000, "A solution supports 0-1000 commands")
             commands = [self.command(command) for command in commands]
-            need(not any(command.partition(" ")[0] in host_tools for command in commands),
+            need(not any(self.is_host_tool_action(command, host_tools) for command in commands),
                  "Host actions cannot be replayed as native solution witnesses")
             witness = request.get("witness")
             if witness is not None:

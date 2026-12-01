@@ -1,5 +1,6 @@
 #pragma once
 #include "MMO/Core/Descriptors/ResourceDescriptor.hpp"
+#include "core/plugin_api.hpp"
 #include <vector>
 #include <functional>
 #include <mutex>
@@ -29,18 +30,18 @@ void launchNative(const Application& application);
 // Plugin-owned state. The framework receives copied resource descriptions only.
 class Catalog {
 public:
-    using Publisher = std::function<bool(const std::vector<MMO::ResourceDescriptor>&)>;
-    Catalog(std::vector<Backend> backends, Launcher launcher, Publisher publish);
+    Catalog(std::vector<Backend> backends, Launcher launcher);
+    nlohmann::json resources(const GrimResourceQuery& query);
     nlohmann::json request(const std::string& operation, const nlohmann::json& arguments);
 private:
     struct Entry { Application app; std::vector<std::string> sources; uint64_t runtime = 0; };
-    void refresh();
+    nlohmann::json refresh();
     nlohmann::json snapshot(size_t offset = 0, size_t limit = 25) const;
     MMO::ResourceDescriptor resource(const std::string& id, const Entry& entry) const;
     std::vector<Backend> backends_;
     Launcher launcher_;
-    Publisher publish_;
     std::mutex mutex_;
+    std::mutex refreshMutex_;
     std::map<std::string, std::vector<Application>> backendSnapshots_;
     std::map<std::string, Entry> entries_;
     nlohmann::json errors_ = nlohmann::json::array();

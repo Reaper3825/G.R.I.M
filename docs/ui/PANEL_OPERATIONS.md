@@ -37,7 +37,8 @@ content. The remaining sections describe the current implementation.
 | Individual provider | Registers its own panels; owns their definitions, content, panel-specific state, actions, and lifecycle. |
 | UI provider | Owns its provider state and generic UI discovery/interaction tools. Operating on another provider's panel does not confer ownership of that panel or its domain state. |
 | `UIRoot` | Borrows provider-owned native panels, owns remaining host factory instances, and executes attachment, layout, rendering, focus, input routing, and detachment on the UI thread. It implements shared UI mechanics, not provider-specific feature logic. |
-| `ProviderRegistry` | Records authoritative provider-generation ownership and copied panel resources. |
+| `ProviderRegistry` | Owns provider generations, including their resource collections. |
+| `ResourceRegistry` | Publishes and reads copied panel resource descriptors for provider generations. |
 | World Lab | Projects registered ownership into provider rooms and consumes discovered resources. It neither assigns nor transfers panel ownership. |
 
 The panel's owning provider and the provider submitting a UI operation are

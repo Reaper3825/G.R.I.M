@@ -55,13 +55,14 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     const auto originalTool = registry.getTool("applications.list");
     check(originalTool.has_value(), "Application list tool missing");
     const auto snapshot = GRIM::MMO::ProviderRegistry::instance().snapshot();
-    bool foundPublishedDescriptor = false;
+    bool foundCatalog = false;
     for (const auto& group : snapshot.providers) {
         if (group.provider.instance != originalTool->provider.instance) continue;
         for (const auto& resource : group.resources)
-            if (app == nlohmann::json(resource)) foundPublishedDescriptor = true;
+            if (resource.resource_id == "application_catalog" && resource.state.at("total") == apps.size())
+                foundCatalog = true;
     }
-    check(foundPublishedDescriptor, "Catalog list did not return the plain published descriptor");
+    check(foundCatalog, "Application catalog root was missing from the provider snapshot");
     const auto inspect = registry.invoke("applications.inspect", nlohmann::json{{"resource_id", applicationId}}.dump());
     check(inspect.at("status") == "completed" && inspect.at("payload").at("value").at("application") == app,
           "Application inspection did not return the plain descriptor");

@@ -195,7 +195,9 @@ void Document::validate() const {
     for (const auto& e : entities) {
         require(!e.id.empty() && e.id.size() <= 128 && ids.insert(e.id).second, "Duplicate or invalid entity ID");
         require(!e.name.empty() && e.name.size() <= 256 && e.description.size() <= 16384, "Invalid name or description: " + e.id);
-        require(e.openProvider.empty() || (e.openProvider=="tool_catalog" && e.kind=="container"), "Invalid open provider: " + e.id);
+        require(e.openProvider.empty() ||
+                ((e.openProvider == "tool_catalog" || e.openProvider == "application_catalog") &&
+                 e.kind == "container"), "Invalid open provider: " + e.id);
         require(e.kind=="room" || e.kind=="object" || e.kind=="key" || e.kind=="container" || e.kind=="supporter" || e.kind=="food", "Unsupported kind: " + e.kind);
         require(e.state=="open" || e.state=="closed", "Invalid container state");
         if(e.pluginBinding) {

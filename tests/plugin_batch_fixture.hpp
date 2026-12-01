@@ -9,8 +9,9 @@ public:
     PluginBatchFixture(const PluginBatchFixture&) = delete;
     PluginBatchFixture& operator=(const PluginBatchFixture&) = delete;
     ~PluginBatchFixture() { unload(); }
-    void load(const nlohmann::json& tools = nlohmann::json::array(), GrimToolDispatch dispatch = nullptr) {
-        handle_ = PluginAPI::ProviderBatch::loadFixture(descriptor_, tools, dispatch);
+    void load(const nlohmann::json& tools = nlohmann::json::array(), GrimToolDispatch dispatch = nullptr,
+              GrimResourceRead readResources = nullptr) {
+        handle_ = PluginAPI::ProviderBatch::loadFixture(descriptor_, tools, dispatch, readResources);
     }
     void unload() {
         if (handle_) PluginAPI::ProviderBatch::stopFixture(std::exchange(handle_, 0));

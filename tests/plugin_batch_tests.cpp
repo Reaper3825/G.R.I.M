@@ -95,6 +95,7 @@ void runPluginBatchTests(const std::filesystem::path& variants, const std::files
     });
     auto tool = registry.getTool("Declared-alpha").value();
     tool.description = "Updated fixture description";
+    const auto resourceVersion = providers.resources().version();
     check(registry.updateMetadata(tool), "Fixture tool metadata update failed");
     providers.dispatchProviderUpdates();
     check(updates.size() == 1 && updates.front().providerId == tool.provider.instance &&
@@ -105,6 +106,7 @@ void runPluginBatchTests(const std::filesystem::path& variants, const std::files
     providers.dispatchProviderUpdates();
     check(updates.size() == 1 && updates.front().providerId == tool.provider.instance &&
           updates.front().tools && updates.front().tools->empty(), "Tool withdrawal did not clear provider tools");
+    check(providers.resources().version() == resourceVersion, "Tool changes advanced the resource revision");
     PluginManager::shutdownBatch();
     for (const auto& entry : fs::directory_iterator(root)) {
         const auto folder = entry.path();

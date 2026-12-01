@@ -1,10 +1,15 @@
 #include "application_catalog.hpp"
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <set>
+#include <string_view>
 
 namespace GRIM::Applications {
 namespace {
+constexpr auto catalogId = "application_catalog";
+constexpr auto catalogKind = "application.catalog";
+
 bool valid(const std::string& s, size_t limit) {
     return !s.empty() && s.size() <= limit && s.find_first_of("\r\n\0", 0, 3) == std::string::npos;
 }
@@ -19,10 +24,9 @@ std::string resourceId(const Application& a) {
     return out.str();
 }
 }
-Catalog::Catalog(std::vector<Backend> backends, Launcher launcher, Publisher publish)
-    : backends_(std::move(backends)), launcher_(std::move(launcher)),
-      publish_(std::move(publish)) {
-    if (backends_.size() > 8 || !launcher_ || !publish_) throw std::invalid_argument("Invalid application catalog configuration");
+Catalog::Catalog(std::vector<Backend> backends, Launcher launcher)
+    : backends_(std::move(backends)), launcher_(std::move(launcher)) {
+    if (backends_.size() > 8 || !launcher_) throw std::invalid_argument("Invalid application catalog configuration");
     std::set<std::string> names;
     for (const auto& b : backends_)
         if (!valid(b.name, 256) || !b.discover || !names.insert(b.name).second)
@@ -36,8 +40,12 @@ MMO::ResourceDescriptor Catalog::resource(const std::string& id, const Entry& e)
         {"icon", e.app.icon}, {"sources", e.sources}, {"running_state", "unknown"}};
     return r;
 }
-void Catalog::refresh() {
-    auto snapshots = backendSnapshots_;
+nlohmann::json Catalog::refresh() {
+    std::lock_guard refreshLock(refreshMutex_);
+    auto snapshots = [&] {
+        std::lock_guard lock(mutex_);
+        return backendSnapshots_;
+    }();
     auto errors = nlohmann::json::array();
     for (const auto& b : backends_) {
         try {
@@ -60,7 +68,6 @@ void Catalog::refresh() {
         }
     }
     std::map<std::string, Entry> next;
-    auto generation = nextRuntime_;
     // Backend order is precedence. Merge only identical native identities, never display names.
     for (const auto& b : backends_) {
         const auto observed = snapshots.find(b.name);
@@ -74,17 +81,16 @@ void Catalog::refresh() {
         }
     }
     if (next.size() > 9000) throw std::runtime_error("Application catalog limit exceeded");
-    std::vector<MMO::ResourceDescriptor> resources;
+    std::lock_guard lock(mutex_);
+    auto generation = nextRuntime_;
     for (auto& [id, e] : next) {
         const auto old = entries_.find(id);
         e.runtime = old != entries_.end() && old->second.app == e.app && old->second.sources == e.sources
             ? old->second.runtime : generation++;
-        resources.push_back(resource(id, e));
     }
-    if (!publish_(resources))
-        throw std::runtime_error("Application provider is no longer current");
     backendSnapshots_ = std::move(snapshots); entries_ = std::move(next);
     nextRuntime_ = generation; errors_ = std::move(errors);
+    return snapshot();
 }
 nlohmann::json Catalog::snapshot(size_t offset, size_t limit) const {
     auto apps = nlohmann::json::array();
@@ -101,14 +107,44 @@ nlohmann::json Catalog::snapshot(size_t offset, size_t limit) const {
         {"next_offset", end < entries_.size() ? nlohmann::json(end) : nlohmann::json(nullptr)},
         {"errors", errors_}, {"complete", errors_.empty()}};
 }
-nlohmann::json Catalog::request(const std::string& operation, const nlohmann::json& args) {
+nlohmann::json Catalog::resources(const GrimResourceQuery& query) {
     std::lock_guard lock(mutex_);
+    const MMO::ResourceDescriptor root{catalogId, catalogKind, "Application Catalog", {}, 1,
+        {{"total", entries_.size()}, {"complete", errors_.empty()}, {"errors", errors_}}};
+    if (query.operation == GRIM_RESOURCE_SNAPSHOT) return nlohmann::json::array({root});
+    if (!query.resource_id) return nullptr;
+    const std::string_view id = query.resource_id;
+    if (id == catalogId && !query.parent_id && (!query.runtime_id || query.runtime_id == root.runtime_id)) {
+        if (query.operation == GRIM_RESOURCE_INSPECT) return {{"resource", root}};
+        if (query.operation != GRIM_RESOURCE_OPEN || query.offset > entries_.size() ||
+            !query.limit || query.limit > 50) return nullptr;
+        auto references = nlohmann::json::array();
+        auto next = entries_.begin();
+        std::advance(next, query.offset);
+        while (next != entries_.end() && references.size() < query.limit) {
+            const auto& [id, entry] = *next++;
+            references.push_back({{"resource_id", id}, {"name", entry.app.name}, {"runtime_id", entry.runtime}});
+        }
+        const auto nextOffset = query.offset + references.size();
+        return {{"resource", root}, {"entries", std::move(references)}, {"total", entries_.size()},
+            {"next_offset", next == entries_.end() ? nlohmann::json(nullptr) : nlohmann::json(nextOffset)}};
+    }
+    if (query.operation != GRIM_RESOURCE_INSPECT || !query.parent_id ||
+        std::string_view(query.parent_id) != catalogId || !query.runtime_id) return nullptr;
+    const auto found = entries_.find(std::string(id));
+    if (found == entries_.end() || found->second.runtime != query.runtime_id) return nullptr;
+    auto descriptor = resource(found->first, found->second);
+    descriptor.parent_id = catalogId;
+    return {{"resource", std::move(descriptor)}};
+}
+
+nlohmann::json Catalog::request(const std::string& operation, const nlohmann::json& args) {
     if (!args.is_object()) throw std::invalid_argument("Expected JSON object");
     if (operation == "refresh") {
         if (!args.empty()) throw std::invalid_argument("Refresh takes no arguments");
-        refresh();
-        return snapshot();
+        return refresh();
     }
+    std::lock_guard lock(mutex_);
     if (operation == "list") {
         for (auto it = args.begin(); it != args.end(); ++it)
             if ((it.key() != "offset" && it.key() != "limit") || !it.value().is_number_unsigned())

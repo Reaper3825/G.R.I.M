@@ -13,6 +13,7 @@ struct PluginModule {
     decltype(&grim_plugin_init) init = nullptr;
     decltype(&grim_plugin_shutdown) shutdown = nullptr;
     GrimToolDispatch dispatch = nullptr;
+    GrimResourceRead readResources = nullptr;
 };
 
 class ProviderBatch {
@@ -21,7 +22,8 @@ public:
 
 #ifdef GRIM_PLUGIN_BATCH_TESTS
     static GrimPluginHandle loadFixture(const GRIM::MMO::ProviderDescriptor& descriptor,
-                                       const nlohmann::json& tools, GrimToolDispatch dispatch);
+                                       const nlohmann::json& tools, GrimToolDispatch dispatch,
+                                       GrimResourceRead readResources = nullptr);
     static void stopFixture(GrimPluginHandle handle);
 #endif
 

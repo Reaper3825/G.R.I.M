@@ -9,6 +9,7 @@
 #include <atomic>
 #include <thread>
 #include "core/plugin_tool_result.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include "MMO/Core/HardwareInventory.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include <iostream>
@@ -65,6 +66,12 @@ GrimToolReply dispatchIdentify(const char*, const GrimToolCall* call) {
 
 GrimToolReply dispatchEmpty(const char*, const GrimToolCall*) { return {GRIM_OK}; }
 
+Json resourceSnapshot;
+GrimResourceReply readFixtureResources(const GrimResourceQuery* query) noexcept {
+    if (!grim::isResourceSnapshot(query)) return {GRIM_ERROR_UNSUPPORTED};
+    return grim::resourceReply(resourceSnapshot);
+}
+
 void loadTools(PluginBatchFixture& provider, std::initializer_list<Json> tools, GrimToolDispatch dispatch = dispatchEmpty) {
     provider.load(Json(tools), dispatch);
 }
@@ -113,44 +120,43 @@ void runProviderResourceTests() {
     auto& registry = ProviderRegistry::instance();
     const auto baseline = registry.snapshot().resourceCount();
     const auto payload = nlohmann::json::array({{{"resource_id", "item"}, {"kind", "fixture"},
-        {"name", "Fixture item"}, {"runtime_id", uint64_t{1}}, {"state", {{"value", 42}}}}}).dump();
-    auto publish = [&](GrimPluginHandle instance, const std::string& text) {
-        return PluginAPI::hostAPI().replace_resources(instance, "fixture", text.data(), text.size());
-    };
+        {"name", "Fixture item"}, {"runtime_id", uint64_t{1}}, {"state", {{"value", 42}}}}});
+    resourceSnapshot = payload;
+    const auto invalidate = [](GrimPluginHandle instance) { PluginAPI::hostAPI().resources_changed(instance); };
     const ProviderDescriptor descriptor{.name = "resource-provider", .path = "fixture",
         .version = "1.2.3"};
     PluginBatchFixture first(descriptor);
-    first.load(Json::array({definition("generation_tool")}), dispatchEmpty);
+    first.load(Json::array({definition("generation_tool")}), dispatchEmpty, readFixtureResources);
     const auto oldHandle = first.handle();
-    auto copied = payload;
-    check(publish(oldHandle, copied) == GRIM_OK, "Live provider could not publish resources");
-    copied.assign(copied.size(), 'x');
     check(registry.snapshot().resourceCount() == baseline + 1, "Initial resource missing");
     for (const auto& group : registry.snapshot().providers)
         if (group.provider.name == descriptor.name)
             check(group.tools.size() == 1 && group.resources.at(0).state.at("value") == 42,
                   "Tools and copied resources did not share the provider record");
-    const auto revision = registry.resourceVersion();
-    check(publish(oldHandle, "[{}]") == GRIM_ERROR_INVALID_PARAM && registry.resourceVersion() == revision,
-          "Malformed update changed live resources");
-    auto duplicate = Json::parse(payload);
-    duplicate.push_back(duplicate[0]);
-    check(publish(oldHandle, duplicate.dump()) == GRIM_ERROR_INVALID_PARAM && registry.resourceVersion() == revision,
-          "Duplicate update partially committed");
+    const auto revision = registry.resources().version();
+    resourceSnapshot = Json::array({Json::object()});
+    invalidate(oldHandle);
+    check(registry.resources().version() == revision, "Malformed update changed live resources");
+    resourceSnapshot = payload;
+    resourceSnapshot.push_back(payload[0]);
+    invalidate(oldHandle);
+    check(registry.resources().version() == revision, "Duplicate update partially committed");
 
     PluginBatchFixture second(descriptor);
-    check(publish(second.handle(), payload) == GRIM_ERROR_PLUGIN_NOT_LOADED,
-          "Incoming instance published resources while the old instance was live");
+    invalidate(second.handle());
+    check(registry.snapshot().resourceCount() == baseline + 1,
+          "Incoming instance changed resources while the old instance was live");
     first.unload();
     check(registry.snapshot().resourceCount() == baseline && !ToolRegistry::instance().isRegistered("generation_tool"),
           "Unload retained owned tools or resources");
-    second.load(Json::array({definition("generation_tool")}), dispatchEmpty);
-    check(second.handle() != oldHandle && publish(second.handle(), payload) == GRIM_OK,
-          "Replacement did not load with its own identity and resources");
-    check(publish(oldHandle, "[]") == GRIM_ERROR_PLUGIN_NOT_LOADED && registry.snapshot().resourceCount() == baseline + 1,
-          "Stale handle mutated the replacement");
-    check(publish(second.handle(), "[]") == GRIM_OK && registry.snapshot().resourceCount() == baseline,
-          "Empty resource batch did not remove the kind");
+    resourceSnapshot = payload;
+    second.load(Json::array({definition("generation_tool")}), dispatchEmpty, readFixtureResources);
+    check(second.handle() != oldHandle, "Replacement did not load with its own identity");
+    resourceSnapshot = Json::array();
+    invalidate(oldHandle);
+    check(registry.snapshot().resourceCount() == baseline + 1, "Stale handle mutated the replacement");
+    invalidate(second.handle());
+    check(registry.snapshot().resourceCount() == baseline, "Empty snapshot did not remove resources");
 
 }
 

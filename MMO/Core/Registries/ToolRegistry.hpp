@@ -1,15 +1,16 @@
 // Global lookup and dispatch for provider-owned tools.
 #pragma once
 #include "../Descriptors/RegisteredTool.hpp"
-#include "ProviderRegistry.hpp"
 #include "../ToolExecutionMode.hpp"
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <unordered_map>
 #include <vector>
+#include <nlohmann/json.hpp>
 
 namespace GRIM::MMO {
+
+class ProviderRegistry;
 
 struct ToolInvocationOptions {
     ToolExecutionMode mode = ToolExecutionMode::Production;
@@ -67,15 +68,18 @@ public:
 
 private:
     friend class ProviderRegistry;
-    friend class ::PluginAPI::ProviderBatch;
-    ToolRegistry() = default;
-    using Entry = ProviderRegistry::Entry;
+    explicit ToolRegistry(ProviderRegistry& providers) : providers_(providers) {}
+    ToolRegistry(const ToolRegistry&) = delete;
+    ToolRegistry& operator=(const ToolRegistry&) = delete;
+    struct Entry {
+        ToolDescriptor descriptor;
+        std::shared_ptr<const ProviderDescriptor> provider;
+    };
     using ToolIndex = std::unordered_map<std::string, Entry*>;
     using Aliases = std::unordered_map<std::string, std::string>;
     static bool buildAliases(const ToolIndex& entries, Aliases& aliases);
     std::string resolveLocked(const std::string& name) const;
-    mutable std::mutex mutex_;
-    ProviderRegistry providers_{*this};
+    ProviderRegistry& providers_;
     ToolIndex tool_index_; // Non-owning. Provider records retain the entries.
     Aliases alias_index_;
     uint64_t version_ = 0;

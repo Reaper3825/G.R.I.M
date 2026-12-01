@@ -1,27 +1,19 @@
 #include "plugins/application_plugin/application_catalog.hpp"
 #include "commands/command_result.hpp"
-#include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include <iostream>
 #include <set>
 
 using namespace GRIM::Applications;
-using namespace GRIM::MMO;
 using Json = nlohmann::json;
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 template<class F> void rejects(F fn) { bool threw = false; try { fn(); } catch (const std::exception&) { threw = true; } check(threw, "Expected rejection"); }
 int main() try {
-    auto& registry = ProviderRegistry::instance();
-    ProviderDescriptor owner{ToolProviderType::Plugin, "Applications fixture", "one", ""};
-    check(registry.publishResourceFixture(owner), "publish");
-    const auto publisher = [&](const ProviderDescriptor& identity) {
-        return [&, identity](const auto& resources) { return registry.replaceResources(identity, "application", resources); };
-    };
     Application first{"fixture", "a", "Same display name", "fixture", "first", ""};
     Application second{"fixture", "b", "Same display name", "fixture", "second", ""};
     std::vector<Application> primary{first, second}, secondary{first};
     bool fail = false; int launches = 0;
     Catalog catalog({{"primary", [&] { if (fail) throw std::runtime_error("offline"); return primary; }},
-        {"secondary", [&] { return secondary; }}}, [&](const Application& app) { check(app.nativeId == "a", "Wrong launch target"); ++launches; }, publisher(owner));
+        {"secondary", [&] { return secondary; }}}, [&](const Application& app) { check(app.nativeId == "a", "Wrong launch target"); ++launches; });
     auto state = catalog.request("refresh", Json::object());
     check(state.at("complete") && state.at("applications").size() == 2, "dedup by identity, not name");
     Json selected;
@@ -31,9 +23,9 @@ int main() try {
     const auto id = selected.at("resource_id");
     const auto runtime = selected.at("runtime_id");
     Json launch{{"resource_id", id}, {"runtime_id", runtime}};
-    const auto revision = registry.resourceVersion();
+    const auto resource = catalog.resources({});
     catalog.request("refresh", Json::object());
-    check(registry.resourceVersion() == revision, "unchanged refresh churned resources");
+    check(catalog.resources({}) == resource, "unchanged refresh churned resources");
     catalog.request("launch", launch); check(launches == 1, "launch not dispatched");
     rejects([&] { catalog.request("launch", {{"resource_id", id}}); });
     primary[0].launchTarget = "changed";
@@ -49,23 +41,9 @@ int main() try {
     state = catalog.request("refresh", Json::object());
     check(state.at("applications").at(0).at("resource_id") == id && state.at("applications").at(0).at("runtime_id") != runtime,
           "recreated identity/generation incorrect");
-    std::vector<ResourceDescriptor> malformed{registry.snapshot().providers.front().resources.front()};
-    malformed.push_back(malformed.front());
-    const auto before = registry.resourceVersion();
-    rejects([&] { registry.replaceResources(owner, "application", malformed); });
-    check(registry.resourceVersion() == before && registry.snapshot().resourceCount() == 1, "invalid batch partially published");
-    auto replacement = owner; replacement.instance = "two";
-    registry.retire(owner.name, owner.instance);
-    check(registry.publishResourceFixture(replacement), "replacement");
-    check(registry.snapshot().resourceCount() == 0, "replacement retained old resources");
-    rejects([&] { catalog.request("refresh", Json::object()); });
-    check(registry.snapshot().resourceCount() == 0, "retired catalog republished");
-    registry.retire(replacement.name, replacement.instance);
-    owner.instance = "three";
-    check(registry.publishResourceFixture(owner), "pagination provider");
     primary.clear();
     for (int i = 0; i < 180; ++i) primary.push_back({"fixture", std::to_string(i), "Application " + std::to_string(i), "fixture", "target", ""});
-    Catalog paged({{"many", [&] { return primary; }}}, [](const auto&) {}, publisher(owner));
+    Catalog paged({{"many", [&] { return primary; }}}, [](const auto&) {});
     auto page = paged.request("refresh", Json::object());
     check(page.at("applications").size() == 25 && page.at("total") == 180, "default pagination missing");
     std::set<std::string> observed;
@@ -75,16 +53,13 @@ int main() try {
         if (page.at("next_offset").is_null()) break;
         page = paged.request("list", {{"offset", page.at("next_offset")}});
     }
-    check(observed.size() == 180 && registry.snapshot().resourceCount() == 180, "pagination hid registered resources");
-    registry.retire(owner.name, owner.instance);
-    owner.instance = "four";
-    check(registry.publishResourceFixture(owner), "failed backend provider");
-    Catalog unavailable({{"unavailable", []() -> std::vector<Application> { throw std::runtime_error("offline"); }}}, [](const auto&) {}, publisher(owner));
+    check(observed.size() == 180 && paged.resources({}).at(0).at("state").at("total") == 180,
+          "pagination hid provider resources");
+    Catalog unavailable({{"unavailable", []() -> std::vector<Application> { throw std::runtime_error("offline"); }}}, [](const auto&) {});
     for (int i = 0; i < 2; ++i) {
         const auto failed = unavailable.request("refresh", Json::object());
         check(!failed.at("complete").get<bool>() && !failed.at("errors").at(0).at("retained_previous").get<bool>(),
               "Never-successful backend reported a previous snapshot");
     }
-    registry.retire(owner.name, owner.instance);
-    std::cout << "Application catalog identity, refresh, failure retention, generation guards and atomic publication passed\n";
+    std::cout << "Application catalog identity, refresh, failure retention, generation guards and snapshot reads passed\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -2,8 +2,8 @@
 
 The System Information plugin owns native detection, snapshot state, resource
 construction, command handling, and cleanup. During initialization it captures
-once and stages copied resources through the generic `replace_resources` API.
-The framework commits the provider, tools, and resources atomically. No host
+once and exposes copied resources through `grim_plugin_read_resources`. The
+host reads the initial snapshot and commits it with the provider and its tools. No host
 hardware service or per-plugin hardware state remains in `plugin_api_impl`.
 The provider declares SYSTEM permission and supplies resources of kind
 `system_info.snapshot`:
@@ -54,7 +54,7 @@ records cross the ABI.
 Calling `system_info` captures fresh hardware and atomically refreshes all objects.
 The plugin serializes captures and owns last-good state. Detection failure during
 initialization publishes the fixed objects with explicit unavailable state; a
-publication/registration failure rejects the candidate. A failed command refresh
+failed initial resource read rejects the candidate. A failed command refresh
 publishes stale state before returning the existing command exception response.
 There is no periodic polling or worker thread. Shutdown destroys plugin state
 after the host drains callbacks; replacement starts with an independent cache.

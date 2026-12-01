@@ -35,7 +35,6 @@ struct Fixture {
         : providerName("Native Calendar Fixture " + generation) {
         lease->owner = generation;
         api.api_version = GRIM_API_VERSION;
-        api.replace_resources = [](GrimPluginHandle, const char*, const char*, size_t) { return GRIM_OK; };
         api.log = [](GrimPluginHandle, GrimLogLevel, const char*) {};
         provider = std::make_unique<grim::scheduling::Provider>(grim::PluginHost{&api, 0}, path);
     }
@@ -152,7 +151,6 @@ void runNativeCalendarDllTests(const char* dllPath) {
             lease->owner = generation;
             api.api_version = GRIM_API_VERSION;
             api.subscribe_system_tick = [](GrimPluginHandle, GrimSystemTickCallback, void*) { return GRIM_OK; };
-            api.replace_resources = [](GrimPluginHandle, const char*, const char*, size_t) { return GRIM_OK; };
             api.show_notification = [](GrimPluginHandle, const char*, const char*) {};
             api.log = [](GrimPluginHandle, GrimLogLevel, const char*) {};
             handle = LoadLibraryW(path.c_str());

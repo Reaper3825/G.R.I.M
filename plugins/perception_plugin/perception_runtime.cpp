@@ -1,4 +1,5 @@
 #include "perception_runtime.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include "digital/DigitalEnvironmentLoop.hpp"
 #include "digital/DigitalPerceptionPrimitivesLoop.hpp"
 #include "digital/DigitalPerceptionPrimitiveBus.hpp"
@@ -98,7 +99,6 @@ Runtime::Runtime(grim::PluginHost host) : api(host) {}
 
 void Runtime::start() {
     // Device acquisition, model loading, and workers start through tools.
-    publish();
     nextPoll = std::chrono::steady_clock::now() + pollInterval;
     if (api->subscribe_system_tick(api.instance(), tick, this) != GRIM_OK)
         throw std::runtime_error("Unable to register perception tick");
@@ -131,7 +131,7 @@ void Runtime::tick(double, double, void* context) {
     catch (...) { self.lastError = "Unknown perception tick failure"; }
 }
 void Runtime::pump() {
-    if (++ticks % 30 == 0 && (physical || D::IsDigitalEnvironmentRunning())) publish();
+    if (++ticks % 30 == 0 && (physical || D::IsDigitalEnvironmentRunning())) grim::resourcesChanged(api);
     if (physical) {
         P::TickPhysicalEnvironment();
         if (!P::IsPhysicalCameraCalibrationCaptureActive() && P::PhysicalFrameBus::Instance().HasCalibratedModelFrame()) {
@@ -152,11 +152,10 @@ Json Runtime::snapshot() {
         {"physical_error",P::GetLastEnvironmentError()},
         {"digital",digitalSnapshot()},{"primitives",primitiveSnapshot()},{"gestures",gestureSnapshot()},{"physical",physicalSnapshot()}};
 }
-void Runtime::publish() {
-    const auto payload = Json::array({{{"resource_id","observations"},{"kind","perception.observations"},
-        {"name","Perception observations"},{"runtime_id",1},{"state",snapshot()}}}).dump();
-    if (api->replace_resources(api.instance(),"perception.observations",payload.data(),payload.size()) != GRIM_OK)
-        throw std::runtime_error("Perception resource publication failed");
+Json Runtime::resources() {
+    std::lock_guard lock(mutex);
+    return Json::array({{{"resource_id","observations"},{"kind","perception.observations"},
+        {"name","Perception observations"},{"runtime_id",uint64_t{1}},{"state",snapshot()}}});
 }
 Json Runtime::request(const std::string& operation, const Json& args) {
     std::lock_guard lock(mutex);
@@ -207,7 +206,7 @@ Json Runtime::request(const std::string& operation, const Json& args) {
         else if (action == "pattern") P::RequestReconfigurePhysicalCalibrationPattern(args.at("cols").get<int>(),args.at("rows").get<int>(),args.at("square_meters").get<float>());
         else throw std::invalid_argument("Unknown calibration action");
     } else if (operation != "perception.observe") throw std::invalid_argument("Unknown perception operation");
-    publish();
+    grim::resourcesChanged(api);
     return snapshot();
 }
 }

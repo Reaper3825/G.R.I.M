@@ -1,5 +1,5 @@
 #include "system_info_provider.hpp"
-#include "MMO/Core/Descriptors/ResourceDescriptor.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include <stdexcept>
 namespace GRIM::SystemInfo {
 nlohmann::json Provider::refresh() {
@@ -66,16 +66,18 @@ nlohmann::json Provider::refresh() {
                      {"is_primary", monitor.at("is_primary")}});
             }
         }
-        // Replace the whole capture atomically, removing devices no longer present.
-        // Generation checks reject a retired provider's in-flight capture.
-        const auto payload = nlohmann::json(resources).dump();
-        if (api_->replace_resources(api_.instance(), "system_info.snapshot", payload.data(), payload.size()) != GRIM_OK)
-            throw std::runtime_error("Hardware resource publication rejected");
         lastHardware_ = nextHardware;
+        resources_ = std::move(resources);
+        grim::resourcesChanged(api_);
     }
     return response;
 }
 
+
+nlohmann::json Provider::resources() {
+    std::lock_guard lock(mutex_);
+    return resources_;
+}
 
 MMO::HardwareInventory Provider::detectHardware() {
     const auto response = refresh();

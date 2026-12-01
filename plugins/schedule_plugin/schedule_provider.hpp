@@ -1,5 +1,5 @@
 #pragma once
-#include "core/plugin_api.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include "scheduling_service.hpp"
 #include <chrono>
 namespace grim::scheduling {
@@ -9,7 +9,8 @@ class Provider {
     SchedulingService service;
     std::mutex operationMutex;
     std::chrono::steady_clock::time_point nextPoll;
-    void publish(bool initial = false) {
+    nlohmann::json resourceSnapshot = nlohmann::json::array();
+    void updateResources(bool initial = false) {
         auto state = nlohmann::json{{"items",nlohmann::json::array()},{"ready",false}};
         auto delivery = nlohmann::json{{"persistent",true},{"active",!initial},{"unload_policy","suspend_until_reload"}};
         if (!initial) {
@@ -20,12 +21,11 @@ class Provider {
                 delivery["error"] = snapshot.at("delivery_error");
             } catch (const std::exception& e) { state["error"] = e.what(); }
         }
-        const auto text = nlohmann::json::array({
+        resourceSnapshot = nlohmann::json::array({
             {{"resource_id","items"},{"kind","schedule.state"},{"name","Scheduled items"},{"runtime_id",uint64_t{1}},{"state",state}},
             {{"resource_id","delivery"},{"kind","schedule.state"},{"name","Schedule delivery"},{"runtime_id",uint64_t{1}},{"state",delivery}}
-        }).dump();
-        if (api->replace_resources(api.instance(),"schedule.state",text.data(),text.size()) != GRIM_OK)
-            throw std::runtime_error("Schedule resource publication rejected");
+        });
+        grim::resourcesChanged(api);
     }
     static void tick(double, double, void* value) noexcept {
         auto& provider = *static_cast<Provider*>(value);
@@ -39,7 +39,7 @@ public:
     explicit Provider(grim::PluginHost value, std::filesystem::path path = {}) : api(value), service(std::move(path)) {}
     void prepare() {
         // Storage and delivery start at the first poll.
-        publish(true);
+        updateResources(true);
         nextPoll = std::chrono::steady_clock::now() + pollInterval;
         if (api->subscribe_system_tick(api.instance(), tick, this) != GRIM_OK)
             throw std::runtime_error("Cannot subscribe to system ticks for schedule polling");
@@ -47,13 +47,17 @@ public:
     nlohmann::json execute(const std::string& op,const nlohmann::json& args,int64_t now = scheduleNow()) {
         std::lock_guard lock(operationMutex);
         auto result = service.execute(op,args,now);
-        try { publish(); } catch (const std::exception& e) { result["resource_error"] = e.what(); }
+        try { updateResources(); } catch (const std::exception& e) { result["resource_error"] = e.what(); }
         return result;
+    }
+    nlohmann::json resources() {
+        std::lock_guard lock(operationMutex);
+        return resourceSnapshot;
     }
     void poll(int64_t now) {
         std::lock_guard lock(operationMutex);
         for (const auto& text : service.takeDue(now)) api->show_notification(api.instance(),"Schedule",text.c_str());
-        publish();
+        updateResources();
     }
 };
 }

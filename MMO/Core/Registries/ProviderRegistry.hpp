@@ -1,5 +1,7 @@
 #pragma once
 #include "ProviderRegistrySnapshot.hpp"
+#include "ResourceRegistry.hpp"
+#include "ToolRegistry.hpp"
 #include "../../../core/plugin_api.hpp"
 #include "../../../ui/ui_panel_service.hpp"
 #include <atomic>
@@ -16,8 +18,6 @@ namespace PluginAPI { class ProviderBatch; }
 class PluginManager;
 
 namespace GRIM::MMO {
-
-class ToolRegistry;
 
 class ProviderRegistry {
 public:
@@ -48,6 +48,9 @@ public:
         std::unique_ptr<void, void (*)(void*)> module{nullptr, +[](void*) {}};
         void (*shutdown)() = nullptr;
         GrimToolDispatch dispatch = nullptr;
+        GrimResourceRead readResources = nullptr;
+        std::atomic_bool resourcesDirty{false};
+        std::mutex resourceRefreshMutex;
         GrimPluginHandle handle = 0;
         CallGate gate;
         std::shared_ptr<GRIM::UI::ProviderPanelLease> panelLease = std::make_shared<GRIM::UI::ProviderPanelLease>();
@@ -58,11 +61,14 @@ public:
 
         nlohmann::json invokeTool(const std::string& id, const std::string& arguments,
                                   bool waitForCompletion);
+        nlohmann::json queryResources(const GrimResourceQuery& query, bool initializing = false);
     };
     std::shared_ptr<NativeState> nativeProvider(GrimPluginHandle handle) const;
     std::vector<std::shared_ptr<NativeState>> readyNativeProviders() const;
 
     static ProviderRegistry& instance();
+    ToolRegistry& tools() { return tools_; }
+    ResourceRegistry& resources() { return resources_; }
 
 #ifdef GRIM_PROVIDER_REGISTRY_TESTS
     bool publishResourceFixture(const ProviderDescriptor&);
@@ -84,27 +90,18 @@ public:
     ProviderUpdates subscribeProviderUpdates(const std::vector<ProviderDescriptor>& providers, UpdateSink sink);
     void dispatchProviderUpdates();
 
-    // Resource changes do not invalidate tool selections.
-    // Single-resource operations address a published generation by its unique instance ID.
-    bool publishResource(const std::string& instance, const ResourceDescriptor& resource);
-    bool replaceResources(const ProviderDescriptor& provider, const std::string& kind,
-                          const std::vector<ResourceDescriptor>& resources);
-    void removeResource(const std::string& instance, const ResourceDescriptor& resource);
-    uint64_t resourceVersion() const;
-
 private:
     friend class ToolRegistry;
+    friend class ResourceRegistry;
     friend class ::PluginAPI::ProviderBatch;
     friend class ::PluginManager;
-    explicit ProviderRegistry(ToolRegistry& tools) : tools_(tools) {}
+    ProviderRegistry() = default;
 
-    using Provider = std::shared_ptr<const ProviderDescriptor>;
-    struct Entry { ToolDescriptor descriptor; Provider provider; };
-    using Resources = std::map<std::string, ResourceDescriptor>;
     struct ProviderRecord {
-        Provider descriptor;
-        std::unordered_map<std::string, std::shared_ptr<Entry>> tools;
-        Resources resources;
+        std::shared_ptr<const ProviderDescriptor> descriptor;
+        std::unordered_map<std::string, std::shared_ptr<ToolRegistry::Entry>> tools;
+        ResourceRegistry::Collection resources;
+        ResourceRegistry::Collection nativeResources;
         std::optional<NativeState> native;
         bool published = false;
     };
@@ -113,21 +110,22 @@ private:
     void markProviderUpdatedLocked(const ProviderRecord& provider, bool tools, bool resources);
     static std::vector<ToolDescriptor> copyTools(const ProviderRecord& provider);
     static std::vector<ResourceDescriptor> copyResources(const ProviderRecord& provider);
+    void prepareResourceSnapshot(ProviderRecord& provider);
     void unpublishPrepared(const std::vector<Record>& records);
     void validateNativeCandidateLocked(const ProviderRecord& candidate) const;
     static void prepareTools(ProviderRecord& record, std::vector<ToolDescriptor> descriptors);
-    static Resources makeResourceBatch(const std::string& kind, const std::vector<ResourceDescriptor>& resources);
-    ProviderRecord* providerResourcesLocked(const ProviderDescriptor& provider);
-    ProviderRecord* providerForInstanceLocked(const std::string& instance);
+    Record findProviderLocked(const ProviderDescriptor& provider) const;
+    ProviderRecord* findProviderByInstanceLocked(const std::string& instance) const;
 
-    // Provider records and tool indexes share the ToolRegistry mutex.
-    ToolRegistry& tools_;
+    // Protects publication, provider records and both registries' state.
+    mutable std::mutex mutex_;
     std::map<std::string, Record> records_;
+    ToolRegistry tools_{*this};
+    ResourceRegistry resources_{*this};
     std::vector<ProviderDescriptor> startupProviders_;
     std::vector<std::weak_ptr<UpdateSubscription>> updateSubscriptions_;
     std::atomic_bool providerUpdatesPending_{false};
     GrimPluginHandle nextHandle_ = 1;
-    uint64_t resourceVersion_ = 0;
 };
 
 } // namespace GRIM::MMO

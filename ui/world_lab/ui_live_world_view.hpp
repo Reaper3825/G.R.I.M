@@ -126,7 +126,8 @@ private:
         gridRoom_ = id;
         std::vector<const GRIM::MMO::ResourceDescriptor*> resources;
         if (const auto* group = session_.providerInRoom(id))
-            for (const auto& resource : group->resources) resources.push_back(&resource);
+            for (const auto& resource : group->resources)
+                if (resource.parent_id.empty()) resources.push_back(&resource);
         std::sort(resources.begin(), resources.end(), [](const auto* a, const auto* b) {
             return std::tie(a->name, a->resource_id) < std::tie(b->name, b->resource_id);
         });
@@ -142,7 +143,9 @@ private:
                 if (!group) return;
                 for (const auto& item : group->resources) {
                     if (item.resource_id != key) continue;
-                    transcript_.setText(GRIM::WorldLab::resourceInspectionFeedback({item, group->provider}));
+                    if (item.kind == GRIM::WorldLab::applicationCatalogKind)
+                        run([&] { session_.command("inspect-resource " + item.resource_id); });
+                    else transcript_.setText(GRIM::WorldLab::resourceInspectionFeedback({item, group->provider}));
                     transcript_.scrollToTop();
                     break;
                 }

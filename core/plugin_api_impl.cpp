@@ -141,35 +141,10 @@ static GRIM::MMO::ToolDescriptor decodeManifestTool(const nlohmann::json& entry,
     return out;
 }
 
-// Provider-neutral bridge: copied descriptions only; implementation and state stay in the DLL.
-static GrimResult api_replace_resources(GrimPluginHandle self, const char* kind,
-                                       const char* json, size_t size) noexcept {
-    try {
-        const auto owner = providerFor(self);
-        if (!owner) return GRIM_ERROR_PLUGIN_NOT_LOADED;
+static void api_resources_changed(GrimPluginHandle self) noexcept {
+    if (const auto owner = providerFor(self); owner && owner->readResources) {
         ActiveCall active(owner->gate);
-        if (!active) return GRIM_ERROR_PLUGIN_NOT_LOADED;
-        if (!json || !size || size > 64 * 1024 * 1024) throw std::invalid_argument("Invalid resource payload");
-        const auto resourceKind = copyText(kind, true, 256);
-        const auto values = nlohmann::json::parse(json, json + size);
-        if (!values.is_array() || values.size() > 10000) throw std::invalid_argument("Invalid resource array");
-        std::vector<GRIM::MMO::ResourceDescriptor> resources;
-        for (const auto& value : values) {
-            GRIM::MMO::ResourceDescriptor resource;
-            resource.resource_id = value.at("resource_id").get<std::string>();
-            resource.kind = value.at("kind").get<std::string>();
-            resource.name = value.at("name").get<std::string>();
-            resource.parent_id = value.value("parent_id", std::string{});
-            if (!value.at("runtime_id").is_number_unsigned()) throw std::invalid_argument("Invalid runtime identity");
-            resource.runtime_id = value.at("runtime_id").get<uint64_t>();
-            resource.state = value.at("state");
-            resources.push_back(std::move(resource));
-        }
-        return GRIM::MMO::ProviderRegistry::instance().replaceResources(
-            owner->identity, resourceKind, resources)
-            ? GRIM_OK : GRIM_ERROR_PLUGIN_NOT_LOADED;
-    } catch (...) {
-        return GRIM_ERROR_INVALID_PARAM;
+        if (active) owner->resourcesDirty = true;
     }
 }
 
@@ -377,7 +352,7 @@ const GrimPluginAPI& hostAPI() {
         api.get_user_error_message = api_get_user_error_message;
         api.get_tool_snapshot = api_get_tool_snapshot;
         api.ui_panel_service = api_ui_panel_service;
-        api.replace_resources = api_replace_resources;
+        api.resources_changed = api_resources_changed;
         api.subscribe_system_tick = api_subscribe_system_tick;
 
         return api;
@@ -390,7 +365,7 @@ ProviderBatch::Record ProviderBatch::stage(PluginModule plugin) {
     auto record = std::make_shared<Registry::ProviderRecord>();
     GrimPluginHandle handle;
     {
-        std::lock_guard lock(registry.tools_.mutex_);
+        std::lock_guard lock(registry.mutex_);
         handle = registry.nextHandle_++;
     }
     plugin.descriptor.instance = plugin.descriptor.name + "#" + std::to_string(handle);
@@ -399,6 +374,7 @@ ProviderBatch::Record ProviderBatch::stage(PluginModule plugin) {
     state.handle = handle;
     state.module = std::move(plugin.library);
     state.dispatch = plugin.dispatch;
+    state.readResources = plugin.readResources;
     state.panelLease->owner = record->descriptor->instance;
 
     const auto& entries = plugin.tools;
@@ -412,7 +388,7 @@ ProviderBatch::Record ProviderBatch::stage(PluginModule plugin) {
     Registry::prepareTools(*record, std::move(tools));
 
     {
-        std::lock_guard lock(registry.tools_.mutex_);
+        std::lock_guard lock(registry.mutex_);
         registry.validateNativeCandidateLocked(*record);
         registry.records_.emplace(record->descriptor->name, record);
     }
@@ -427,6 +403,7 @@ void ProviderBatch::initialize(const Record& record, decltype(&grim_plugin_init)
     const auto result = init ? init(&hostAPI(), state.handle) : GRIM_OK;
     if (result != GRIM_OK)
         throw std::runtime_error("Plugin initialization failed with result " + std::to_string(result));
+    if (state.readResources) Registry::instance().prepareResourceSnapshot(*record);
 }
 
 void ProviderBatch::stop(const std::vector<Record>& records) {
@@ -456,7 +433,7 @@ void ProviderBatch::stop(const std::vector<Record>& records) {
             catch (...) { LOG_ERROR("PluginAPI", "Plugin shutdown raised an exception: " + record->descriptor->name); }
         }
         {
-            std::lock_guard lock(registry.tools_.mutex_);
+            std::lock_guard lock(registry.mutex_);
             const auto found = registry.records_.find(record->descriptor->name);
             if (found != registry.records_.end() && found->second == record)
                 registry.records_.erase(found);
@@ -469,7 +446,7 @@ std::size_t ProviderBatch::shutdown() {
     auto& registry = Registry::instance();
     std::vector<Record> records;
     {
-        std::lock_guard lock(registry.tools_.mutex_);
+        std::lock_guard lock(registry.mutex_);
         for (const auto& [name, record] : registry.records_) {
             if (record->native && record->native->module) records.push_back(record);
         }
@@ -483,8 +460,10 @@ std::size_t ProviderBatch::shutdown() {
 
 #ifdef GRIM_PLUGIN_BATCH_TESTS
 GrimPluginHandle ProviderBatch::loadFixture(const GRIM::MMO::ProviderDescriptor& descriptor,
-                                           const nlohmann::json& tools, GrimToolDispatch dispatch) {
-    auto record = stage(PluginModule{.descriptor = descriptor, .tools = tools, .dispatch = dispatch});
+                                           const nlohmann::json& tools, GrimToolDispatch dispatch,
+                                           GrimResourceRead readResources) {
+    auto record = stage(PluginModule{.descriptor = descriptor, .tools = tools,
+                                     .dispatch = dispatch, .readResources = readResources});
     try {
         initialize(record, nullptr, nullptr);
         Registry::instance().publishPrepared({record});
@@ -499,7 +478,7 @@ void ProviderBatch::stopFixture(GrimPluginHandle handle) {
     auto& registry = Registry::instance();
     Record fixture;
     {
-        std::lock_guard lock(registry.tools_.mutex_);
+        std::lock_guard lock(registry.mutex_);
         for (const auto& [name, record] : registry.records_) {
             if (record->native && !record->native->module && record->native->handle == handle) {
                 fixture = record;

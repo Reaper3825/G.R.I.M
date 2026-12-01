@@ -1,4 +1,6 @@
 #include "core/plugin_tool_result.hpp"
+#include "core/plugin_resource_reply.hpp"
+#include <atomic>
 #include <string>
 #include <string_view>
 
@@ -14,13 +16,23 @@ extern "C" __declspec(dllimport) int grim_test_dependency();
 #ifndef FIXTURE_RESULT
 #define FIXTURE_RESULT "fixture result"
 #endif
-static GrimResult publish(const char* kind) {
-    const auto json = std::string("[{\"resource_id\":\"") + kind +
-        "\",\"kind\":\"" + kind + "\",\"name\":\"Fixture\",\"runtime_id\":1,\"state\":{\"value\":\"" +
-        FIXTURE_RESULT + "\"}}]";
-    return api->replace_resources(api.instance(), kind, json.data(), json.size());
+static std::atomic_bool ticked = false;
+static void tick(double, double, void*) {
+    ticked = true;
+    grim::resourcesChanged(api);
 }
-static void tick(double, double, void*) { publish("fixture_tick"); }
+extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const GrimResourceQuery* query) noexcept {
+    if (!grim::isResourceSnapshot(query)) return {GRIM_ERROR_UNSUPPORTED};
+    try {
+        const auto item = [](const char* kind) {
+            return nlohmann::json{{"resource_id", kind}, {"kind", kind}, {"name", "Fixture"},
+                {"runtime_id", uint64_t{1}}, {"state", {{"value", FIXTURE_RESULT}}}};
+        };
+        auto resources = nlohmann::json::array({item("fixture_init")});
+        if (ticked) resources.push_back(item("fixture_tick"));
+        return grim::resourceReply(resources);
+    } catch (...) { return {GRIM_ERROR_UNKNOWN}; }
+}
 #endif
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* value, GrimPluginHandle instance) {
     if (!value || value->api_version != GRIM_API_VERSION) return GRIM_ERROR_API_VERSION_MISMATCH;
@@ -30,7 +42,7 @@ extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* value,
 #endif
 #ifdef FIXTURE_TOOLS
     api->log(instance, GRIM_LOG_INFO, "init " FIXTURE_RESULT);
-    if (publish("fixture_init") != GRIM_OK) return GRIM_ERROR_UNKNOWN;
+    ticked = false;
     if (const auto result = api->subscribe_system_tick(instance, tick, nullptr); result != GRIM_OK)
         return result;
 #endif

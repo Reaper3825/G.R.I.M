@@ -19,13 +19,8 @@ GrimToolDispatch dispatch = nullptr;
 std::set<std::string> declared;
 std::string output;
 bool success=false;
-int publications=0;
 void check(bool ok,const char* text) { if (!ok) throw std::runtime_error(text); }
 
-GrimResult publish(GrimPluginHandle,const char*,const char* json,size_t size) {
-    const auto value=nlohmann::json::parse(json,json+size);
-    check(value.is_array(),"Resources were not structured"); ++publications; return GRIM_OK;
-}
 void log(GrimPluginHandle,GrimLogLevel,const char*) {}
 void invoke(const char* id,const std::string& args) {
     check(declared.count(id) == 1, "Tool missing from manifest");
@@ -58,7 +53,7 @@ int main(int argc,char** argv) try {
     for (const auto& tool : manifest.at("tools")) declared.insert(tool.at("tool_id").get<std::string>());
     check(init&&stop,"Missing exports");
     GrimPluginAPI api{};api.api_version=GRIM_API_VERSION;
-    api.replace_resources=publish;api.log=log;
+    api.log=log;
     auto old=api;old.api_version=9<<16;check(init(&old, 1)==GRIM_ERROR_API_VERSION_MISMATCH,"Old ABI accepted");
     const auto testRoot=std::filesystem::temp_directory_path() / ("grim-voice-owned-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     check(std::filesystem::create_directory(testRoot),"Cannot create private cache fixture");
@@ -92,8 +87,6 @@ int main(int argc,char** argv) try {
 #endif
         stop();stop();
     }
-    api.replace_resources=[](GrimPluginHandle,const char*,const char*,size_t){return GRIM_ERROR_UNKNOWN;};
-    check(init(&api, 1)!=GRIM_OK,"Resource failure accepted");stop();
 #ifdef _WIN32
     FreeLibrary(lib);
 #else

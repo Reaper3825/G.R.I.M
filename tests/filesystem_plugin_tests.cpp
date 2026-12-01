@@ -1,5 +1,6 @@
 // Real DLL -> PluginManager -> API -> ToolRegistry -> filesystem, in a private sandbox.
 #include "core/plugin_manager.hpp"
+#include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/Descriptors/RegisteredResource.hpp"
 #include "commands/command_result.hpp"
@@ -65,7 +66,7 @@ void runFilesystemPluginTests(const std::filesystem::path& pluginDirectory) {
     const auto initialResource = directoryResource();
     check(initialResource.kind == "filesystem.directory" && initialResource.runtime_id == 1 &&
           initialResource.state.at("path") == utf8(baseDirectory), "Initial working directory resource missing");
-    const auto initialRevision = GRIM::MMO::ProviderRegistry::instance().resourceVersion();
+    const auto initialRevision = GRIM::MMO::ProviderRegistry::instance().resources().version();
     check(invoke("mkdir", "\"new folder\"").at("status") == "completed" && fs::is_directory(sandbox / "new folder"), "Quoted mkdir failed");
     check(invoke("mkdir", "new folder").at("status") == "failed", "Duplicate mkdir succeeded");
     check(invoke("mkdir", "missing/child").at("status") == "failed", "mkdir created missing parents");
@@ -81,7 +82,7 @@ void runFilesystemPluginTests(const std::filesystem::path& pluginDirectory) {
     check(invoke("rm", "new folder").at("status") == "completed" && !fs::exists(sandbox / "new folder"), "rm empty directory failed");
     check(invoke("rm", "missing").at("error_code") == "ERR_FS_NOT_FOUND", "Missing rm path not reported");
     check(fs::current_path() == baseDirectory &&
-          GRIM::MMO::ProviderRegistry::instance().resourceVersion() == initialRevision,
+          GRIM::MMO::ProviderRegistry::instance().resources().version() == initialRevision,
           "Filesystem tools changed the working directory or published resources");
     PluginManager::shutdownBatch();
     // A bad DLL leaves no entry during startup.

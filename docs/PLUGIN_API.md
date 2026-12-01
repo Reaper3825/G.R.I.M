@@ -1,6 +1,13 @@
-# G.R.I.M Plugin API v27.0
+# G.R.I.M Plugin API v28.0
 
-API version: **27.0.0**.
+API version **28.0.0**
+
+Version 28 moves provider resources to the optional `grim_plugin_read_resources`
+export. The loader reads the initial discovery snapshot after initialization.
+Later, `resources_changed` tells the host to read a fresh snapshot. Catalog
+opening and inspection read provider data on demand. Rebuild and deploy the host,
+plugin libraries, and their manifests together. The loader rejects version 27
+manifests.
 
 Version 27 makes plugin dispatch return the provider's JSON result directly.
 `execute_command` returns the registry result as a host-owned JSON string.
@@ -101,8 +108,8 @@ existing service offsets at the time.
 See [generic UI operations](#generic-ui-operations-v38).
 
 Place a UTF-8 `<library-stem>.tools.json` beside each provider library. The
-loader expects `schema_version: 2`, the packed integer `api_version` (1769472
-for 27.0.0), the provider name and version in `provider` and `version`, and a
+loader expects `schema_version: 2`, the packed integer `api_version` (1835008
+for 28.0.0), the provider name and version in `provider` and `version`, and a
 `tools` array. A provider with tools exports `grim_plugin_dispatch_tool`.
 See [Application's manifest](../plugins/application_plugin/application_plugin.tools.json)
 for raw text and JSON tool declarations.
@@ -665,7 +672,7 @@ See [provider configuration and compatibility](../plugins/application_plugin/REA
 ### Application catalog descriptors (v21)
 
 Application catalog results return plain resource descriptors. The host assigns
-provider identity when publishing resources through `replace_resources`.
+provider identity when resolving resources through the plugin read export.
 API v21 removed the provider identity callback. API v22 removes the
 current-provider callback. The host gate blocks new dispatch during retirement
 and lets admitted calls drain before shutdown. Rebuild plugin DLLs against the current API.
@@ -674,8 +681,8 @@ and lets admitted calls drain before shutdown. Rebuild plugin DLLs against the c
 
 `system_info_plugin` supplies the `system_info` tool and its hardware resources.
 Its DLL owns detection, last-good snapshot state, resource construction, command
-formatting and cleanup. It stages resources with tools during initialization and
-publishes subsequent batches through the generic `replace_resources` API.
+formatting and cleanup. The host stages the initial copied snapshot with the tools
+and reads subsequent captures after the plugin signals a resource change.
 There is no `get_hardware_snapshot` or `register_hardware_resource` host service.
 The historical v3.4 forwarding contract and v3.19 opt-in contract are removed.
 See [System Information resources](SYSTEM_INFO_RESOURCES.md) for schemas,
@@ -859,6 +866,24 @@ Application discovery, catalog state, and launch handling live in the applicatio
 plugin. The old `register_application_catalog` and `application_service` host
 services are removed. Initial tools and resources commit atomically; subsequent
 updates use generic resource publication. See [Application discovery](APPLICATION_DISCOVERY.md).
+
+## Provider resource reads
+
+The optional provider export accepts a `GrimResourceQuery` and returns a
+`GrimResourceReply` with provider-owned UTF-8 JSON. The host copies the result
+and calls the provider's release function before leaving the provider call gate.
+
+- `GRIM_RESOURCE_SNAPSHOT` returns an array of discoverable resource descriptors.
+  An empty array removes the provider's previous discovery snapshot.
+- `GRIM_RESOURCE_OPEN` returns a resource descriptor and a page of its attached
+  entry references. The reply includes `total` and `next_offset`.
+- `GRIM_RESOURCE_INSPECT` returns the selected resource descriptor. Use the
+  supplied parent ID and runtime ID to verify attached entry references.
+
+Identify each resource by `resource_id`, `kind`, `name`, a positive
+`runtime_id`, and object-valued `state`. The host derives provider identity
+from the loaded generation. Providers implement the read operations they
+support and keep scans and mutations behind explicit actions.
 
 ## Hardware resources (v6)
 

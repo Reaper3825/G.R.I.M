@@ -162,6 +162,8 @@ struct TextWorldClient::Impl {
     std::atomic<bool> cancelled{false};
     bool stopping=false; // Caller-thread state, independent of future readiness.
     unsigned sequence=0;
+    std::set<std::string> resourceCatalogBindings;
+    std::map<std::string, nlohmann::json> resourceCatalogPages;
     fs::path directory,docker;
     bool directoryOwned=false;
 #ifdef _WIN32
@@ -178,6 +180,8 @@ struct TextWorldClient::Impl {
         return text;
     }
     void shutdown() noexcept {
+        resourceCatalogBindings.clear();
+        resourceCatalogPages.clear();
         try {
 #ifdef _WIN32
             if(directoryOwned) {std::ofstream stop(directory/"stop");}
@@ -295,7 +299,7 @@ struct TextWorldClient::Impl {
                 if(first!=std::string::npos)command=command.substr(first,command.find_last_not_of(" \t")-first+1);
                 request["command"]=std::move(command);
             }
-            request["observation_providers"]={"tool_catalog","tool_details"};
+            request["observation_providers"]={"tool_catalog","tool_details",applicationCatalogId};
             const auto body=request.dump();if(body.size()>16*1024*1024)throw std::runtime_error("World request exceeds 16 MB");
             {std::ofstream out(directory/"request.tmp",std::ios::binary);out<<body;out.close();if(!out)throw std::runtime_error("Cannot write TextWorld request");}
             fs::rename(directory/"request.tmp",directory/"request.json");
@@ -308,9 +312,19 @@ struct TextWorldClient::Impl {
                     if(fs::file_size(response)>16*1024*1024)throw std::runtime_error("TextWorld response exceeds 16 MB");
                     std::ifstream in(response,std::ios::binary);nlohmann::json result;in>>result;in.close();fs::remove(response);
                     if(result.at("protocol")!=2 || result.at("id")!=requestId)throw std::runtime_error("TextWorld response ID/protocol mismatch");
-                    resolveHostObservation(result);
                     if(result.value("ok",false) && result.contains("result") && result["result"].contains("state")) {
                         auto& state=result["result"]["state"];
+                        const auto op = request.at("op").get<std::string>();
+                        if (op == "compile") {
+                            resourceCatalogBindings.clear();
+                            for (const auto& entity : request.at("document").at("entities"))
+                                if (entity.value("open_provider", std::string{}) == applicationCatalogId)
+                                    resourceCatalogBindings.insert(entity.at("id").get<std::string>());
+                        }
+                        if (op == "compile" || op == "reset" || op == "start_episode")
+                            resourceCatalogPages.clear();
+                        resolveResourceCatalogObservation(state, resourceCatalogBindings, resourceCatalogPages);
+                        resolveHostObservation(result);
                         if(state.contains("host_action_request")) {
                             const auto command=state.at("host_action_request").at("command").get<std::string>();
                             state.erase("host_action_request");
@@ -321,8 +335,7 @@ struct TextWorldClient::Impl {
                             action.erase("feedback");
                             state["host_action"] = std::move(action);
                             if(cancelled)throw std::runtime_error("TextWorld request cancelled");
-                        } else if(request.at("op")=="compile" || request.at("op")=="reset" || request.at("op")=="start_episode") {
-                                            }
+                        }
                     }
                     return result;
                 }

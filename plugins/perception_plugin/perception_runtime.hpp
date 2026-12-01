@@ -12,12 +12,12 @@ public:
     void start();
     ~Runtime();
     nlohmann::json request(const std::string&, const nlohmann::json&);
+    nlohmann::json resources();
 private:
     static constexpr auto pollInterval = std::chrono::milliseconds(33);
     static void tick(double, double, void*);
     void pump();
     void stopPhysical();
-    void publish();
     nlohmann::json snapshot();
     grim::PluginHost api;
     std::chrono::steady_clock::time_point nextPoll;

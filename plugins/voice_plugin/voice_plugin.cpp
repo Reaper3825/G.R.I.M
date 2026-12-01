@@ -1,6 +1,7 @@
 #include <string_view>
 #include "core/plugin_api.hpp"
 #include "core/plugin_tool_result.hpp"
+#include "core/plugin_resource_reply.hpp"
 #include "plugins/plugin_logging.hpp"
 #include "runtime/runtime_state.hpp"
 #include "runtime/voice.hpp"
@@ -24,10 +25,6 @@ nlohmann::json status() {
  result["wake_listening"]=WakeVoice::isRunning(); result["tts_ready"]=Voice::isReady();
  result["playing"]=Voice::isPlaying(); result["speaking"]=Voice::isSpeaking(); result["provider"]=Voice::activeTTSProviderId();
  return result;
-}
-void publish() {
- auto json=nlohmann::json::array({{{"resource_id","status"},{"kind","voice.status"},{"name","Voice status and transcripts"},{"runtime_id",1},{"state",status()}}}).dump();
- if(host->replace_resources(host.instance(),"voice.status",json.c_str(),json.size())!=GRIM_OK) throw std::runtime_error("Unable to publish voice status");
 }
 void stop() {
  VoiceRuntime::cancel=true;
@@ -98,7 +95,7 @@ GrimToolReply call(const GrimToolCall* request, const char* toolId) {
     WakeVoice::start(); if(!WakeVoice::isRunning()) throw std::runtime_error("Wake detector unavailable");
    }
   }
-  publish(); auto response=status(); if(!detail.is_null()) response["result"]=detail; output=std::move(response); message="Voice operation completed";
+  grim::resourcesChanged(host); auto response=status(); if(!detail.is_null()) response["result"]=detail; output=std::move(response); message="Voice operation completed";
   success=true; errorCode="ERR_NONE";
  } catch(const std::exception& error) { message=error.what(); errorCode="ERR_VOICE"; }
  catch(...) { message="Unknown voice failure"; errorCode="ERR_VOICE"; }
@@ -108,13 +105,10 @@ GrimToolReply call(const GrimToolCall* request, const char* toolId) {
 }
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table, GrimPluginHandle instance) {
     const grim::PluginHost api{table, instance};
- if(!api || api->api_version!=GRIM_API_VERSION || !api->replace_resources) return GRIM_ERROR_API_VERSION_MISMATCH;
+ if(!api || api->api_version!=GRIM_API_VERSION) return GRIM_ERROR_API_VERSION_MISMATCH;
  std::lock_guard<std::mutex> lock(operationMutex);
  host=api; configured=false; tts=false; VoiceRuntime::reset(); grim::plugin::setLoggingAPI(api);
- try {
-  publish();
-  return GRIM_OK;
- } catch(...) { host={}; grim::plugin::setLoggingAPI({}); return GRIM_ERROR_UNKNOWN; }
+ return GRIM_OK;
 }
 extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall* request) {
@@ -123,6 +117,15 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     for (const auto* supported : ids)
         if (id == supported) return call(request, supported);
     return {GRIM_ERROR_NOT_FOUND};
+}
+
+extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const GrimResourceQuery* query) noexcept {
+ if (!grim::isResourceSnapshot(query)) return {GRIM_ERROR_UNSUPPORTED};
+ try {
+  std::lock_guard lock(operationMutex);
+  return grim::resourceReply(nlohmann::json::array({{{"resource_id","status"},{"kind","voice.status"},
+      {"name","Voice status and transcripts"},{"runtime_id",uint64_t{1}},{"state",status()}}}));
+ } catch (...) { return {GRIM_ERROR_UNKNOWN}; }
 }
 
 extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() {
