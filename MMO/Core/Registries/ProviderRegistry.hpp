@@ -48,6 +48,7 @@ public:
         std::unique_ptr<void, void (*)(void*)> module{nullptr, +[](void*) {}};
         void (*shutdown)() = nullptr;
         GrimToolDispatch dispatch = nullptr;
+        GrimSandboxToolDispatch dispatchSandbox = nullptr;
         GrimResourceRead readResources = nullptr;
         std::atomic_bool resourcesDirty{false};
         std::mutex resourceRefreshMutex;
@@ -60,7 +61,7 @@ public:
         void* tickData = nullptr;
 
         nlohmann::json invokeTool(const std::string& localId, const std::string& arguments,
-                                  bool waitForCompletion);
+                                  bool waitForCompletion, const std::string& sandboxRoot);
         nlohmann::json queryResources(const GrimResourceQuery& query, bool initializing = false);
     };
     std::shared_ptr<NativeState> nativeProvider(GrimPluginHandle handle) const;

@@ -17,6 +17,7 @@ struct ToolInvocationOptions {
     std::optional<uint64_t> expected_registry_version;
     bool require_canonical_model = false;
     bool wait_for_completion = false;
+    std::string sandbox_root;
 };
 
 struct ToolRegistryListener {
@@ -39,8 +40,7 @@ public:
 
     // Explicit selected-tool execution. Does not infer intent or run policy gates.
     // Handlers run outside the registry mutex and can query/register other tools.
-    // Production uses the registered handler. Sandbox is reserved and returns
-    // an explicit not-implemented result without invoking the handler.
+    // Sandbox requires a session root and a provider with an explicit scoped handler.
     // Optional selection checks run under the same lock as handler selection.
     // Returns the canonical JSON result with an object-valued payload.
     nlohmann::json invoke(const std::string& name, const std::string& arguments,
@@ -51,7 +51,8 @@ public:
     std::optional<RegisteredTool> getTool(const std::string& tool_id) const;
     // Snapshots and their filtered subsets are ordered alphabetically by tool ID.
     std::vector<ToolDescriptor> getAllTools(uint64_t* revision = nullptr) const;
-    std::vector<RegisteredTool> getRegisteredTools(uint64_t* revision = nullptr) const;
+    std::vector<RegisteredTool> getRegisteredTools(uint64_t* revision = nullptr,
+        ToolExecutionMode mode = ToolExecutionMode::Production) const;
     // Loaded tools explicitly classified for model use. Host discovery is unfiltered.
     std::vector<ToolDescriptor> getModelTools(uint64_t* revision = nullptr) const;
     std::vector<ToolDescriptor> getByCategory(const std::string& category) const;

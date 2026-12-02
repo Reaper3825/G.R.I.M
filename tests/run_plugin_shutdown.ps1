@@ -1,6 +1,7 @@
-param([string]$PluginDirectory = "", [string]$FilesystemPluginDirectory = "", [string]$ApplicationPluginDirectory = "", [string]$ToolInspectionPluginDirectory = "", [string]$SystemInfoPluginDirectory = "", [string]$MemoryPluginDirectory = "", [string]$PerceptionPluginDirectory = "", [string]$VoicePluginDirectory = "", [string]$UIPluginDirectory = "", [string]$InputPluginDirectory = "", [switch]$BuildInputFixture, [switch]$BuildUIFixture, [switch]$BuildFilesystemFixture, [switch]$BuildApplicationFixture, [switch]$BuildSystemInfoFixture, [string]$SchedulePluginDirectory = "", [switch]$BuildSchedulingFixtures, [switch]$TestApplicationTextWorld)
+param([string]$PluginDirectory = "", [string]$FilesystemPluginDirectory = "", [string]$ApplicationPluginDirectory = "", [string]$ToolInspectionPluginDirectory = "", [string]$SystemInfoPluginDirectory = "", [string]$MemoryPluginDirectory = "", [string]$PerceptionPluginDirectory = "", [string]$VoicePluginDirectory = "", [string]$UIPluginDirectory = "", [string]$InputPluginDirectory = "", [switch]$BuildInputFixture, [switch]$BuildUIFixture, [switch]$BuildFilesystemFixture, [switch]$BuildApplicationFixture, [switch]$BuildSystemInfoFixture, [string]$SchedulePluginDirectory = "", [switch]$BuildSchedulingFixtures, [switch]$TestApplicationTextWorld, [switch]$TestSandboxTextWorld)
 $ErrorActionPreference = 'Stop'
 if ($TestApplicationTextWorld) { $BuildApplicationFixture = $true }
+if ($TestSandboxTextWorld) { $BuildFilesystemFixture = $true }
 $workspace = Split-Path $PSScriptRoot -Parent
 $output = Join-Path $workspace '.codex-build/plugin-shutdown-tests'
 $fixtures = Join-Path $output 'fixtures'
@@ -114,9 +115,11 @@ $testArgs += @('tests/plugin_shutdown_tests.cpp','core/plugin_manager.cpp','core
 $testArgs += '/Fe:plugin_shutdown_tests.exe'
 Set-Content -LiteralPath (Join-Path $output 'tests.rsp') -Value $testArgs -Encoding ascii
 $apiArgs = $common + @('/DGRIM_BUILD_HOST', '/DGRIM_PLUGIN_BATCH_TESTS')
-if ($TestApplicationTextWorld) {
-    $apiArgs += @('/DGRIM_APPLICATION_TEXTWORLD_TESTS', ('"' + (Join-Path $workspace 'ui/world_lab/textworld_client.cpp') + '"'))
+if ($TestApplicationTextWorld -or $TestSandboxTextWorld) {
+    $apiArgs += ('"' + (Join-Path $workspace 'ui/world_lab/textworld_client.cpp') + '"')
 }
+if ($TestApplicationTextWorld) { $apiArgs += '/DGRIM_APPLICATION_TEXTWORLD_TESTS' }
+if ($TestSandboxTextWorld) { $apiArgs += '/DGRIM_SANDBOX_TEXTWORLD_TESTS' }
 $apiArgs += @('tests/plugin_api_ownership_tests.cpp','tests/plugin_batch_tests.cpp','tests/filesystem_plugin_tests.cpp','tests/application_plugin_tests.cpp','resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp','tests/tool_inspection_plugin_tests.cpp','tests/system_info_plugin_tests.cpp','ui/world_lab/world_document.cpp','tests/runtime_plugin_tests.cpp','tests/provider_scheduling_tests.cpp','tests/ui_plugin_tests.cpp','tests/input_plugin_tests.cpp','core/plugin_api_impl.cpp','core/plugin_manager.cpp','MMO/Core/Registries/ToolRegistry.cpp', 'MMO/Core/ToolResultJson.cpp','MMO/Core/Registries/ProviderRegistry.cpp', 'MMO/Core/Registries/ResourceRegistry.cpp','MMO/Core/SessionContextManager.cpp','console_history.cpp') | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
 if ($BuildSchedulingFixtures -or $SchedulePluginDirectory) {
     $apiArgs += @('/DGRIM_NATIVE_UI_TEST_HOST', ('/I"' + $workspace + '/ui"'), ('/I"' + $workspace + '/external/bgfx.cmake/bgfx/include"'))

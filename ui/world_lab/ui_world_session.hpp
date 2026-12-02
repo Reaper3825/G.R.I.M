@@ -25,6 +25,7 @@ public:
     int conceptBlockIndex() const { return blockIndex_; }
     void importLegacyGoal();
     void setChallenge(bool value);
+    void setToolExecutionMode(GRIM::MMO::ToolExecutionMode mode);
     void update(const InputState&,float,const PanelRect&);
     void draw(OverlayRenderer&,const PanelRect&);
     void hide();
@@ -80,7 +81,8 @@ private:
     UITextArea transcriptText_{"", "", {}};
     PanelRect area_{},transcript_{};
     std::unique_ptr<UIDropdown> goals_,history_,available_;
-    std::unique_ptr<UIButton> historyView_;
+    GRIM::MMO::ToolExecutionMode mode_ = GRIM::MMO::ToolExecutionMode::Production;
+    std::unique_ptr<UIButton> historyView_, modeButton_;
     bool hostDetailsVisible_=false;
     std::unique_ptr<UIDropdown> curriculums_,courses_;
     std::unique_ptr<UIButton> previousBlock_,nextBlock_;

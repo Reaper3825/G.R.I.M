@@ -43,6 +43,14 @@ void runLiveWorldUITests() {
           renderedTestText.find("Live UI fixture") != std::string::npos, "Startup provider room not drawn");
     check(renderedTestText.find("Type a command, then press Enter") != std::string::npos,
           "Live command input was not shown");
+    check(view.session().toolExecutionMode() == ToolExecutionMode::Production &&
+          renderedTestText.find("Production mode") != std::string::npos, "Live did not show the default mode");
+    click(790, 20);
+    check(view.session().toolExecutionMode() == ToolExecutionMode::Sandbox &&
+          renderedTestText.find("Sandbox mode") != std::string::npos, "Live toggle did not select Sandbox");
+    click(790, 20);
+    check(view.session().toolExecutionMode() == ToolExecutionMode::Production &&
+          renderedTestText.find("Production mode") != std::string::npos, "Live toggle did not restore Production");
     const auto beforeTyping = view.session().history().size();
     click(20, 130);
     InputState typing;

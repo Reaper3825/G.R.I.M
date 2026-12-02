@@ -80,9 +80,9 @@ not a second executable registry or a portable copy of native handlers.
 
 Metadata is not behavior: `initial_state` currently does not add TextWorld facts,
 visibility predicates, transitions, or verification rules. Implement typed state
-and shared result projection separately. Sandbox dispatch still returns its
-explicit not-implemented error; production remains the default. No fallback from
-sandbox to production is permissible.
+and shared result projection separately. The profile-backed TextWorld sandbox
+uses its copied drive tree for world data and scoped filesystem tools. Production
+remains the default.
 
 ## Evidence and implementation order
 

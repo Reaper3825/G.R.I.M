@@ -137,18 +137,18 @@ previously loaded generation serving while its source DLL remains present.
 
 ### Host tool execution mode
 
-The shared C++ `ToolExecutionMode` selects the execution/feedback source per
+The shared C++ `ToolExecutionMode` selects the data context per
 invocation. `ToolRegistry::invoke` accepts optional `ToolInvocationOptions`.
 The default mode is `Production`, which calls the registered handler and records
 execution statistics. A caller can supply an expected registry revision and
 require the canonical ID of a tool classified as `Model`. The registry applies
 these checks when it selects the handler.
 
-`Sandbox` is a reserved option. Selecting it currently returns
-`ERR_TOOL_SANDBOX_NOT_IMPLEMENTED` without calling a handler or updating its
-execution statistics. There is no simulation or fallback to Production. This is
-a host invocation option, not a tool-descriptor field, global mode, or plugin ABI
-change; individual tool registrations are unchanged.
+`Sandbox` requires a host-supplied session data root and a provider that exports
+`grim_plugin_dispatch_sandbox_tool`. The optional entry point receives the usual
+`GrimToolCall` plus a borrowed UTF-8 root. The registry checks the canonical ID and
+world argument metadata, dispatches only to the scoped entry point, and keeps
+these calls out of production execution statistics.
 
 ### Tool usage classification (v3.10)
 

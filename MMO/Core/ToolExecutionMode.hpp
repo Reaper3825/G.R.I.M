@@ -3,10 +3,10 @@
 
 namespace GRIM::MMO {
 
-// Per-invocation feedback/execution source; independent of tool metadata.
+// Per-invocation data context.
 enum class ToolExecutionMode : std::uint8_t {
     Production = 0,
-    Sandbox = 1, // Reserved; no simulator is implemented yet.
+    Sandbox = 1,
 };
 
 } // namespace GRIM::MMO

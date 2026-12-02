@@ -7,13 +7,15 @@
   "tools": [
     {
       "tool_id": "ls",
+      "world_argument_type": "value",
+      "world_value_optional": true,
       "argument_format": "raw_text",
       "category": "filesystem",
       "description": "List entries in the filesystem plugin's working directory",
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "List entries inside the current working directory",
-      "usage": "ls",
+      "usage": "ls [path]",
       "usage_type": 2,
       "aliases": [
         "ls"
@@ -21,6 +23,7 @@
     },
     {
       "tool_id": "mkdir",
+      "world_argument_type": "value",
       "argument_format": "raw_text",
       "category": "filesystem",
       "description": "Create one directory; parent directories must already exist",
@@ -43,6 +46,7 @@
     },
     {
       "tool_id": "rm",
+      "world_argument_type": "value",
       "argument_format": "raw_text",
       "category": "filesystem",
       "description": "Remove one file, symlink, or empty directory; never recursively",

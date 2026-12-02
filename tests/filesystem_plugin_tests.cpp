@@ -4,6 +4,11 @@
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/Descriptors/RegisteredResource.hpp"
 #include "commands/command_result.hpp"
+#ifdef GRIM_SANDBOX_TEXTWORLD_TESTS
+#include "ui/world_lab/textworld_client.hpp"
+#include <cstdlib>
+#include <thread>
+#endif
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -37,7 +42,9 @@ void runFilesystemPluginTests(const std::filesystem::path& pluginDirectory) {
             std::error_code error;
             fs::current_path(originalDirectory, error);
             // Only known fixture paths are removed. No recursive cleanup.
-            for (const auto* name : {"plugins/filesystem_plugin/filesystem_plugin.dll", "plugins/filesystem_plugin/filesystem_plugin.tools.json", "sample.txt", "new folder", "nonempty/keep.txt", "nonempty", "plugins/filesystem_plugin", "plugins"})
+            for (const auto* name : {"plugins/filesystem_plugin/filesystem_plugin.dll", "plugins/filesystem_plugin/filesystem_plugin.tools.json", "sample.txt", "new folder", "nonempty/keep.txt", "nonempty", "plugins/filesystem_plugin", "plugins",
+                "profile/drives/C/sample.txt", "profile/drives/C/session folder", "profile/drives/C",
+                "profile/drives", "profile/file_list.json", "profile"})
                 fs::remove(path / name, error);
             fs::remove(path, error);
         }
@@ -84,6 +91,73 @@ void runFilesystemPluginTests(const std::filesystem::path& pluginDirectory) {
     check(fs::current_path() == baseDirectory &&
           GRIM::MMO::ProviderRegistry::instance().resources().version() == initialRevision,
           "Filesystem tools changed the working directory or published resources");
+    const auto profile = sandbox / "profile";
+    const auto drives = profile / "drives";
+    fs::create_directories(drives / "C");
+    { std::ofstream(drives / "C/sample.txt") << "profile fixture"; }
+    const auto scoped = [&](const char* tool, const char* args) {
+        return registry.invoke(tool, args, {.mode = GRIM::MMO::ToolExecutionMode::Sandbox,
+            .sandbox_root = utf8(drives)});
+    };
+    const auto count = registry.getTool("filesystem.ls")->usage_count;
+    check(scoped("filesystem.ls", "C:/").at("message").get<std::string>().find("sample.txt") != std::string::npos,
+          "Sandbox listing did not use the profile drive");
+    check(registry.getTool("filesystem.ls")->usage_count == count, "Sandbox changed production tool statistics");
+    check(scoped("filesystem.mkdir", "C:/session folder").at("status") == "completed" &&
+          fs::is_directory(drives / "C/session folder") && !fs::exists(sandbox / "session folder"),
+          "Sandbox mkdir escaped the profile drive");
+    check(scoped("filesystem.rm", "C:\\session folder").at("status") == "completed" &&
+          !fs::exists(drives / "C/session folder"), "Sandbox rm did not resolve a Windows drive path");
+    for (const auto* path : {"../../outside", "C:/../outside", "//host/share", "C:/sample.txt:stream", "C:/NUL.txt"})
+        check(scoped("filesystem.rm", path).at("error_code") == "ERR_FS_INVALID_PATH",
+              "Sandbox accepted a path outside the profile file tree");
+#ifdef GRIM_SANDBOX_TEXTWORLD_TESTS
+    { std::ofstream(profile / "file_list.json") << "[]"; }
+    wchar_t* previous = nullptr;
+    _wdupenv_s(&previous, nullptr, L"GRIM_SANDBOX_PROFILE");
+    struct RestoreProfile {
+        wchar_t* value;
+        ~RestoreProfile() {
+            _wputenv_s(L"GRIM_SANDBOX_PROFILE", value ? value : L"");
+            std::free(value);
+        }
+    } restore{previous};
+    _wputenv_s(L"GRIM_SANDBOX_PROFILE", profile.c_str());
+    GRIM::WorldLab::TextWorldClient client;
+    const auto request = [&](nlohmann::json body) {
+        check(client.begin(std::move(body), GRIM::MMO::ToolExecutionMode::Sandbox), "Sandbox client was busy");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(125);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (const auto response = client.poll()) {
+                if (!response->value("ok", false)) throw std::runtime_error(response->dump());
+                return response->at("result").at("state");
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        throw std::runtime_error("Sandbox TextWorld request timed out");
+    };
+    const auto initial = request({{"op", "compile"}});
+    check(initial.at("room_id") == "profile", "Sandbox client did not compile the profile");
+    const auto drive = request({{"op", "step"}, {"command", "enter C"}});
+    check(drive.at("location_path") == "/C" &&
+          drive.at("description").get<std::string>().find("sample txt") != std::string::npos,
+          "Sandbox world did not project the file under its drive");
+    const auto listing = request({{"op", "step"}, {"command", "filesystem.ls C:/"}});
+    check(listing.at("host_action").at("status") == "completed" &&
+          listing.at("feedback").get<std::string>().find("sample.txt") != std::string::npos,
+          "Sandbox client did not list the physical profile copy");
+    check(request({{"op", "step"}, {"command", "filesystem.rm C:/sample.txt"}}).at("host_action").at("status") == "completed",
+          "Sandbox client did not dispatch rm");
+    const auto after = request({{"op", "step"}, {"command", "filesystem.ls C:/"}});
+    check(after.at("host_action").at("status") == "completed" &&
+          after.at("feedback").get<std::string>().find("sample.txt") == std::string::npos &&
+          fs::is_regular_file(drives / "C/sample.txt"), "Sandbox write affected the source profile or was not visible");
+    request({{"op", "compile"}});
+    const auto rebuiltDrive = request({{"op", "step"}, {"command", "enter C"}});
+    check(rebuiltDrive.at("description").get<std::string>().find("sample txt") == std::string::npos,
+          "Sandbox recompile did not use the modified profile copy");
+    std::cout << "Sandbox TextWorld client, profile projection, and scoped filesystem dispatch passed\n";
+#endif
     PluginManager::shutdownBatch();
     // A bad DLL leaves no entry during startup.
     { std::ofstream invalid(deployed, std::ios::binary | std::ios::trunc); invalid << "invalid native library"; }

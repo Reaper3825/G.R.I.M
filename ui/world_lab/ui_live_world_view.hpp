@@ -50,9 +50,19 @@ public:
         send_ = std::make_unique<UIButton>("Send", [this] { submit(command_.getText()); });
         exit_ = std::make_unique<UIButton>("World editor", [this] { if (onExit) onExit(); });
         fit_ = std::make_unique<UIButton>("Fit", [this] { canvas_.fitWorld(); });
+        mode_ = std::make_unique<UIButton>("Production mode", [this] {
+            using GRIM::MMO::ToolExecutionMode;
+            const bool useSandbox = session_.toolExecutionMode() == ToolExecutionMode::Production;
+            if (useSandbox && onSandbox) {
+                onSandbox();
+                return;
+            }
+            session_.setToolExecutionMode(useSandbox ? ToolExecutionMode::Sandbox : ToolExecutionMode::Production);
+            mode_->setText(useSandbox ? "Sandbox mode" : "Production mode");
+        });
         refresh();
     }
-    std::function<void()> onExit;
+    std::function<void()> onExit, onSandbox;
     const GRIM::WorldLab::LiveWorldSession& session() const { return session_; }
     void applyProviderUpdates(std::vector<GRIM::MMO::ProviderUpdate> updates) {
         const auto* provider = session_.providerInRoom(gridRoom_);
@@ -95,7 +105,7 @@ public:
             gridTitle_, UITheme::Colors::TextPrimary, 14);
         scroll_.drawOverlay(renderer, {});
         command_.drawOverlay(renderer, {});
-        for (auto* b : {send_.get(), exit_.get(), fit_.get()}) b->drawOverlay(renderer, {});
+        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get()}) b->drawOverlay(renderer, {});
         commands_->drawOverlay(renderer, {});
         renderer.drawText({area.origin.x + 10, area.origin.y + 50},
             std::to_string(session_.document().paths.size() - 1) + " providers - " +
@@ -196,7 +206,8 @@ private:
         status_ = session_.actionPending() ? "Running world action..." : "Session active. Tools and resources update live.";
     }
     std::vector<Widget*> widgets() {
-        return {commands_.get(), send_.get(), exit_.get(), fit_.get(), &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
+        return {commands_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(),
+                &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
     }
     static void place(Widget& w, float x, float y, float width, float height = 28) {
         w.setPosition(x, y); w.setSize(std::max(1.f, width), std::max(1.f, height));
@@ -204,6 +215,7 @@ private:
     void layout(const PanelRect& a) {
         const float x = a.origin.x + 10, y = a.origin.y, w = a.size.x - 20;
         place(*exit_, x + w - 120, y + 6, 120);
+        place(*mode_, x + w - 270, y + 6, 140);
         place(*commands_, x, y + 80, w - 65); place(*fit_, x + w - 55, y + 80, 55);
         place(command_, x, y + 116, w - 75); place(*send_, x + w - 65, y + 116, 65);
         const float height = std::max(0.f, a.size.y - 180);
@@ -239,7 +251,7 @@ private:
     std::string gridRoom_, gridTitle_, lastLocation_;
     std::vector<std::pair<std::string, std::string>> gridTiles_;
     std::unique_ptr<UIDropdown> commands_;
-    std::unique_ptr<UIButton> send_, exit_, fit_;
+    std::unique_ptr<UIButton> send_, exit_, fit_, mode_;
     std::vector<std::string> actions_;
     size_t executableActionCount_ = 0;
     size_t historySize_ = 0;

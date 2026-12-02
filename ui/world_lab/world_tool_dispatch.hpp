@@ -9,7 +9,9 @@ class WorldToolDispatch {
 public:
     static nlohmann::json execute(const std::string& command, uint64_t actionId,
                                   uint64_t revision, std::span<const MMO::RegisteredResource> entities = {},
-                                  std::string_view providerInstance = {}) {
+                                  std::string_view providerInstance = {},
+                                  MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production,
+                                  const std::string& sandboxRoot = {}) {
         auto& registry = MMO::ToolRegistry::instance();
         nlohmann::json output = {{"action_id", actionId}, {"status", "failed"},
                                  {"feedback", MMO::formatToolResult(nullptr)},
@@ -21,7 +23,8 @@ public:
         const std::string id(worldVerbId(command));
         output["tool_id"] = id;
         const auto tool = registry.getTool(id);
-        if (!tool || tool->tool_id != id || !tool->isWorldVerb() ||
+        const bool scoped = mode == MMO::ToolExecutionMode::Sandbox && !sandboxRoot.empty();
+        if (!tool || tool->tool_id != id || (scoped ? !tool->worldArgumentType() : !tool->isWorldVerb()) ||
             (!providerInstance.empty() && tool->provider.instance != providerInstance)) {
             output["message"] = "The registered world verb is unavailable.";
             return output;
@@ -60,7 +63,8 @@ public:
         }
 
         const auto result = registry.invoke(id, arguments,
-            {.expected_registry_version = revision, .require_canonical_model = true, .wait_for_completion = true});
+            {.mode = mode, .expected_registry_version = revision, .require_canonical_model = true,
+             .wait_for_completion = true, .sandbox_root = sandboxRoot});
         output["status"] = result.at("status");
         const auto message = result.find("message");
         output["message"] = message != result.end() && message->is_string() ? *message : nlohmann::json("");

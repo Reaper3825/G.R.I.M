@@ -33,13 +33,15 @@ ProviderRegistry::CallGate::ActiveCall::~ActiveCall() {
 
 nlohmann::json ProviderRegistry::NativeState::invokeTool(const std::string& localId,
                                                         const std::string& arguments,
-                                                        bool waitForCompletion) {
+                                                        bool waitForCompletion,
+                                                        const std::string& sandboxRoot) {
     CallGate::ActiveCall active(gate, CallGate::ActiveCall::Kind::Dispatch);
     if (!active) return makeToolResult(false, "Plugin is stopping", "ERR_TOOL_UNAVAILABLE", "");
 
     const GrimToolCall call{.arguments = arguments.c_str(), .arguments_size = arguments.size(),
                             .wait_for_completion = waitForCompletion ? 1u : 0u};
-    const auto reply = dispatch(localId.c_str(), &call);
+    const auto reply = sandboxRoot.empty() ? dispatch(localId.c_str(), &call)
+        : dispatchSandbox(localId.c_str(), &call, sandboxRoot.c_str());
     // Release the buffer through the DLL before the active call ends.
     const std::unique_ptr<const char, decltype(reply.release)> bytes(reply.release ? reply.json : nullptr,
                                                                      reply.release);

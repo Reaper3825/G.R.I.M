@@ -1,4 +1,5 @@
 #pragma once
+#include "MMO/Core/ToolExecutionMode.hpp"
 #include <nlohmann/json.hpp>
 #include <memory>
 #include <optional>
@@ -12,7 +13,7 @@ public:
     ~TextWorldClient();
     TextWorldClient(const TextWorldClient&) = delete;
     TextWorldClient& operator=(const TextWorldClient&) = delete;
-    bool begin(nlohmann::json request);
+    bool begin(nlohmann::json request, MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production);
     bool busy() const;
     std::optional<nlohmann::json> poll();
     void stop();

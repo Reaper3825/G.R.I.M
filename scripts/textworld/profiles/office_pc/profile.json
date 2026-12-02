@@ -1,0 +1,17 @@
+{
+  "computer_name": "SANDBOX-PC",
+  "user": {
+    "name": "Alex",
+    "home": "C:\\Users\\Alex"
+  },
+  "system": {
+    "os_name": "Windows 11",
+    "arch": "x64",
+    "cpu_cores": 8,
+    "ram_total_mb": 16384
+  },
+  "applications": [
+    { "id": "text_editor", "name": "Text Editor" },
+    { "id": "calculator", "name": "Calculator" }
+  ]
+}

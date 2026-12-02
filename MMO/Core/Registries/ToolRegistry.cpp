@@ -88,13 +88,14 @@ bool ToolRegistry::unregisterTool(const std::string& id, const std::string& prov
 
 nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& arguments,
                                     const ToolInvocationOptions& options) {
-    // Route at the shared boundary; a reserved mode must never fall through
-    // to a real handler or affect its production execution statistics.
+    const bool sandbox = options.mode == ToolExecutionMode::Sandbox;
     switch (options.mode) {
         case ToolExecutionMode::Production:
             break;
         case ToolExecutionMode::Sandbox:
-            return makeToolResult(false, "Sandbox tool execution is not implemented", "ERR_TOOL_SANDBOX_NOT_IMPLEMENTED", "");
+            if (options.sandbox_root.empty())
+                return makeToolResult(false, "Sandbox tool execution requires an active profile session", "ERR_TOOL_SANDBOX_SESSION_REQUIRED", "");
+            break;
         default:
             return makeToolResult(false, "Invalid tool execution mode", "ERR_TOOL_EXECUTION_MODE", "");
     }
@@ -110,12 +111,18 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
         const auto* indexed = tool_index_.at(id);
         owner = providers_.records_.at(indexed->provider->name);
         entry = owner->tools.at(id);
-        if (options.require_canonical_model && (id != name || entry->descriptor.usage_type != ToolUsage::Model))
+        if (sandbox) {
+            if (id != name || !owner->native || !owner->native->dispatchSandbox ||
+                !entry->descriptor.worldArgumentType())
+                return makeToolResult(false, "Tool is unavailable in this Sandbox", "ERR_TOOL_SANDBOX_UNAVAILABLE", "");
+        } else if (options.require_canonical_model && (id != name || entry->descriptor.usage_type != ToolUsage::Model)) {
             return makeToolResult(false, "Canonical Model tool required", "ERR_TOOL_NOT_MODEL", "");
+        }
     }
     nlohmann::json result;
     try {
-        result = owner->native->invokeTool(entry->local_id, arguments, options.wait_for_completion);
+        result = owner->native->invokeTool(entry->local_id, arguments, options.wait_for_completion,
+                                          sandbox ? options.sandbox_root : std::string{});
     } catch (const std::exception& error) {
         result = makeToolResult(false, "[Error] Exception while running command: " + name + ": " + error.what(),
                                 "ERR_CMD_EXCEPTION", "");
@@ -123,6 +130,7 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
         result = makeToolResult(false, "[Error] Exception while running command: " + name,
                                 "ERR_CMD_EXCEPTION", "");
     }
+    if (sandbox) return result;
     const auto status = result.find("status");
     const bool succeeded = status != result.end() && *status == "completed";
     {
@@ -159,11 +167,17 @@ std::vector<ToolDescriptor> ToolRegistry::getAllTools(uint64_t* revision) const 
     return result;
 }
 
-std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(uint64_t* revision) const {
+std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(uint64_t* revision, ToolExecutionMode mode) const {
     std::lock_guard lock(providers_.mutex_);
     if (revision) *revision = version_;
     std::vector<RegisteredTool> result;
-    for (const auto& [id, entry] : tool_index_) result.push_back({entry->descriptor, *entry->provider});
+    for (const auto& [id, entry] : tool_index_) {
+        if (mode == ToolExecutionMode::Sandbox) {
+            const auto& owner = providers_.records_.at(entry->provider->name);
+            if (!owner->native || !owner->native->dispatchSandbox || !entry->descriptor.worldArgumentType()) continue;
+        }
+        result.push_back({entry->descriptor, *entry->provider});
+    }
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
         return a.tool_id < b.tool_id;
     });

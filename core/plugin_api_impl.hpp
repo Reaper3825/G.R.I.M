@@ -13,6 +13,7 @@ struct PluginModule {
     decltype(&grim_plugin_init) init = nullptr;
     decltype(&grim_plugin_shutdown) shutdown = nullptr;
     GrimToolDispatch dispatch = nullptr;
+    GrimSandboxToolDispatch dispatchSandbox = nullptr;
     GrimResourceRead readResources = nullptr;
 };
 

@@ -91,6 +91,9 @@ struct GrimToolReply {
 };
 // The dispatcher receives the tool ID from this provider's manifest.
 using GrimToolDispatch = GrimToolReply (*)(const char* local_tool_id, const GrimToolCall*);
+// Optional scoped entry point. The borrowed UTF-8 root belongs to the active sandbox session.
+using GrimSandboxToolDispatch = GrimToolReply (*)(const char* local_tool_id, const GrimToolCall*,
+                                                  const char* data_root);
 
 enum GrimResourceOperation : uint32_t {
     GRIM_RESOURCE_SNAPSHOT = 0,

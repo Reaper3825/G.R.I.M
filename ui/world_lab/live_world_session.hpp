@@ -58,6 +58,8 @@ public:
     const std::vector<Entry>& history() const { return history_; }
     const std::string& navigationPersistenceError() const { return navigationPersistenceError_; }
     bool actionPending() const { return pendingAction_.has_value(); }
+    MMO::ToolExecutionMode toolExecutionMode() const { return toolExecutionMode_; }
+    void setToolExecutionMode(MMO::ToolExecutionMode mode) { toolExecutionMode_ = mode; }
 
     bool pollAction() {
         if (!pendingAction_ || pendingAction_->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -375,8 +377,9 @@ private:
 
         const auto revision = MMO::ToolRegistry::instance().version();
         std::packaged_task<nlohmann::json()> dispatch([command, actionId = ++nextActionId_, revision,
-            provider = verb->provider.instance, entities = visibleResources(openResourceCatalog_.is_object())] {
-            return WorldToolDispatch::execute(command, actionId, revision, entities, provider);
+            provider = verb->provider.instance, entities = visibleResources(openResourceCatalog_.is_object()),
+            mode = toolExecutionMode_] {
+            return WorldToolDispatch::execute(command, actionId, revision, entities, provider, mode);
         });
         // The worker owns its inputs. Closing Live never blocks the UI thread on a panel request.
         PendingAction pending{command, dispatch.get_future()};
@@ -540,6 +543,7 @@ private:
     std::string navigationPersistenceError_;
     uint64_t moves_ = 0;
     uint64_t nextActionId_ = 0;
+    MMO::ToolExecutionMode toolExecutionMode_ = MMO::ToolExecutionMode::Production;
     struct PendingAction {
         std::string command;
         std::future<nlohmann::json> result;

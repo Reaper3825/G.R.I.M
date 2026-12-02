@@ -181,10 +181,10 @@ void runTextWorldClientTests(){
     panel.selectHistory(static_cast<int>(terminalCount)-1);
     click(270,126);frame({});renderedTestText.clear();panel.draw(historyRenderer,{{0,0},{340,650}});
     check(renderedTestText.find("Boundary status:")!=std::string::npos &&
-          renderedTestText.find("Manual trajectory preview")==std::string::npos &&
+          renderedTestText.find("Trajectory preview")==std::string::npos &&
           renderedTestText.find("Preview tokens:")==std::string::npos,"Host-details toggle did not select the separate inspection view");
     click(270,126);renderedTestText.clear();panel.draw(historyRenderer,{{0,0},{340,650}});
-    check(renderedTestText.find("Manual trajectory preview")!=std::string::npos &&
+    check(renderedTestText.find("Trajectory preview")!=std::string::npos &&
           renderedTestText.find("Host receipt (private)")==std::string::npos,"Trajectory view mixed private host details into model text");
     check(panel.historyIndex()==static_cast<int>(terminalCount)-1 && panel.historyModelText(terminalCount-1)==terminalPreview,
           "Host-details inspection changed the trajectory or selection");

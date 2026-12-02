@@ -48,6 +48,10 @@ UIWorldSession::UIWorldSession(Editor& editor,std::filesystem::path recordsDirec
     history_=std::make_unique<UIDropdown>("",std::vector<std::string>{},0,[this](int i,const auto&){
         report([&]{selectHistory(i);});
     });
+    modeButton_=std::make_unique<UIButton>("Production mode",[this]{report([&]{
+        using GRIM::MMO::ToolExecutionMode;
+        setToolExecutionMode(mode_==ToolExecutionMode::Production?ToolExecutionMode::Sandbox:ToolExecutionMode::Production);
+    });});
     historyView_=std::make_unique<UIButton>("Host details",[this]{
         hostDetailsVisible_=!hostDetailsVisible_;
         historyView_->setText(hostDetailsVisible_?"Trajectory":"Host details");
@@ -62,10 +66,14 @@ UIWorldSession::UIWorldSession(Editor& editor,std::filesystem::path recordsDirec
     auto goalButton=[&](const auto& name,std::function<void()> fn){challengeButtons_.push_back(std::make_unique<UIButton>(name,[this,fn]{report(fn);}));};
     goalButton("Reload Goals",[this]{if(access_.registry)reloadRegistry();reloadGoals();});
     goalButton("Import legacy",[this]{importLegacyGoal();});
-    goalButton("Compile / Start",[this]{request(currentGame()?"start_episode":"compile");});
+    const auto compileOrStart=[this]{
+        const bool restart = currentGame() && mode_==GRIM::MMO::ToolExecutionMode::Production;
+        request(restart?"start_episode":"compile");
+    };
+    goalButton("Compile / Start",compileOrStart);
     goalButton("Validate world",[this]{request("validate");});
     auto playButton=[&](const auto& name,std::function<void()> fn){playButtons_.push_back(std::make_unique<UIButton>(name,[this,fn]{report(fn);}));};
-    playButton("Compile / Start",[this]{request(currentGame()?"start_episode":"compile");});
+    playButton("Compile / Start",compileOrStart);
     playButton("Reset",[this]{request("reset");});
     playButton("Stop",[this]{client_.stop();live_=recording_=false;initialModelInput_.reset();continuationStatus_="terminated: stopped";message_="Stopping worker...";if(onState)onState({});});
     playButton("Record",[this]{request("record");});
@@ -207,7 +215,8 @@ void UIWorldSession::selectHistory(int index){
     if(index<0 || index>=static_cast<int>(historyEntries_.size()))throw std::out_of_range("History boundary is unavailable");
     if (historyIndex_ != index) ++previewRevision_;
     historyIndex_=index;history_->setSelectedIndex(index);transcriptText_.scrollToTop();
-    if(onState)onState(currentEpisode()?historyEntries_[index].state:nlohmann::json{});
+    if(onState && mode_==GRIM::MMO::ToolExecutionMode::Production)
+        onState(currentEpisode()?historyEntries_[index].state:nlohmann::json{});
 }
 std::string UIWorldSession::continuationStatus() const {
     if(continuationStatus_=="starting" || continuationStatus_=="not_started")return continuationStatus_;
@@ -220,7 +229,9 @@ std::string UIWorldSession::historyHostDetails(std::size_t index) const {
         "\n\nHost receipt (private)\n"+e.receipt.dump(2);
 }
 void UIWorldSession::refresh(){lastDocument_=editor_.document().json();if(live_ && !currentGame() && onState)onState({});}
-bool UIWorldSession::currentGame() const{return live_ && compiled_==editor_.document().gameJson();}
+bool UIWorldSession::currentGame() const{
+    return live_ && (mode_==GRIM::MMO::ToolExecutionMode::Sandbox || compiled_==editor_.document().gameJson());
+}
 bool UIWorldSession::currentEpisode() const{return currentGame() && initialModelInput_ && !historyEntries_.empty() && active_==selected_;}
 std::filesystem::path UIWorldSession::recordPath() const {
     return recordsDirectory_/(recordKey(episode_.at("identity").dump())+".grimepisode.json");
@@ -239,7 +250,11 @@ void UIWorldSession::request(const std::string& op){report([&]{
     nlohmann::json request{{"op",op}};
     sentGoal_=selected_;
     if(op=="compile" || op=="validate"){
-        sentDocument_=editor_.document().gameJson();request["document"]=sentDocument_;
+        sentDocument_={};
+        if(mode_==GRIM::MMO::ToolExecutionMode::Production){
+            sentDocument_=editor_.document().gameJson();
+            request["document"]=sentDocument_;
+        }
     }
     if(beginsAttempt && !access_.renderInput)throw std::runtime_error("Model-input preview renderer is unavailable");
     if(beginsAttempt || op=="validate"){
@@ -269,7 +284,7 @@ void UIWorldSession::request(const std::string& op){report([&]{
         if(record.at("environment")!=compiled_ || recordSelection!=activeBinding)throw std::runtime_error("Saved solution is stale for this environment or Goal");
         request["commands"]=record.at("commands");if(record.contains("witness"))request["witness"]=record.at("witness");
     }
-    if(client_.begin(std::move(request))){operation_=op;
+    if(client_.begin(std::move(request),mode_)){operation_=op;
         if(op=="step"){
             trajectory_+=pendingExecute_;pendingExecute_.clear();continuationStatus_="awaiting_action_result";
             // Keep the last authoritative live observation even when inspecting an older boundary.
@@ -352,7 +367,8 @@ void UIWorldSession::receive(){
             message_=status=="succeeded"?"Won!":status=="failed"?"Goal failed.":status=="stopped"?"Episode stopped without verified Goal success.":recording_?"Recording from the starting state.":"Ready for a command.";
             if(!catalogCompatible_)message_+=" Catalog mismatch: composer disabled.";
         }
-        if((operation_=="compile" || operation_=="validate") && sentDocument_!=editor_.document().gameJson())message_="World changed during compilation; compile again.";
+        if(mode_==GRIM::MMO::ToolExecutionMode::Production && (operation_=="compile" || operation_=="validate") &&
+           sentDocument_!=editor_.document().gameJson())message_="World changed during compilation; compile again.";
     }catch(const std::exception& error){
         // Preserve the actual receipt even if projection/rendering fails after dispatch.
         client_.stop();live_=recording_=false;initialModelInput_.reset();
@@ -371,8 +387,25 @@ std::vector<Widget*> UIWorldSession::controls(){
     std::vector<Widget*> result;
     if(challenge_){result={&goalSearch_,goals_.get()};for(auto& b:challengeButtons_)result.push_back(b.get());}
     else{result={&command_,history_.get(),historyView_.get(),available_.get()};for(auto& b:playButtons_)result.push_back(b.get());}
-    result.insert(result.end(),{curriculums_.get(),courses_.get(),previousBlock_.get(),nextBlock_.get()});
+    result.insert(result.end(),{modeButton_.get(),curriculums_.get(),courses_.get(),previousBlock_.get(),nextBlock_.get()});
     result.push_back(&transcriptText_);return result;
+}
+void UIWorldSession::setToolExecutionMode(GRIM::MMO::ToolExecutionMode mode){
+    if(mode==mode_)return;
+    if(client_.busy())throw std::runtime_error("Wait for the current request before switching modes");
+    mode_=mode;
+    modeButton_->setText(mode_==GRIM::MMO::ToolExecutionMode::Sandbox?"Sandbox mode":"Production mode");
+    live_=recording_=false;
+    initialModelInput_.reset();
+    clearHistory();
+    command_.clear();
+    availableCommands_.clear();
+    available_->collapse();
+    available_->setItems({"Live available commands"});
+    available_->setSelectedIndex(0);
+    message_="Compile / Start to load the selected environment.";
+    details_.clear();
+    if(onState)onState({});
 }
 void UIWorldSession::setChallenge(bool value){
     actions_.hide();for(auto* w:controls()){w->cancelInput();if(auto* d=dynamic_cast<UIDropdown*>(w))d->collapse();}
@@ -382,6 +415,7 @@ void UIWorldSession::setChallenge(bool value){
 }
 void UIWorldSession::layout(const PanelRect& area){
     area_=area;const float x=area.origin.x+8,y=area.origin.y+116,w=area.size.x-16;
+    place(*modeButton_,x+w-134,area.origin.y+3,134);
     place(*curriculums_,x,area.origin.y+36,w);
     place(*courses_,x,area.origin.y+72,std::max(80.f,w-144));
     place(*previousBlock_,x+w-136,area.origin.y+72,64);place(*nextBlock_,x+w-64,area.origin.y+72,64);

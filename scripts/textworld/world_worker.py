@@ -8,16 +8,25 @@ import json
 import re
 import time
 import traceback
+from enum import IntEnum
 from pathlib import Path
 from action_catalog import action_catalog
 from goal_evaluator import BoundGoal, Episode, GoalError, identity, SEMANTICS
 from path_navigation import PathNavigation, path_knowledge_base
+from sandbox_profile import profile_world
 
 TYPES = {"room": "r", "object": "o", "key": "k", "container": "c",
          "supporter": "s", "food": "f"}
 OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
 PORTABLE = {"object", "key", "food"}
 MAX_BYTES = 16 * 1024 * 1024
+
+
+class ToolExecutionMode(IntEnum):
+    """Tool execution modes shared with MMO/Core/ToolExecutionMode.hpp."""
+
+    Production = 0
+    Sandbox = 1
 
 
 class WorldError(ValueError):
@@ -164,8 +173,9 @@ def environment_identity(document):
 
 
 class Session:
-    def __init__(self, directory):
+    def __init__(self, directory, *, tool_execution_mode: ToolExecutionMode = ToolExecutionMode.Production):
         self.directory = Path(directory)
+        self.tool_execution_mode = ToolExecutionMode(tool_execution_mode)
         self.env = None
         self.game_file = None
         self.mapping = {}
@@ -417,6 +427,7 @@ class Session:
 
     def handle(self, request):
         op = request["op"]
+        mode = ToolExecutionMode(request.get("tool_execution_mode", self.tool_execution_mode))
         roster = request.get("catalog_tools", [])
         need(isinstance(roster, list) and all(isinstance(tool_id, str) and tool_id and
              not any(c in tool_id for c in "\r\n\x00") for tool_id in roster), "Invalid catalog tool roster")
@@ -426,7 +437,8 @@ class Session:
              "Invalid host action tool roster")
         host_tools = set(host_tools)
         if op in ("compile", "validate"):
-            document = request["document"]
+            document = (profile_world(self.directory / "profile") if mode == ToolExecutionMode.Sandbox
+                        else request["document"])
             open_providers = {e["id"]: e["open_provider"] for e in document.get("entities", [])
                                  if e.get("open_provider")}
             need(set(open_providers.values()).issubset(request.get("observation_providers", [])),
@@ -453,6 +465,7 @@ class Session:
                 return {"validated": True, "warnings": warnings, "episode": episode.result}
             self.close()
             self.env, self.game_file, self.bindings = candidate, game_file, bindings
+            self.tool_execution_mode = mode
             self.mapping = {(entity.id, entity.type): ident for ident, entity in mapping.items()}
             self.environment_id, self.episode, self.build_id = env_id, episode, next_build
             self.navigation = navigation
@@ -468,7 +481,8 @@ class Session:
             self.room_names = {e["id"]: e["name"] for e in document["entities"] if e["kind"] == "room"}
             return {"state": self.observation(state), "warnings": warnings,
                     "action_catalog": action_catalog(), "build_id": self.build_id, "environment_id": env_id}
-        need(self.env is not None, "Compile an environment first")
+        need(self.env is not None and mode == self.tool_execution_mode,
+             "Compile an environment for the selected execution mode first")
         self.live_catalog_tools = set(roster)
         self.known_catalog_tools.update(roster)
         if op in ("start_episode", "reset"):

@@ -387,6 +387,7 @@ ProviderBatch::Record ProviderBatch::stage(PluginModule plugin) {
     state.handle = handle;
     state.module = std::move(plugin.library);
     state.dispatch = plugin.dispatch;
+    state.dispatchSandbox = plugin.dispatchSandbox;
     state.readResources = plugin.readResources;
     state.panelLease->owner = record->descriptor->instance;
 

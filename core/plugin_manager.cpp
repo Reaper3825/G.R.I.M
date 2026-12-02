@@ -111,6 +111,8 @@ PluginAPI::PluginModule openPlugin(const std::filesystem::path& library, PluginL
     plugin.shutdown = reinterpret_cast<decltype(plugin.shutdown)>(getSymbol(plugin.library.get(), "grim_plugin_shutdown"));
     if (!plugin.init || !plugin.shutdown) throw std::runtime_error("Missing plugin entry points");
     plugin.dispatch = reinterpret_cast<GrimToolDispatch>(getSymbol(plugin.library.get(), "grim_plugin_dispatch_tool"));
+    plugin.dispatchSandbox = reinterpret_cast<GrimSandboxToolDispatch>(
+        getSymbol(plugin.library.get(), "grim_plugin_dispatch_sandbox_tool"));
     plugin.readResources = reinterpret_cast<GrimResourceRead>(getSymbol(plugin.library.get(), "grim_plugin_read_resources"));
     return plugin;
 }

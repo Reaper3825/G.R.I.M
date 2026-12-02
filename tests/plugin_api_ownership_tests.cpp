@@ -166,16 +166,34 @@ void testWorldVerbArguments() {
           "Live and TextWorld offered different value templates");
     live.command("look");
     check(!live.actionPending(), "Native look entered provider dispatch");
-    for (const auto* command : {"fixture.bare", "fixture.raw 2 + 2"}) {
-        live.command(command);
+    const auto waitForAction = [&] {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         while (live.actionPending() && std::chrono::steady_clock::now() < deadline) {
             live.pollAction();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        check(!live.actionPending(), "Live tool dispatch timed out");
+    };
+    for (const auto* command : {"fixture.bare", "fixture.raw 2 + 2"}) {
+        live.command(command);
+        waitForAction();
         check(live.history().back().state.at("host_action").at("status") == "completed",
               "Live rejected a verb without an entity");
     }
+    const auto usageBeforeSandbox = registry.getTool("fixture.bare")->usage_count;
+    live.setToolExecutionMode(ToolExecutionMode::Sandbox);
+    live.command("fixture.bare");
+    live.setToolExecutionMode(ToolExecutionMode::Production);
+    waitForAction();
+    const auto& sandbox = live.history().back().state.at("host_action");
+    check(sandbox.at("status") == "failed" && sandbox.at("message") == "Sandbox tool execution requires an active profile session" &&
+          registry.getTool("fixture.bare")->usage_count == usageBeforeSandbox,
+          "Live Sandbox action did not keep its selected mode or ran the production handler");
+    live.command("fixture.bare");
+    waitForAction();
+    check(live.history().back().state.at("host_action").at("status") == "completed" &&
+          registry.getTool("fixture.bare")->usage_count == usageBeforeSandbox + 1,
+          "Live action did not return to Production");
 }
 
 void testQualifiedTools() {

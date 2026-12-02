@@ -216,6 +216,23 @@ The Phase2 outer loop advances through selected course examples using the existi
 single-example Execute/feedback/Answer controller.
 Evidence itself never performs setup.
 
+## PC profile Sandbox
+
+In World Lab, open **Play**, select **Sandbox mode**, then choose **Compile / Start**.
+The Live view's mode button also opens the Sandbox play panel. Select an empty
+Goal for exploration.
+
+On Windows the default profile is `D:\GRIM-Sandbox-PCs\win_computer_000007`.
+Set `GRIM_SANDBOX_PROFILE` in the environment that starts GRIM to choose another
+extracted folder with `drives/` and `file_list.json`. The Docker worker builds
+rooms and file objects from a private copy. For example, use `enter D` to enter
+the D drive and `filesystem.ls D:/Hartwell` to list a directory. The existing
+`filesystem.mkdir` and `filesystem.rm` tools also operate on this copy.
+
+Filesystem tools see changes immediately. **Compile / Start** refreshes the
+TextWorld room and file layout from the current copy. Use **Stop** first to start
+from a fresh copy of the profile.
+
 ## Goal selection, manual playtest, and solutions
 
 1. Open or author an environment. Doors, keys, containment, and action inspection
