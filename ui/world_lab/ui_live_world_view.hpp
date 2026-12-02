@@ -40,7 +40,9 @@ public:
             [this](int i, const std::string&) {
                 if (i > 0 && i <= static_cast<int>(actions_.size())) {
                     const auto action = actions_[i - 1];
-                    run([&] { session_.command(action); });
+                    if (static_cast<size_t>(i) <= executableActionCount_)
+                        run([&] { session_.command(action); });
+                    else command_.setText(action);
                 }
                 commands_->setSelectedIndex(0);
             });
@@ -175,7 +177,10 @@ private:
         }
         const auto observation = session_.observation();
         canvas_.setPlayState(observation);
-        const auto actions = observation.at("admissible_commands").get<std::vector<std::string>>();
+        auto actions = observation.at("admissible_commands").get<std::vector<std::string>>();
+        executableActionCount_ = actions.size();
+        const auto templates = observation.value("world_action_templates", std::vector<std::string>{});
+        actions.insert(actions.end(), templates.begin(), templates.end());
         if (actions != actions_) {
             actions_ = actions; std::vector<std::string> labels{"Available actions"}; labels.insert(labels.end(), actions.begin(), actions.end());
             commands_->collapse(); commands_->setItems(labels); commands_->setSelectedIndex(0);
@@ -188,7 +193,7 @@ private:
                 text += "> " + it->action + "\n" + it->feedback + "\n\n";
             transcript_.setText(text); transcript_.scrollToTop();
         }
-        status_ = session_.actionPending() ? "Running resource action..." : "Session active. Tools and resources update live.";
+        status_ = session_.actionPending() ? "Running world action..." : "Session active. Tools and resources update live.";
     }
     std::vector<Widget*> widgets() {
         return {commands_.get(), send_.get(), exit_.get(), fit_.get(), &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
@@ -236,6 +241,7 @@ private:
     std::unique_ptr<UIDropdown> commands_;
     std::unique_ptr<UIButton> send_, exit_, fit_;
     std::vector<std::string> actions_;
+    size_t executableActionCount_ = 0;
     size_t historySize_ = 0;
     bool fitPending_ = true;
     std::string status_;

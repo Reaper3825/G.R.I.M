@@ -12,6 +12,7 @@ void launchNative(const Application& app) {
 }
 int64_t shellOpenTarget(const std::string& target) {
     if (target == "missing" || target == "https://www.google.com/search?q=query") return 32;
-    if (target == "  C:/test folder/app.exe  " || target == "https://www.google.com/search?q=Mixed Case & stuff") return 33;
+    if (target == "  C:/test folder/app.exe  " || target == "C:/test folder/app.exe" ||
+        target == "https://www.google.com/search?q=Mixed Case & stuff") return 33;
     throw std::runtime_error("Plugin altered the native launch target or launched empty input");
 }

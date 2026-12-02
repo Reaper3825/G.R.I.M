@@ -1,14 +1,14 @@
 # Retained AI, NLP, and administration handlers
 
-## Provider commands retired during the World Lab migration
+## Provider commands restored as World Lab verbs
 
-The first-party Model registrations without a World Lab resource binding have
-been retired. Their handlers remain in their provider source. This includes
-application `open`, `search`, and `applications.list`; calculator `calculate`;
-memory `remember` and `recall`; the six `schedule.*` commands; `system_info`;
-`list_tools`, `tool_info`, and `tool_stats`; `ui.list`; and utility `clean` and
-`help`. Provider resources, Calendar, and the System memory retrieval service
-continue to use their existing provider contracts.
+The resource-binding migration initially withdrew 19 provider commands.
+Their providers now register them with `none` or `value` argument types. This
+includes `calculate`, `applications.open`, `search`, `applications.list`,
+`remember`, `recall`, the six `schedule.*` commands, `system_info`,
+`list_tools`, `tool_info`, `tool_stats`, `ui.list`, `clean`, and `help`.
+`applications.open` retains `open` as a registry alias for console callers.
+The native `open` command handles doors and containers in World Lab.
 
 ## Retired host commands
 

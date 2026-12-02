@@ -12,6 +12,9 @@
 #include "core/plugin_resource_reply.hpp"
 #include "MMO/Core/HardwareInventory.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
+#include "resources/models/GRIM-text/Shared/Environment/EnvironmentInput.hpp"
+#include "ui/world_lab/live_world_session.hpp"
+#include "ui/world_lab/world_observation.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -101,6 +104,78 @@ void checkName(const PluginBatchFixture* api, const char* expected) {
     (*api)->string_free(api->handle(), name);
 }
 
+void testWorldVerbArguments() {
+    using namespace GRIM::MMO;
+    using namespace GRIM::WorldLab;
+    PluginBatchFixture provider({.name = "World Verb Fixture", .version = "1.0"});
+    auto bare = definition("fixture.bare");
+    bare["world_argument_type"] = "none";
+    auto raw = definition("fixture.raw");
+    raw["world_argument_type"] = "value";
+    raw["usage"] = "fixture.raw <text>";
+    auto literal = definition("fixture.literal");
+    literal["world_argument_type"] = "value";
+    literal.erase("usage");
+    literal["argument_format"] = "json";
+    literal["argument_schema"] = Json::object();
+    auto emptyJson = bare;
+    emptyJson["tool_id"] = "fixture.empty_json";
+    emptyJson["argument_format"] = "json";
+    emptyJson["argument_schema"] = {{"type", "object"}};
+    loadTools(provider, {bare, raw, literal, emptyJson, definition("fixture.ordinary")},
+        +[](const char*, const GrimToolCall* call) {
+            return grim::toolReply(true, "Fixture received arguments", "", "",
+                {{"arguments", std::string(call->arguments, call->arguments_size)}});
+        });
+
+    auto& registry = ToolRegistry::instance();
+    const auto invoke = [&](const std::string& command) {
+        return WorldToolDispatch::execute(command, 1, registry.version());
+    };
+    const auto arguments = [&](const std::string& command) {
+        const auto result = invoke(command);
+        check(result.at("status") == "completed", "World verb failed without an entity");
+        return Json::parse(result.at("feedback").get<std::string>()).at("arguments").get<std::string>();
+    };
+    check(arguments("fixture.bare").empty() && arguments("fixture.empty_json") == "{}",
+          "Bare verb did not use its provider's empty argument representation");
+    check(arguments("fixture.raw\t2 + 2") == "2 + 2" && arguments("fixture.literal 42") == "42",
+          "Value verb changed its argument");
+    for (const auto* command : {"fixture.bare extra", "fixture.raw", "fixture.literal invalid", "fixture.ordinary"})
+        check(invoke(command).at("status") == "failed", "World dispatch accepted an invalid argument or an ordinary tool");
+
+    const auto copied = Json(*registry.getTool("fixture.raw")).get<RegisteredTool>();
+    check(copied.worldArgumentType() == WorldArgumentType::Value && copied.usage == "fixture.raw <text>",
+          "Snapshot lost world argument metadata");
+    Json state{{"admissible_commands", Json::array({"look"})}};
+    projectResourceCatalogActions(state, Json::object(), {}, registry.getRegisteredTools(), {});
+    check(state.at("admissible_commands") == Json::array({"look", "fixture.bare", "fixture.empty_json"}) &&
+          state.at("world_action_templates") == Json::array({"fixture.literal <value>", "fixture.raw <text>"}),
+          "TextWorld did not distinguish complete commands from value templates");
+    state["episode"] = {{"status", "active"}};
+    state["done"] = false;
+    const auto input = GRIM::Environment::buildEnvironmentInferenceInput({},
+        {{"ok", true}, {"result", {{"state", state}}}});
+    const auto context = input.reasoning_state.at("environment_context").get<std::string>();
+    check(context.find("fixture.bare") != std::string::npos && context.find("fixture.raw <text>") != std::string::npos,
+          "TextWorld model context lost the no-argument command or value template");
+
+    LiveWorldSession live(ProviderRegistry::instance().snapshot().providers);
+    check(live.observation().at("world_action_templates") == state.at("world_action_templates"),
+          "Live and TextWorld offered different value templates");
+    live.command("look");
+    check(!live.actionPending(), "Native look entered provider dispatch");
+    for (const auto* command : {"fixture.bare", "fixture.raw 2 + 2"}) {
+        live.command(command);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (live.actionPending() && std::chrono::steady_clock::now() < deadline) {
+            live.pollAction();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        check(live.history().back().state.at("host_action").at("status") == "completed",
+              "Live rejected a verb without an entity");
+    }
+}
 
 }
 
@@ -202,6 +277,7 @@ static void runSystemTickTests() {
 int main(int argc, char** argv) try {
     runProviderResourceTests();
     runSystemTickTests();
+    testWorldVerbArguments();
     {
         auto& registry = GRIM::MMO::ProviderRegistry::instance();
         const auto count = registry.snapshot().providers.size();
@@ -319,9 +395,17 @@ int main(int argc, char** argv) try {
     rejects([&] { loadTools(invalidProvider, {invalid}); }, "Raw tool registered as a resource verb");
     invalid["argument_format"] = "json";
     invalid["argument_schema"] = {{"type", "object"}};
+    invalid["world_argument_type"] = "value";
+    invalid["usage"] = "invalid <value>";
+    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Value verb accepted a resource binding");
+    invalid["world_argument_type"] = "entity";
     invalid["resource_binding"] = {{"kind", "fixture"}, {"id_argument", "target"}};
     rejects([&] { loadTools(invalidProvider, {invalid}); }, "Unguarded identity mapping accepted");
     invalid.erase("resource_binding");
+    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Entity verb accepted without a binding");
+    invalid["world_argument_type"] = "other";
+    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Unknown world argument type accepted");
+    invalid.erase("world_argument_type");
     invalid["usage_type"] = 99;
     rejects([&] { loadTools(invalidProvider, {first, invalid}); }, "Invalid usage type accepted");
     invalid.erase("usage_type");

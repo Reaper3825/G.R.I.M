@@ -340,6 +340,8 @@ void UIWorldSession::receive(){
             if(operation_=="step" && recording_)recorded_.push_back(sentCommand_);
             const auto& state=result.at("state");done_=state.at("done");episode_=state.at("episode");
             availableCommands_=state.value("admissible_commands",std::vector<std::string>{});
+            const auto templates=state.value("world_action_templates",std::vector<std::string>{});
+            availableCommands_.insert(availableCommands_.end(),templates.begin(),templates.end());
             std::vector<std::string> availableLabels{"Live available commands"};
             if(!done_)availableLabels.insert(availableLabels.end(),availableCommands_.begin(),availableCommands_.end());
             available_->collapse();available_->setItems(availableLabels);available_->setSelectedIndex(0);

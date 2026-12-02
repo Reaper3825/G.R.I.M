@@ -118,15 +118,15 @@ void runUIPluginTests(const std::filesystem::path& directory) {
     auto& registry = GRIM::MMO::ToolRegistry::instance();
     const auto baseline = registry.toolCount();
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 5 && !registry.isRegistered("ui.list"),
-          "UI DLL did not publish four panel verbs and its System polling tool");
-    for (const char* tool : {"ui.inspect", "ui.show", "ui.hide", "ui.bring_to_front", "ui.poll"}) {
+    check(registry.toolCount() == baseline + 6 && registry.isRegistered("ui.list"),
+          "UI DLL did not publish five panel verbs and its System polling tool");
+    for (const char* tool : {"ui.list", "ui.inspect", "ui.show", "ui.hide", "ui.bring_to_front", "ui.poll"}) {
         const auto entry = registry.getTool(tool);
         check(entry && entry->provider.name == "UI Plugin" &&
               entry->argument_format == "json" && !entry->argument_schema_json.empty(), "UI tool metadata incomplete");
     }
     auto invoke = [&registry](const char* tool, const std::string& args) {
-        auto result = std::string_view(tool) == "ui.list" ? invokeRetainedTool("UI Plugin", tool, args) : registry.invoke(tool, args);
+        auto result = registry.invoke(tool, args);
         check(result.at("status") == "completed", "UI plugin command failed");
         return result.at("payload");
     };
@@ -138,7 +138,7 @@ void runUIPluginTests(const std::filesystem::path& directory) {
         check(registry.invoke("ui.poll", args).at("error_code") == "ERR_INVALID_ARGS", "Malformed request ID accepted");
     check(uiTasks.size() == count, "Invalid plugin arguments reached UI service");
     for (const char* args : {"null", "[]", "{\"unexpected\":true}", "garbage"})
-        check(invokeRetainedTool("UI Plugin", "ui.list", args).at("error_code") == "ERR_INVALID_ARGS", "Invalid listing arguments accepted");
+        check(registry.invoke("ui.list", args).at("error_code") == "ERR_INVALID_ARGS", "Invalid listing arguments accepted");
     check(uiTasks.size() == count, "Invalid listing reached UI service");
     for (const char* args : {"", " \t "}) {
         const auto bare = invoke("ui.list", args);
@@ -153,10 +153,11 @@ void runUIPluginTests(const std::filesystem::path& directory) {
     auto listed = invoke("ui.poll", nlohmann::json{{"request_id", listing.at("request_id")}}.dump());
     check(listed.at("result").at("panels")[0].at("panel_id") == "settings", "UI discovery result was lost");
     completeOnSubmit = true;
-    const auto modelList = invokeRetainedTool("UI Plugin", "ui.list", "{}", true);
+    const auto modelList = GRIM::WorldLab::WorldToolDispatch::execute("ui.list", 1, registry.version());
     completeOnSubmit = false;
-    check(modelList.at("status") == "completed" && modelList.at("payload").at("panels")[0].at("panel_id") == "settings" &&
-          !modelList.at("payload").contains("request_id"), "UI plugin did not return the completed panel list");
+    const auto modelPanels = nlohmann::json::parse(modelList.at("feedback").get<std::string>());
+    check(modelList.at("status") == "completed" && modelPanels.at("panels")[0].at("panel_id") == "settings" &&
+          !modelPanels.contains("request_id"), "UI plugin did not return the completed panel list");
     check(registry.invoke("ui.poll", "{}", {.require_canonical_model = true}).at("error_code") == "ERR_TOOL_NOT_MODEL",
           "UI polling was exposed as a model action");
     {
@@ -173,7 +174,7 @@ void runUIPluginTests(const std::filesystem::path& directory) {
         LiveWorldSession live(providers.snapshot().providers);
         live.command("go " + live.providerPath(provider->identity.instance));
         check(live.observation().at("resource_actions") == json::array({"ui.bring_to_front Settings", "ui.hide Settings",
-              "ui.inspect Settings", "ui.show Settings"}), "Live did not bind UI verbs to another provider's panel");
+              "ui.inspect Settings", "ui.list", "ui.show Settings"}), "Live did not offer panel listing and bound verbs");
         const json document{{"format", "grim-world"}, {"version", 3}, {"spawn", "room"},
             {"entities", json::array({
                 {{"id", "room"}, {"name", "Room"}, {"kind", "room"}},
@@ -206,7 +207,7 @@ void runUIPluginTests(const std::filesystem::path& directory) {
             throw std::runtime_error("TextWorld panel request timed out");
         };
         const auto compiled = request({{"op", "compile"}, {"document", document}});
-        check(compiled.at("resource_actions").size() == 4, "TextWorld did not expose panel actions");
+        check(compiled.at("resource_actions").size() == 5, "TextWorld did not expose panel actions");
         const auto step = [&](const std::string& command) { return request({{"op", "step"}, {"command", command}}); };
         check(step("ui.hide Settings console").at("host_action").at("status") == "completed" && !visible,
               "TextWorld did not apply the bound hide action");

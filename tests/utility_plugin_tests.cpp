@@ -1,7 +1,7 @@
-#include "plugin_batch_fixture.hpp"
 // Assert the compatibility contract through the real loader and result writer.
 #include "core/plugin_manager.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
+#include "ui/world_lab/world_tool_dispatch.hpp"
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -32,8 +32,8 @@ void runUtilityPluginTests(const std::filesystem::path& pluginDirectory) {
     fs::copy_file(pluginDirectory / "utility_plugin.tools.json", folder / "utility_plugin/utility_plugin.tools.json");
 
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline && !registry.isRegistered("clean") && !registry.isRegistered("help"),
-          "Utility plugin registered a retired command");
+    check(registry.toolCount() == baseline + 2 && registry.isRegistered("clean") && registry.isRegistered("help"),
+          "Utility plugin did not publish two world verbs");
     const std::string expectedHelp = "[Help] Available commands:\n"
         "- remember <key> <value>\n- recall <key>\n"
         "- pwd\n- cd <dir>\n- ls\n- mkdir <dir>\n- rm <file>\n"
@@ -41,17 +41,23 @@ void runUtilityPluginTests(const std::filesystem::path& pluginDirectory) {
     // Both original handlers ignore arguments. Compare every result field,
     // including voice/category/color, rather than only visible message text.
     for (const auto* args : {"", "ignored arguments"}) {
-        const auto clean = invokeRetainedTool("Utility Plugin", "clean", args);
+        const auto clean = registry.invoke("clean", args);
         check(clean.at("status") == "completed" && clean.at("message") == "[Utility] Console cleared." && clean.at("error_code") == "ERR_NONE" &&
               clean.at("category") == "routine" &&
               clean.at("payload").empty(),
               "clean result differs from original host handler");
-        const auto help = invokeRetainedTool("Utility Plugin", "help", args);
+        const auto help = registry.invoke("help", args);
         check(help.at("status") == "completed" && help.at("message") == expectedHelp && help.at("error_code") == "ERR_NONE" &&
               help.at("category") == "summary" &&
               help.at("payload").empty(),
               "help result differs from static help with retired entries removed");
     }
+    const auto help = GRIM::WorldLab::WorldToolDispatch::execute("help", 1, registry.version());
+    check(help.at("status") == "completed" &&
+          nlohmann::json::parse(help.at("feedback").get<std::string>()).at("message") == expectedHelp,
+          "World help did not include the provider's response");
+    check(GRIM::WorldLab::WorldToolDispatch::execute("clean extra", 1, registry.version()).at("status") == "failed",
+          "World dispatch accepted an argument for clean");
     PluginManager::shutdownBatch();
     fs::remove(folder / "utility_plugin/utility_plugin.dll");
     fs::remove(folder / "utility_plugin/utility_plugin.tools.json");

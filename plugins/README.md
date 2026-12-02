@@ -112,12 +112,11 @@ does not enforce confirmation or sandbox native filesystem access.
 
 ## Application plugin
 
-`application_plugin` supplies `open` and `search` using API v3.1. Command parsing,
-result text, error codes, voice, colors, and confirmation policy match the original
-host handlers. `open` passes its argument unchanged; `search` trims surrounding
-whitespace and constructs the original Google search URL without new encoding.
-The host supplies current configured error messages and the native OS opener.
-The plugin imports no host C++ symbols. Non-Windows stubs remain unchanged.
+`application_plugin` supplies the `applications.open` and `search` world verbs.
+The console registry also accepts `open` as an alias. The provider passes the
+opener's raw argument to the platform adapter and trims surrounding whitespace
+from search queries. The host supplies configured error messages. Non-Windows
+builds return the original stub responses.
 
     cmake -S plugins/application_plugin -B .codex-build/application-plugin -G "Visual Studio 17 2022" -A x64
     cmake --build .codex-build/application-plugin --config Release --target application_plugin --parallel 2
@@ -130,8 +129,8 @@ native launch sink and does not open applications or browsers.
 ## Calculator plugin
 
 `calculator_plugin` retains its parser and evaluation handler. The handler
-accepts raw expressions such as `sqrt(144) + 2^3`. The plugin manifest
-publishes no model tools. Angles are radians and arithmetic uses finite doubles.
+accepts raw expressions such as `sqrt(144) + 2^3`. The manifest registers
+`calculate` as a value verb. Angles are radians and arithmetic uses finite doubles.
 Inputs are limited to 4096 bytes and 64 active recursive parsing levels.
 
 Successful structured output contains `success`, `value`, and `answer`. Failures
@@ -310,8 +309,8 @@ See [tool contract](../docs/SCHEDULING_TOOLS.md) and
 ## Application discovery (API v3.18)
 
 The Application plugin publishes its catalog and registers resource verbs for
-refresh, inspect, and launch. Its retained `open`, `search`, and
-`applications.list` handlers are available in source for later integrations.
+refresh, inspect, and launch. It also registers `applications.open`, `search`,
+and `applications.list` as value verbs.
 See [Application discovery](../docs/APPLICATION_DISCOVERY.md) for backend boundaries,
 resource identities, guarded launch arguments, testing and platform limitations.
 

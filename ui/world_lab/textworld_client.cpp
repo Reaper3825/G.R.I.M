@@ -308,7 +308,7 @@ struct TextWorldClient::Impl {
             auto toolIds = nlohmann::json::array();
             const auto verbs = MMO::ToolRegistry::instance().getRegisteredTools(&toolRevision);
             for (const auto& tool : verbs)
-                if (tool.usage_type == MMO::ToolUsage::Model && tool.resource_binding) toolIds.push_back(tool.tool_id);
+                if (tool.isWorldVerb()) toolIds.push_back(tool.tool_id);
             request["host_action_tools"] = toolIds;
             request["catalog_tools"] = std::move(toolIds);
             if(request.value("op",std::string{})=="step" && request.contains("command") && request["command"].is_string()) {

@@ -173,11 +173,24 @@ above. The shared codec accepts older snapshots without it as Model, while
 rejecting invalid values. Existing snapshot fields retain their validation.
 The Tools inspector and `tool_info` display the classification.
 
-### World resource verbs
+### World verbs
 
-A Model tool with `resource_binding` registers a World Lab verb. Its canonical
-`tool_id` is the verb and the binding's `kind` is the accepted resource kind.
-The host derives the displayed command form from these fields.
+A Model tool can opt into World Lab with `world_argument_type`. The canonical
+`tool_id` is the verb. A `resource_binding` also opts in and defaults to `entity`.
+
+| Type | Command form | Arguments delivered to the provider |
+| --- | --- | --- |
+| `none` | `<verb>` | Empty text for `raw_text` or `{}` for `json` |
+| `value` | `<verb> <value>` | The text after the verb, validated as JSON for `json` tools |
+| `entity` | `<verb> <entity>` | Identity arguments for a visible resource of the binding's `kind` |
+
+`entity` requires a `resource_binding`. `none` and `value` require its omission.
+Tools that omit both fields use ordinary registry dispatch. Value verbs may set
+`usage` to show a specific placeholder, such as `calculate <expression>`.
+Set `world_value_optional` to `true` on a `value` verb that accepts a bare
+invocation. An omitted value delivers empty text or `{}`, according to the
+provider's argument format. Both the bare command and the value template are
+available in World Lab.
 
 `id_argument` and `runtime_argument` name the handler's JSON keys for the
 resource ID and runtime ID. `id_prefix` can declare a namespace prefix to strip
@@ -186,7 +199,7 @@ by other providers, as the generic panel verbs do. A singleton resource action
 such as refreshing the Application Catalog can omit both argument keys and
 receives an empty JSON object. It binds only to its own provider's entity.
 
-World Lab resolves the target against the current view before sending the
+World Lab resolves entity targets against the current view before sending the
 provider's JSON payload. The provider's argument schema remains the native
 handler contract. See [host tool actions](WORLD_LAB.md#host-tool-actions-in-play).
 
@@ -213,8 +226,9 @@ Cancel uses a null key and an owned request ID, sets the queued cancellation fla
 and releases the request. It cannot undo effects that have already occurred.
 Cross-provider cancellation is rejected like cross-provider polling.
 
-`ui.poll` accepts optional boolean `cancel`. The panel verbs receive the
-selected panel's `expected_runtime_id` from World Lab. Show and hide use their
+`ui.list` is a no-argument world verb. `ui.poll` accepts optional boolean
+`cancel`. Entity-bound panel verbs receive the selected panel's
+`expected_runtime_id` from World Lab. Show and hide use their
 guarded API operations. Inspect and bring-to-front pass the expected ID to the
 same UI-thread identity check. See [UI dispatch](WORLD_LAB.md#host-tool-actions-in-play).
 
@@ -521,8 +535,8 @@ removal, resource updates, failed replacement, reload, and plugin folder removal
 
 ### Native calculator plugin
 
-`calculator_plugin` retains its parser and evaluation handler. Its manifest
-publishes no model tools.
+`calculator_plugin` registers its expression evaluator as the `calculate`
+world value verb.
 
 The result includes a human-readable message and a payload containing
 `success`, `value`, and `answer`. Evaluation errors use an `ERR_CALC_` code and JSON
@@ -535,8 +549,8 @@ for the standalone build and DLL ABI and manifest tests.
 
 ### Utility migration and compatibility boundary
 
-`utility_plugin` retains the response-only `clean` and static `help` handlers
-and their native return payloads. Both registrations are retired.
+`utility_plugin` registers the response-only `clean` and static `help` handlers
+as no-argument world verbs with their original provider results.
 
 The later retirement of AI/NLP/admin agent registrations removes `ai_backend`
 and the historical `reloadnlp` entry from static help. The eleven retained
@@ -552,11 +566,12 @@ full behavior; stub or partial services are not used as migration substitutes.
 
 ### Application/browser migration (v3.1)
 
-`application_plugin` owns `open` and `search`. The plugin preserves the former
+`application_plugin` owns `applications.open` and `search`. The plugin preserves the former
 handlers' argument handling, Google URL construction, success/failure messages,
 error codes, categories, voice, colors, and informational/confirmation flags.
-`open` keeps raw arguments; `search` trims surrounding whitespace. Non-Windows
-stub behavior remains unchanged. Both raw-text registrations are retired.
+`applications.open` keeps raw arguments, and `search` trims surrounding
+whitespace. Both are value verbs. Console callers can use the `open` alias.
+Non-Windows builds return the original stub responses.
 
 Two v3.1 host services provide the required shared boundary:
 

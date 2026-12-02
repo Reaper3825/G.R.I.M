@@ -3,7 +3,9 @@
 #include <iostream>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
+#include <string_view>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -27,6 +29,8 @@ static void validateManifest(const std::filesystem::path& path) {
           entry.at("needs_confirmation") == false, "Invalid tool policy");
     check(entry.at("parameters").size() == 1 && entry.at("parameters")[0].at("required") == true &&
           entry.at("parameters")[0].at("name") == "expression", "Missing expression parameter");
+    check(entry.at("world_argument_type") == "value" && entry.at("argument_format") == "raw_text",
+          "Calculator is not declared as a raw-text world verb");
 }
 
 int main(int argc, char** argv) {
@@ -57,6 +61,15 @@ int main(int argc, char** argv) {
         check(dispatch("calculate", nullptr).delivery == GRIM_ERROR_INVALID_PARAM, "Null call accepted");
         check(dispatch("calculate", &bad).delivery == GRIM_ERROR_INVALID_PARAM, "Missing arguments accepted");
         check(dispatch("missing", &bad).delivery == GRIM_ERROR_NOT_FOUND, "Unknown tool accepted");
+        constexpr std::string_view expression = "2 + 2";
+        const GrimToolCall calculation{.arguments = expression.data(), .arguments_size = expression.size()};
+        const auto reply = dispatch("calculate", &calculation);
+        check(reply.delivery == GRIM_OK && reply.json && reply.release, "Calculator returned no result");
+        std::unique_ptr<const char, decltype(reply.release)> bytes(reply.json, reply.release);
+        const auto result = Json::parse(bytes.get(), bytes.get() + reply.size);
+        check(result.at("status") == "completed" && result.at("payload").at("value") == 4,
+              "Calculator did not evaluate the raw expression");
+        bytes.reset();
         pluginShutdown();
 #ifdef _WIN32
         FreeLibrary(library);

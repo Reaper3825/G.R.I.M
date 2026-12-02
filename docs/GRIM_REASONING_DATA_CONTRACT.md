@@ -99,7 +99,8 @@ checks: `python resources/models/GRIM-text/Tests/test_environment_startup_host.p
 consumes the prepared episode/tokenizer and returns at the first generation span
 pause, EOS, or limit. `buildEnvironmentInferenceInput()` projects the string
 fields `feedback`, `description`, `inventory`, `location`, and `location_path`,
-plus the World Lab `resource_actions` command strings, into labelled
+plus the World Lab `resource_actions` command strings and `world_action_templates`
+for value-taking verbs, into labelled
 `environment_context` text. The authored prompt stays separate. Host
 observation providers place readable catalog or tool results in `feedback`.
 Facts, engine state, requirement evaluations, the full admissible command
@@ -131,8 +132,9 @@ decoding selects only the content tokens between that instance's delimiters, wit
 atom metadata and strict UTF-8. Surrounding whitespace is trimmed; empty, multiline,
 NUL-containing, and over-512-byte commands are rejected. Native commands and
 supported host tool commands use `TextWorldClient`'s normal step route. The
-host checks Model-tool eligibility and resolves a resource verb's target in the
-current world before dispatch.
+host checks Model-tool eligibility and the declared argument type before dispatch.
+Entity verbs resolve their target in the current world. Value verbs pass their
+argument to the provider, and no-argument verbs run without an explicit target.
 
 The episode owner retains its initial response plus ordered action receipts keyed
 by Execute closing position, command, submission status, actual response, and error.

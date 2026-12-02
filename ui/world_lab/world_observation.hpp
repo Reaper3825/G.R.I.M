@@ -156,6 +156,10 @@ inline void projectResourceCatalogActions(nlohmann::json& state, const nlohmann:
     }
     auto actions = state.value("done", false) ? std::vector<std::string>{} : worldActionCommands(verbs, entities);
     for (const auto& action : actions) commands.push_back(action);
+    if (!state.value("done", false)) {
+        const auto templates = worldValueActionUsages(verbs);
+        if (!templates.empty()) state["world_action_templates"] = templates;
+    }
     state["resource_entities"] = nlohmann::json::array();
     for (const auto& entity : entities) state["resource_entities"].push_back(entity);
     state["resource_actions"] = std::move(actions);

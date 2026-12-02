@@ -1,7 +1,6 @@
 #pragma once
 #include "core/plugin_api_impl.hpp"
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
-#include "MMO/Core/ToolResultJson.hpp"
 #include <stdexcept>
 #include <utility>
 
@@ -26,21 +25,3 @@ private:
     GRIM::MMO::ProviderDescriptor descriptor_;
     GrimPluginHandle handle_ = 0;
 };
-
-// Exercise retained handler code without adding it back to the tool registry.
-inline nlohmann::json invokeRetainedTool(const std::string& provider, const std::string& id,
-                                         const std::string& arguments = {}, bool waitForCompletion = false) {
-    for (const auto& native : GRIM::MMO::ProviderRegistry::instance().readyNativeProviders()) {
-        if (native->identity.name != provider) continue;
-        try {
-            return native->invokeTool(id, arguments, waitForCompletion);
-        } catch (const std::exception& error) {
-            return GRIM::MMO::makeToolResult(false, "[Error] Exception while running command: " + id + ": " + error.what(),
-                                            "ERR_CMD_EXCEPTION", "");
-        } catch (...) {
-            return GRIM::MMO::makeToolResult(false, "[Error] Exception while running command: " + id,
-                                            "ERR_CMD_EXCEPTION", "");
-        }
-    }
-    throw std::runtime_error("Retained handler provider is unavailable: " + provider);
-}

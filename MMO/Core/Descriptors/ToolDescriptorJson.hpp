@@ -17,6 +17,8 @@ inline void to_json(nlohmann::json& j, const ToolDescriptor& t) {
     j["short_description"] = t.short_description;
     j["usage"] = t.usage;
     if (t.resource_binding) j["resource_binding"] = *t.resource_binding;
+    if (const auto type = t.worldArgumentType()) j["world_argument_type"] = worldArgumentTypeName(*type);
+    if (t.world_value_optional) j["world_value_optional"] = true;
     // Older version-1 readers require this key.
     j["examples"] = nlohmann::json::array();
     j["category"] = t.category;
@@ -59,9 +61,20 @@ inline void readToolDescriptorMetadata(const nlohmann::json& j, ToolDescriptor& 
     if (!validToolShortDescription(t.short_description)) throw std::invalid_argument("Invalid short description");
     t.resource_binding.reset();
     if (j.contains("resource_binding")) t.resource_binding = j.at("resource_binding").get<ToolResourceBinding>();
-    if (!validToolResourceBinding(t)) throw std::invalid_argument("Invalid tool resource binding");
-    if (t.resource_binding) t.usage = t.tool_id + " <" + t.resource_binding->kind + '>';
-    else j.at("usage").get_to(t.usage);
+    t.world_argument_type.reset();
+    if (const auto field = j.find("world_argument_type"); field != j.end()) {
+        if (*field == "none") t.world_argument_type = WorldArgumentType::None;
+        else if (*field == "value") t.world_argument_type = WorldArgumentType::Value;
+        else if (*field == "entity") t.world_argument_type = WorldArgumentType::Entity;
+        else throw std::invalid_argument("Unknown world argument type");
+    }
+    t.world_value_optional = j.value("world_value_optional", false);
+    const auto type = t.worldArgumentType();
+    if (type == WorldArgumentType::Value) t.usage = j.value("usage", t.tool_id + " <value>");
+    if (!validWorldVerb(t)) throw std::invalid_argument("Invalid world verb argument metadata");
+    if (type == WorldArgumentType::Entity) t.usage = t.tool_id + " <" + t.resource_binding->kind + '>';
+    else if (type == WorldArgumentType::None) t.usage = t.tool_id;
+    else if (!type) j.at("usage").get_to(t.usage);
 
     const auto readCollection = [&](const char* key, auto& values) {
         if (manifestVersion && !j.contains(key)) values.clear();

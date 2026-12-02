@@ -5,6 +5,29 @@
   "version": "1.0.0",
   "tools": [
     {
+      "tool_id": "ui.list",
+      "world_argument_type": "none",
+      "argument_format": "json",
+      "capability_tags": [
+        "ui",
+        "panels"
+      ],
+      "category": "ui",
+      "description": "List instantiated panels and their stable IDs",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "preconditions": [
+        "Host UI initialized and processing frames"
+      ],
+      "short_description": "Request a list of instantiated interface panels",
+      "usage": "ui.list",
+      "argument_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
       "tool_id": "ui.inspect",
       "argument_format": "json",
       "capability_tags": [

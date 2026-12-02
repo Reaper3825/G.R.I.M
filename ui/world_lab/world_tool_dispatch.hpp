@@ -12,37 +12,61 @@ public:
         auto& registry = MMO::ToolRegistry::instance();
         nlohmann::json output = {{"action_id", actionId}, {"status", "failed"},
                                  {"feedback", MMO::formatToolResult(nullptr)},
-                                 {"message", "Enter one resource action of at most 512 bytes."}};
+                                 {"message", "Enter one world action of at most 512 bytes."}};
         if (command.empty() || command.size() > 512 ||
             command.find_first_of("\r\n\0", 0, 3) != std::string::npos)
             return output;
 
-        const auto space = command.find(' ');
-        const auto id = command.substr(0, space);
+        const std::string id(worldVerbId(command));
         output["tool_id"] = id;
         const auto tool = registry.getTool(id);
-        if (!tool || tool->tool_id != id || tool->usage_type != MMO::ToolUsage::Model || !tool->resource_binding ||
+        if (!tool || tool->tool_id != id || !tool->isWorldVerb() ||
             (!providerInstance.empty() && tool->provider.instance != providerInstance)) {
-            output["message"] = "The registered resource verb is unavailable.";
+            output["message"] = "The registered world verb is unavailable.";
             return output;
         }
 
-        const auto start = space == std::string::npos ? space : command.find_first_not_of(' ', space);
-        const auto targetText = start == std::string::npos ? std::string_view{} : std::string_view(command).substr(start);
-        const auto* target = resolveWorldActionTarget(*tool, entities, targetText);
-        if (!target) {
-            constexpr auto unavailable = "Target is unavailable or ambiguous. Choose an available action on a visible resource.";
-            output["message"] = unavailable;
-            output["feedback"] = MMO::formatToolResult(nlohmann::json{{"error", unavailable}});
+        const auto start = command.find_first_not_of(" \t", id.size());
+        const auto argument = start == std::string::npos ? std::string_view{} : std::string_view(command).substr(start);
+        const auto reject = [&](const char* message) {
+            output["message"] = message;
+            output["feedback"] = MMO::formatToolResult(nlohmann::json{{"error", message}});
             return output;
+        };
+        std::string arguments;
+        const auto type = *tool->worldArgumentType();
+        switch (type) {
+            case MMO::WorldArgumentType::None:
+                if (!argument.empty()) return reject("This verb takes no argument.");
+                [[fallthrough]];
+            case MMO::WorldArgumentType::Value:
+                if (argument.empty()) {
+                    if (type == MMO::WorldArgumentType::Value && !tool->world_value_optional)
+                        return reject("This verb requires a value.");
+                    if (tool->argument_format == "json") arguments = "{}";
+                } else {
+                    if (tool->argument_format == "json" && !nlohmann::json::accept(argument))
+                        return reject("Enter a valid JSON value for this verb.");
+                    arguments = argument;
+                }
+                break;
+            case MMO::WorldArgumentType::Entity: {
+                const auto* target = resolveWorldActionTarget(*tool, entities, argument);
+                if (!target) return reject("Target is unavailable or ambiguous. Choose an available action on a visible resource.");
+                arguments = worldActionArguments(*tool->resource_binding, *target).dump();
+                break;
+            }
         }
 
-        const auto result = registry.invoke(id, worldActionArguments(*tool->resource_binding, *target).dump(),
+        const auto result = registry.invoke(id, arguments,
             {.expected_registry_version = revision, .require_canonical_model = true, .wait_for_completion = true});
         output["status"] = result.at("status");
         const auto message = result.find("message");
         output["message"] = message != result.end() && message->is_string() ? *message : nlohmann::json("");
-        output["feedback"] = MMO::formatToolResult(result.at("payload"));
+        const auto& payload = result.at("payload");
+        output["feedback"] = payload.empty() && output["message"] != ""
+            ? MMO::formatToolResult(nlohmann::json{{"message", output["message"]}})
+            : MMO::formatToolResult(payload);
         return output;
     }
 };

@@ -50,9 +50,9 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     fs::copy_file(pluginDirectory / "application_plugin.dll", folder / "application_plugin/application_plugin.dll");
     fs::copy_file(pluginDirectory / "application_plugin.tools.json", folder / "application_plugin/application_plugin.tools.json");
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 3, "Application plugin did not publish exactly its resource verbs");
-    for (const auto* id : {"open", "search", "applications.list"})
-        check(!registry.isRegistered(id), "A retired application command was registered");
+    check(registry.toolCount() == baseline + 6, "Application plugin did not publish all world verbs");
+    const auto opener = registry.getTool("open");
+    check(opener && opener->tool_id == "applications.open", "Console open alias did not resolve to the namespaced verb");
     const auto openCatalog = [] {
         const GrimResourceQuery query{.operation = GRIM_RESOURCE_OPEN, .resource_id = "application_catalog"};
         return GRIM::MMO::ProviderRegistry::instance().resources().read("Application Plugin", {}, query);
@@ -102,6 +102,12 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             check(!live.actionPending() && live.history().back().action == command, "Live did not record action completion");
             return live.history().back().state.at("host_action");
         };
+        check(submitLive("applications.list").at("status") == "completed" &&
+              submitLive(R"(applications.list {"limit":1})").at("status") == "completed",
+              "Live did not dispatch both forms of the optional-value listing");
+        const auto openedFile = submitLive("applications.open C:/test folder/app.exe");
+        check(openedFile.at("status") == "completed", "Live did not dispatch the platform opener");
+        check(submitLive("search Mixed Case & stuff").at("status") == "completed", "Live did not dispatch the web search");
         live.command("go " + live.providerPath(originalTool->provider.instance));
         live.command("open tool_catalog");
         check(submitLive(launchCommand).at("status") == "failed",
@@ -111,14 +117,14 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         live.command("inspect-resource application_catalog");
         check(live.history().back().feedback.find("Discovered applications: 1") != std::string::npos,
               "Live catalog inspection did not summarize discovery");
-        check(live.observation().at("resource_actions") == json::array({"applications.refresh Application Catalog"}),
+        check(live.observation().at("resource_actions") == json::array({"applications.list", "applications.refresh Application Catalog"}),
               "Closed Live catalog exposed an application-entry action");
         live.command("open application_catalog");
         const auto liveInspect = "inspect " + applicationId.get<std::string>() + " in application_catalog";
         check(live.history().back().feedback.find(liveInspect) != std::string::npos,
               "Live catalog did not describe how to inspect an entry");
         check(live.observation().at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand,
-              "applications.refresh Application Catalog"}),
+              "applications.list", "applications.refresh Application Catalog"}),
               "Live catalog did not project the bound launch action");
         const auto menu = live.observation().at("admissible_commands");
         check(std::find(menu.begin(), menu.end(), launchCommand) != menu.end(), "Live picker omitted the resource launch");
@@ -166,7 +172,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         const auto page = catalogAction("open", true);
         check(modelObservation(page).find("examine " + applicationId.get<std::string>() + " in software shelf") != std::string::npos,
               "TextWorld catalog feedback used the wrong catalog name");
-        check(page.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand}) &&
+        check(page.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand, "applications.list"}) &&
               page.at("resource_entities").at(0).at("resource_id") == applicationId &&
               page.at("resource_entities").at(0).at("kind") == "application" &&
               std::find(page.at("admissible_commands").begin(), page.at("admissible_commands").end(), launchCommand) !=
@@ -198,7 +204,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(details.at("resource_inspection").at("resource").at("runtime_id") == app.at("runtime_id"),
               "TextWorld inspection did not retain the structured runtime ID");
         const auto closed = catalogAction("inspect_entry", false);
-        check(!closed.contains("resource_inspection") && closed.at("resource_actions").empty(),
+        check(!closed.contains("resource_inspection") && closed.at("resource_actions") == json::array({"applications.list"}),
               "A closed catalog exposed an application entity or action");
         for (const auto& submitted : {launchCommand, legacyLaunchCommand}) {
             check(WorldToolDispatch::execute(submitted, 2, registry.version(), resourceCatalogEntities(pages))
@@ -231,14 +237,16 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
                  {"parent", "room"}, {"state", "closed"}, {"open_provider", "application_catalog"}}})},
             {"passages", json::array({{{"id", "east"}, {"from", "room"}, {"to", "hall"}, {"direction", "east"}}})}};
         const auto initial = request({{"op", "compile"}, {"document", document}});
-        check(initial.at("resource_actions") == json::array({"applications.refresh software shelf"}),
+        check(initial.at("resource_actions") == json::array({"applications.list", "applications.refresh software shelf"}),
               "Closed catalog advertised an entry action through the worker");
+        check(step("applications.list").at("host_action").at("status") == "completed",
+              "Worker rejected the bare application listing");
         check(step("applications.refresh software shelf").at("host_action").at("status") == "completed",
               "Visible catalog did not accept the bound refresh action");
         check(step(launchCommand).at("host_action").at("status") == "failed", "Worker launched a closed-catalog entity");
         const auto opened = step("open software shelf");
         check(opened.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand,
-              "applications.refresh software shelf"}), "Native opening did not expose the launch action");
+              "applications.list", "applications.refresh software shelf"}), "Native opening did not expose the launch action");
         check(step("applications.inspect Test editor").at("host_action").at("status") == "completed",
               "Visible application did not accept the bound inspect action");
         const auto launched = step(launchCommand);
@@ -246,11 +254,11 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
               json::parse(launched.at("feedback").get<std::string>()).at("value").at("launch_requested") == true &&
               launched.at("moves") == opened.at("moves") && launched.at("facts") == opened.at("facts"),
               "Play did not launch the selected application through the registered provider");
-        check(step("go east").at("resource_actions").empty() &&
+        check(step("go east").at("resource_actions") == json::array({"applications.list"}) &&
               step(launchCommand).at("host_action").at("status") == "failed", "Leaving the room retained launch access");
         step("go west");
         step("open software shelf");
-        check(step("close software shelf").at("resource_actions") == json::array({"applications.refresh software shelf"}) &&
+        check(step("close software shelf").at("resource_actions") == json::array({"applications.list", "applications.refresh software shelf"}) &&
               step(legacyLaunchCommand).at("host_action").at("status") == "failed", "Closing the catalog retained launch access");
         std::cout << "TextWorld application verb passed through the real worker and fixture provider\n";
     }

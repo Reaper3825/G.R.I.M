@@ -3,6 +3,7 @@
 #include "core/plugin_manager.hpp"
 #include "commands/command_result.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
+#include "ui/world_lab/world_tool_dispatch.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <chrono>
@@ -42,7 +43,7 @@ void runRuntimePluginTests(const std::filesystem::path& memoryDirectory) {
     snapshot.close();
     check(!snapshot.fail(), "Cannot seed short-term memory");
 
-    const auto recall = [&](const char* query) { return invokeRetainedTool("Memory Plugin", "recall", query); };
+    const auto recall = [&](const char* query) { return registry.invoke("recall", query); };
     const auto retrieve = [&](const char* prompt, const char* category) {
         const auto result = registry.invoke("memory.retrieve",
             json{{"prompt", prompt}, {"nlp_category", category}, {"limit", 10}}.dump());
@@ -53,21 +54,20 @@ void runRuntimePluginTests(const std::filesystem::path& memoryDirectory) {
     fs::copy_file(memoryDirectory / "memory_plugin.dll", bundle / "memory_plugin.dll");
     fs::copy_file(memoryDirectory / "memory_plugin.tools.json", bundle / "memory_plugin.tools.json");
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 1, "Memory provider registration count differs");
-    check(!registry.isRegistered("remember") && !registry.isRegistered("recall"),
-          "Memory plugin registered a retired direct command");
+    check(registry.toolCount() == baseline + 3 && registry.isRegistered("remember") && registry.isRegistered("recall"),
+          "Memory provider did not publish its world verbs and System retrieval");
     const auto retrievalTool = registry.getTool("memory.retrieve");
     check(retrievalTool && retrievalTool->usage_type == ToolUsage::System, "Retrieval is not classified as a System tool");
     const auto modelTools = registry.getModelTools();
     check(std::none_of(modelTools.begin(), modelTools.end(),
         [](const auto& tool) { return tool.tool_id == "memory.retrieve"; }), "Retrieval leaked into model discovery");
     check(!registry.isRegistered("forget"), "Retired forget tool was registered");
-    check(invokeRetainedTool("Memory Plugin", "remember", "").at("error_code") == "ERR_MEMORY_MISSING_INPUT", "Empty remember was accepted");
+    check(registry.invoke("remember", "").at("error_code") == "ERR_MEMORY_MISSING_INPUT", "Empty remember was accepted");
     check(recall("").at("error_code") == "ERR_MEMORY_MISSING_KEY", "Empty recall was accepted");
     check(registry.invoke("memory.retrieve", R"({"prompt":"blue","nlp_category":"","limit":0})").at("status") == "failed",
           "Invalid retrieval limit was accepted");
 
-    const auto remembered = invokeRetainedTool("Memory Plugin", "remember", "my color is blue");
+    const auto remembered = GRIM::WorldLab::WorldToolDispatch::execute("remember my color is blue", 1, registry.version());
     check(remembered.at("status") == "completed" && remembered.at("message") == "[Memory] Remembered: my color is blue", "Remember failed");
     check(recall("my color").at("status") == "failed", "Remembered record was committed before retrieval");
     check(recall("blue").at("message") == "[Memory] recent blue fact", "Short-term recall failed");
@@ -75,7 +75,7 @@ void runRuntimePluginTests(const std::filesystem::path& memoryDirectory) {
     PluginManager::shutdownBatch();
     check(registry.toolCount() == baseline, "Unloaded memory provider retained tools");
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 1, "Memory provider did not reload");
+    check(registry.toolCount() == baseline + 3, "Memory provider did not reload");
     check(recall("my color").at("status") == "failed", "Reload changed the pending record to long-term");
     check(recall("blue").at("message") == "[Memory] recent blue fact", "Reload lost short-term memory");
 

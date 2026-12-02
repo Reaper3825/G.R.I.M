@@ -3,5 +3,28 @@
   "api_version": 1835008,
   "provider": "Utility Plugin",
   "version": "1.0.0",
-  "tools": []
+  "tools": [
+    {
+      "tool_id": "clean",
+      "world_argument_type": "none",
+      "argument_format": "raw_text",
+      "category": "system",
+      "description": "Return the legacy console-clear acknowledgement",
+      "is_informational": false,
+      "needs_confirmation": true,
+      "short_description": "Return the legacy console clear acknowledgement",
+      "usage": "clean"
+    },
+    {
+      "tool_id": "help",
+      "world_argument_type": "none",
+      "argument_format": "raw_text",
+      "category": "information",
+      "description": "Show the static command reference. Use list_tools to see current registrations.",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "short_description": "Show the legacy console command reference",
+      "usage": "help"
+    }
+  ]
 }

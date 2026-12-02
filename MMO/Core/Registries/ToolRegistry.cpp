@@ -34,7 +34,7 @@ std::string ToolRegistry::resolveLocked(const std::string& name) const {
 
 bool ToolRegistry::updateMetadata(const ToolDescriptor& descriptor, const ProviderDescriptor& owner) {
     if (!validToolUsage(descriptor.usage_type)) return false;
-    if (!validToolResourceBinding(descriptor)) return false;
+    if (!validWorldVerb(descriptor)) return false;
     if (!validToolShortDescription(descriptor.short_description)) return false;
     std::vector<ToolRegistryListener*> listeners;
     {

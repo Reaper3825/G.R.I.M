@@ -9,6 +9,10 @@
 
 namespace GRIM::WorldLab {
 
+inline std::string_view worldVerbId(std::string_view command) {
+    return command.substr(0, command.find_first_of(" \t"));
+}
+
 inline std::string foldResourceName(std::string name) {
     for (auto& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
     return name;
@@ -25,7 +29,7 @@ struct BoundWorldAction {
 
 inline std::vector<BoundWorldAction> bindWorldActions(const MMO::RegisteredTool& verb,
     std::span<const MMO::RegisteredResource> entities) {
-    if (verb.usage_type != MMO::ToolUsage::Model || !verb.resource_binding) return {};
+    if (!verb.isWorldVerb() || verb.worldArgumentType() != MMO::WorldArgumentType::Entity) return {};
 
     std::vector<BoundWorldAction> actions;
     const auto& binding = *verb.resource_binding;
@@ -73,6 +77,9 @@ inline std::vector<std::string> worldActionCommands(std::span<const MMO::Registe
     std::span<const MMO::RegisteredResource> entities, std::string_view resourceId = {}) {
     std::vector<std::string> commands;
     for (const auto& verb : verbs) {
+        if (resourceId.empty() && verb.isWorldVerb() &&
+            (verb.worldArgumentType() == MMO::WorldArgumentType::None || verb.world_value_optional) &&
+            verb.tool_id.size() <= 512) commands.push_back(verb.tool_id);
         for (const auto& action : bindWorldActions(verb, entities)) {
             if (!resourceId.empty() && action.entity->resource_id != resourceId) continue;
             auto command = verb.tool_id + ' ' + action.target;
@@ -80,6 +87,15 @@ inline std::vector<std::string> worldActionCommands(std::span<const MMO::Registe
         }
     }
     return commands;
+}
+
+inline std::vector<std::string> worldValueActionUsages(std::span<const MMO::RegisteredTool> verbs) {
+    std::vector<std::string> usages;
+    for (const auto& verb : verbs) {
+        if (verb.isWorldVerb() && verb.worldArgumentType() == MMO::WorldArgumentType::Value)
+            usages.push_back(verb.usage);
+    }
+    return usages;
 }
 
 } // namespace GRIM::WorldLab

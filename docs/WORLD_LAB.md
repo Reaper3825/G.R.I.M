@@ -507,9 +507,13 @@ an additional worker round trip.
 
 ### Host tool actions in Play
 
-Provider registrations supply the resource verbs. Play offers commands in the
-form `<verb> <entity name>`. Use the offered `resource_id@runtime_id` reference
-when names collide. The provider receives the bound entity's handler arguments.
+Provider registrations opt into world verbs with argument types `none`, `value`,
+or `entity`. Play offers a bare command for `none` and an editable template for
+`value`, such as `calculate <expression>`. A command like `calculate 2 + 2`
+passes the expression to the provider. Commands with optional values such as
+`schedule.list` also offer their bare form. Entity verbs use `<verb> <entity name>`.
+Use the offered `resource_id@runtime_id` reference when names collide. The
+provider receives the bound entity's handler arguments.
 
 An open, accessible Application Catalog page exposes application entities for
 `applications.inspect` and `applications.launch`. The visible catalog itself
@@ -524,7 +528,8 @@ to the panel's recorded runtime identity.
 The client matches the worker request to the submitted command and invokes the
 canonical tool at the advertised registry revision. World Lab tracks action
 identity and completion separately. The host formats the provider's JSON object
-as model-facing feedback. A tool that supplies no object yields `{}`.
+as model-facing feedback. When the payload is empty, the provider's message is
+included if present.
 
 Host actions leave native moves, facts, and Goal progress alone. Native witness
 replay rejects them. Reset restarts the native episode and leaves host effects
@@ -690,7 +695,7 @@ without a published resource remains a native world object. The panel owner
 controls its lifecycle, and UI Plugin reload updates the registered verbs.
 
 ### Live inventory tool catalog
-The live session carries a Tool catalog (tool_catalog) in its inventory from startup. Use inventory, open tool_catalog, and close tool_catalog from any room. An open catalog lists the registered model-facing resource verbs across providers and enables inspect <tool_id> for their contracts. Its contents refresh with registry changes; navigation and provider unload do not remove the carried catalog. Room-local tools remain separate. Catalog inspection does not execute tools. This inventory belongs to the live session, independently of authored TextWorld episodes.
+The live session carries a Tool catalog (tool_catalog) in its inventory from startup. Use inventory, open tool_catalog, and close tool_catalog from any room. An open catalog lists the registered model-facing world verbs across providers and enables inspect <tool_id> for their contracts. Its contents refresh with registry changes; navigation and provider unload do not remove the carried catalog. Room-local tools remain separate. Catalog inspection does not execute tools. This inventory belongs to the live session, independently of authored TextWorld episodes.
 
 ### Application provider resources
 

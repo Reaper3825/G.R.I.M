@@ -4,6 +4,7 @@
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/Descriptors/RegisteredResource.hpp"
 #include "commands/command_result.hpp"
+#include "ui/world_lab/world_tool_dispatch.hpp"
 #ifdef GRIM_NATIVE_UI_TEST_HOST
 #include "ui/ui_root.hpp"
 #endif
@@ -49,16 +50,20 @@ void runProviderSchedulingTests(const std::filesystem::path& scheduleDirectory) 
     check(UIRoot::get().getPanelByKey("calendar") != nullptr, "Native Calendar did not attach through loader");
     check(resource("Schedule Plugin", "panel:calendar").kind == "ui.panel", "Native panel resource missing");
 #endif
-    check(registry.toolCount()==baseline,"Schedule provider registered a retired command");
+    check(registry.toolCount()==baseline+6,"Schedule provider did not publish its six world verbs");
     check(!fs::exists(root/"GRIM/calendar/events.json"),"Initialization accessed durable records before the first poll");
     check(resource("Schedule Plugin","items").state.at("ready")==false,"Schedule ready before first poll");
     const auto invoke=[&](const char* op,Json args){
-        const auto result=invokeRetainedTool("Schedule Plugin", "schedule."+std::string(op), args.dump());
+        const auto result=registry.invoke("schedule."+std::string(op), args.dump());
         check(result.at("status") == "completed",result.at("message").get_ref<const std::string&>().c_str());
         return result.at("payload");
     };
     auto created=invoke("create",{{"id","due"},{"kind","timer"},{"title","Due notification"},{"duration_seconds",1}});
     check(created.at("success")==true,"Saved timer creation failed");
+    for (const auto* command : {"schedule.list", R"(schedule.list {"kind":"timer"})", "schedule.status"}) {
+        const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1, registry.version());
+        check(result.at("status") == "completed", "World dispatch lost a scheduling default or filter");
+    }
     const auto before=pluginNotifications.size();
     const auto firstFrame = std::chrono::steady_clock::now();
     auto previousFrame = firstFrame;

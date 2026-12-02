@@ -1,9 +1,9 @@
 # Scheduling tool contract
 
-The Schedule plugin retains these handler contracts for integration work.
-Calendar uses the provider's scheduling service. Its tool manifest publishes
-no model tools. Handler inputs are JSON objects and outputs contain `success`.
-Failures also include `error` and `message`.
+The Schedule plugin registers six World Lab value verbs. Calendar uses the
+same provider service. Handler inputs are JSON objects and outputs contain
+`success`. Failures also include `error` and `message`. `schedule.list` and
+`schedule.status` accept bare commands for their default queries.
 
 | Tool | Required arguments | Optional arguments |
 |---|---|---|

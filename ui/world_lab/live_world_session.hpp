@@ -142,7 +142,7 @@ public:
     }
     void command(const std::string& command) {
         if (pendingAction_) {
-            record(command, "A resource action is still running.");
+            record(command, "A world action is still running.");
             return;
         }
         resourceInspection_ = nullptr;
@@ -226,7 +226,8 @@ public:
                     (folded(other.resource_id) == folded(r.resource_id) || folded(other.name) == folded(r.resource_id));
             if (!collision) commands.push_back("inspect " + r.resource_id);
         }
-        auto resourceActions = worldActionCommands(resourceVerbs(), entities);
+        const auto verbs = worldVerbs();
+        auto resourceActions = worldActionCommands(verbs, entities);
         if (!pendingAction_) for (const auto& action : resourceActions) commands.push_back(action);
         auto state = nlohmann::json{{"room_id", location_}, {"location_path", document_.roomPath(location_)},
             {"session_id", document_.environmentId}, {"moves", moves_}, {"resources", resources},
@@ -241,6 +242,8 @@ public:
         }
         if (catalogVisible) state["resource_catalog"] = openResourceCatalog_;
         state["resource_actions"] = std::move(resourceActions);
+        const auto templates = pendingAction_ ? std::vector<std::string>{} : worldValueActionUsages(verbs);
+        if (!templates.empty()) state["world_action_templates"] = templates;
         state["resource_entities"] = std::move(entities);
         if (!resourceInspection_.is_null()) state["resource_inspection"] = resourceInspection_;
         return state;
@@ -332,15 +335,15 @@ private:
         std::vector<MMO::ToolDescriptor> result;
         if (const auto* group = providerInRoom(location_)) {
             for (const auto& tool : group->tools)
-                if (tool.usage_type == MMO::ToolUsage::Model && tool.resource_binding) result.push_back(tool);
+                if (tool.isWorldVerb()) result.push_back(tool);
         }
         return result;
     }
-    std::vector<MMO::RegisteredTool> resourceVerbs() const {
+    std::vector<MMO::RegisteredTool> worldVerbs() const {
         std::vector<MMO::RegisteredTool> verbs;
         for (const auto& [_, room] : providers_) {
             for (const auto& tool : room.contents.tools)
-                if (tool.usage_type == MMO::ToolUsage::Model && tool.resource_binding)
+                if (tool.isWorldVerb())
                     verbs.push_back({tool, room.contents.provider});
         }
         std::sort(verbs.begin(), verbs.end(), [](const auto& a, const auto& b) { return a.tool_id < b.tool_id; });
@@ -365,8 +368,8 @@ private:
     }
 
     bool startResourceAction(const std::string& command) {
-        const auto id = std::string_view(command).substr(0, command.find(' '));
-        const auto verbs = resourceVerbs();
+        const auto id = worldVerbId(command);
+        const auto verbs = worldVerbs();
         const auto verb = std::find_if(verbs.begin(), verbs.end(), [&](const auto& item) { return item.tool_id == id; });
         if (verb == verbs.end()) return false;
 
@@ -384,7 +387,9 @@ private:
 
     void appendResourceActions(std::string& feedback, std::span<const MMO::RegisteredResource> entities,
                            std::string_view resourceId = {}) const {
-        const auto actions = worldActionCommands(resourceVerbs(), entities, resourceId);
+        auto verbs = worldVerbs();
+        std::erase_if(verbs, [](const auto& verb) { return verb.worldArgumentType() != MMO::WorldArgumentType::Entity; });
+        const auto actions = worldActionCommands(verbs, entities, resourceId);
         if (actions.empty()) return;
         feedback += "\n\nAvailable resource actions";
         for (const auto& action : actions) feedback += '\n' + action;
@@ -508,7 +513,7 @@ private:
         std::vector<MMO::ToolDescriptor> result;
         for (const auto& [id, provider] : providers_)
             for (const auto& tool : provider.contents.tools)
-                if (tool.usage_type == MMO::ToolUsage::Model && tool.resource_binding) result.push_back(tool);
+                if (tool.isWorldVerb()) result.push_back(tool);
         std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.tool_id < b.tool_id; });
         return result;
     }

@@ -327,11 +327,11 @@ class Session:
         return None
 
     def is_host_tool_action(self, command, host_tools):
-        verb, _, target = command.partition(" ")
+        verb, *arguments = re.split(r"[ \t]+", command, maxsplit=1)
         if verb not in host_tools:
             return False
         if verb == "open":
-            target = " ".join(target.casefold().split()).removeprefix("the ")
+            target = " ".join((arguments[0] if arguments else "").casefold().split()).removeprefix("the ")
             if any(target == " ".join(self.entity_names[ident].casefold().split())
                    for ident in self.open_providers):
                 return False

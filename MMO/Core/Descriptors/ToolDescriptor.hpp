@@ -50,6 +50,17 @@ struct ToolResourceBinding {
     bool across_providers = false;
 };
 
+enum class WorldArgumentType { None, Value, Entity };
+
+constexpr const char* worldArgumentTypeName(WorldArgumentType type) {
+    switch (type) {
+        case WorldArgumentType::None: return "none";
+        case WorldArgumentType::Value: return "value";
+        case WorldArgumentType::Entity: return "entity";
+    }
+    return "unknown";
+}
+
 // =========================================================
 // ToolDescriptor — the canonical per-tool record
 //
@@ -70,6 +81,8 @@ struct ToolDescriptor {
     std::string           short_description; // Authored 5-12 word catalog summary; empty for legacy tools.
     std::string           usage; // Model-facing action label/template, independent of usage_type.
     std::optional<ToolResourceBinding> resource_binding;
+    std::optional<WorldArgumentType> world_argument_type;
+    bool world_value_optional = false;
     std::string           category;         // "action", "information", "system", "ui"
 
     // Policy
@@ -93,16 +106,40 @@ struct ToolDescriptor {
     int                   success_count = 0;
     int                   failure_count = 0;
     float                 success_rate  = 1.0f;
+
+    // Existing resource bindings already opt the tool into the world.
+    std::optional<WorldArgumentType> worldArgumentType() const {
+        if (world_argument_type) return world_argument_type;
+        if (resource_binding) return WorldArgumentType::Entity;
+        return std::nullopt;
+    }
+
+    bool isWorldVerb() const {
+        return usage_type == ToolUsage::Model && worldArgumentType().has_value();
+    }
 };
 
-inline bool validToolResourceBinding(const ToolDescriptor& tool) {
-    if (!tool.resource_binding) return true;
+inline bool validWorldVerb(const ToolDescriptor& tool) {
+    const auto type = tool.worldArgumentType();
+    if (tool.world_value_optional && type != WorldArgumentType::Value) return false;
+    if (!type) return true;
+    if (tool.tool_id.empty() || tool.tool_id.find_first_of(" \t\r\n\v\f") != std::string::npos ||
+        tool.tool_id.find('\0') != std::string::npos) return false;
+    if (*type == WorldArgumentType::None || *type == WorldArgumentType::Value) {
+        if (tool.resource_binding || (tool.argument_format != "raw_text" && tool.argument_format != "json")) return false;
+        if (*type == WorldArgumentType::None) return true;
+        const auto prefix = tool.tool_id + ' ';
+        return tool.usage.compare(0, prefix.size(), prefix) == 0 && tool.usage.size() <= 512 &&
+            tool.usage.find_first_not_of(" \t", prefix.size()) != std::string::npos &&
+            tool.usage.find_first_of("\r\n\0", 0, 3) == std::string::npos;
+    }
+    if (*type != WorldArgumentType::Entity || !tool.resource_binding) return false;
+
     const auto& target = *tool.resource_binding;
     const auto validText = [](const std::string& value) {
         return value.size() <= 256 && value.find_first_of("\r\n\0", 0, 3) == std::string::npos;
     };
-    if (tool.argument_format != "json" || target.kind.empty() || !validText(target.kind) ||
-        tool.tool_id.empty() || tool.tool_id.find_first_of(" \t\r\n\v\f") != std::string::npos) return false;
+    if (tool.argument_format != "json" || target.kind.empty() || !validText(target.kind)) return false;
     if (target.id_argument.empty())
         return target.runtime_argument.empty() && target.id_prefix.empty() && !target.across_providers;
     return !target.runtime_argument.empty() && target.id_argument != target.runtime_argument &&

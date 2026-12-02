@@ -3,5 +3,65 @@
   "api_version": 1835008,
   "provider": "Tool Inspection Plugin",
   "version": "1.0.0",
-  "tools": []
+  "tools": [
+    {
+      "tool_id": "list_tools",
+      "world_argument_type": "value",
+      "world_value_optional": true,
+      "argument_format": "raw_text",
+      "category": "information",
+      "description": "List all registered commands/tools",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "parameters": [
+        {
+          "description": "Exact category; omitted lists all tools",
+          "name": "category",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "short_description": "List registered tools and their documented descriptions",
+      "usage": "list_tools [category]"
+    },
+    {
+      "tool_id": "tool_info",
+      "world_argument_type": "value",
+      "argument_format": "raw_text",
+      "category": "information",
+      "description": "Show detailed information about a tool",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "parameters": [
+        {
+          "description": "Canonical tool ID, display name, or registered alias",
+          "name": "command_name",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "short_description": "Inspect a registered tool and its usage documentation",
+      "usage": "tool_info <command_name>"
+    },
+    {
+      "tool_id": "tool_stats",
+      "world_argument_type": "value",
+      "world_value_optional": true,
+      "argument_format": "raw_text",
+      "category": "information",
+      "description": "Show tool usage statistics",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "parameters": [
+        {
+          "description": "Maximum rows; defaults to 20; retains existing integer-prefix parsing",
+          "name": "limit",
+          "required": false,
+          "type": "number"
+        }
+      ],
+      "short_description": "Show recorded tool execution counts and success rates",
+      "usage": "tool_stats [limit]"
+    }
+  ]
 }

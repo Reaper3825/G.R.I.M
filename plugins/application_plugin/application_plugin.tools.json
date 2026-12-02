@@ -5,6 +5,73 @@
   "version": "1.0.0",
   "tools": [
     {
+      "tool_id": "applications.open",
+      "world_argument_type": "value",
+      "description": "Open an application or file",
+      "short_description": "Open an application or file through the platform",
+      "usage": "applications.open <target>",
+      "category": "action",
+      "is_informational": false,
+      "needs_confirmation": true,
+      "argument_format": "raw_text",
+      "parameters": [
+        {
+          "name": "target",
+          "type": "string",
+          "description": "Application or file passed unchanged to the OS opener",
+          "required": true
+        }
+      ],
+      "aliases": [
+        "open"
+      ]
+    },
+    {
+      "tool_id": "search",
+      "world_argument_type": "value",
+      "description": "Open a web search for the supplied query in the default browser",
+      "short_description": "Open a web search in the default browser",
+      "usage": "search <query>",
+      "category": "information",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "argument_format": "raw_text",
+      "parameters": [
+        {
+          "name": "query",
+          "type": "string",
+          "description": "Search text with surrounding whitespace trimmed",
+          "required": true
+        }
+      ]
+    },
+    {
+      "tool_id": "applications.list",
+      "world_argument_type": "value",
+      "world_value_optional": true,
+      "description": "List application resources discovered on this system",
+      "usage": "applications.list [json]",
+      "category": "application",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "argument_format": "json",
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "tool_id": "applications.refresh",
       "description": "Refresh application discovery and live resources",
       "category": "application",

@@ -91,15 +91,20 @@ struct WorldToolCatalogAction {
 };
 
 inline WorldResourceResult inspectWorldTool(const MMO::ToolDescriptor& tool) {
-    const auto& binding = *tool.resource_binding;
-    const auto usage = tool.tool_id + " <" + binding.kind + '>';
+    const auto type = *tool.worldArgumentType();
+    const auto usage = tool.resource_binding ? tool.tool_id + " <" + tool.resource_binding->kind + '>' : tool.usage;
     std::ostringstream feedback;
     feedback << tool.tool_id << '\n' << tool.description << "\n\nWorld action: " << usage;
+    if (type == MMO::WorldArgumentType::Value && tool.argument_format == "json" && !tool.argument_schema_json.empty())
+        feedback << "\nJSON argument schema: " << tool.argument_schema_json;
     for (const auto& precondition : tool.preconditions) feedback << "\nRequires: " << precondition;
     if (tool.needs_confirmation) feedback << "\nTool policy calls for user confirmation.";
-    return {{{"tool_id", tool.tool_id}, {"description", tool.description}, {"usage", usage},
-             {"target_kind", binding.kind}, {"needs_confirmation", tool.needs_confirmation},
-             {"preconditions", tool.preconditions}}, feedback.str()};
+    nlohmann::json data{{"tool_id", tool.tool_id}, {"description", tool.description}, {"usage", usage},
+        {"world_argument_type", MMO::worldArgumentTypeName(type)}, {"needs_confirmation", tool.needs_confirmation},
+        {"preconditions", tool.preconditions}};
+    if (tool.resource_binding) data["target_kind"] = tool.resource_binding->kind;
+    if (tool.world_value_optional) data["world_value_optional"] = true;
+    return {std::move(data), feedback.str()};
 }
 
 inline WorldResourceResult performWorldAction(const WorldToolCatalogAction& action) {
@@ -111,14 +116,15 @@ inline WorldResourceResult performWorldAction(const WorldToolCatalogAction& acti
         std::ostringstream feedback;
         feedback << action.heading << ":\n";
         for (const auto& tool : tools) {
-            if (tool.usage_type != MMO::ToolUsage::Model || !tool.resource_binding) continue;
+            if (!tool.isWorldVerb()) continue;
             const auto& summary = tool.short_description.empty()
                 ? (action.liveTools ? tool.description : "Short description unavailable for this registered tool")
                 : tool.short_description;
             entries.push_back({{"tool_id", tool.tool_id},
                 {"name", tool.display_name.empty() ? tool.tool_id : tool.display_name},
                 {"short_description", summary}});
-            feedback << tool.tool_id << " - " << summary << '\n';
+            feedback << (tool.worldArgumentType() == MMO::WorldArgumentType::Value ? tool.usage : tool.tool_id)
+                     << " - " << summary << '\n';
         }
         if (entries.empty()) feedback << "No model tools are currently available.\n";
         return {{{"tools", std::move(entries)}}, feedback.str()};
@@ -128,14 +134,14 @@ inline WorldResourceResult performWorldAction(const WorldToolCatalogAction& acti
     if (action.operation != GRIM_RESOURCE_INSPECT) return {{}, unavailable};
     if (action.liveTools) {
         const auto tool = std::find_if(action.liveTools->begin(), action.liveTools->end(), [&](const auto& item) {
-            return item.tool_id == action.toolId && item.usage_type == MMO::ToolUsage::Model && item.resource_binding;
+            return item.tool_id == action.toolId && item.isWorldVerb();
         });
         if (tool == action.liveTools->end()) return {{}, unavailable};
         return inspectWorldTool(*tool);
     }
 
     const auto tool = MMO::ToolRegistry::instance().getTool(std::string(action.toolId));
-    if (!tool || tool->tool_id != action.toolId || tool->usage_type != MMO::ToolUsage::Model || !tool->resource_binding)
+    if (!tool || tool->tool_id != action.toolId || !tool->isWorldVerb())
         return {{}, unavailable};
     return inspectWorldTool(*tool);
 }

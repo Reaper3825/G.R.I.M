@@ -41,15 +41,19 @@ EnvironmentInferenceInput buildEnvironmentInferenceInput(
     append(inventory, "Inventory");
     append(visible("location"), "Location");
     append(path, "Location path");
-    if (const auto actions = state.find("resource_actions"); actions != state.end() && actions->is_array()) {
+    const auto appendActions = [&](const char* field, const char* label) {
+        const auto actions = state.find(field);
+        if (actions == state.end() || !actions->is_array()) return;
         std::string commands;
         for (const auto& action : *actions) {
             if (!action.is_string()) continue;
             if (!commands.empty()) commands += '\n';
             commands += action.get_ref<const std::string&>();
         }
-        append(commands, "Available resource actions");
-    }
+        append(commands, label);
+    };
+    appendActions("resource_actions", "Available world actions");
+    appendActions("world_action_templates", "Commands that take a value");
     if (input.episode_status == "active" && observation.empty())
         throw std::invalid_argument("Active environment response has no visible observation");
     input.prompt=task_prompt;
