@@ -34,8 +34,8 @@ public:
             return true;
         };
         transcript_.setReadOnly(true);
-        command_.setPlaceholder("look, tools, resources, inspect <object>");
-        command_.OnTextSubmitted.Bind([this](const std::string&) { submit(); });
+        command_.setPlaceholder("Type a command, then press Enter");
+        command_.OnTextSubmitted.Bind([this](const std::string& text) { submit(text); });
         commands_ = std::make_unique<UIDropdown>("", std::vector<std::string>{"Available actions"}, 0,
             [this](int i, const std::string&) {
                 if (i > 0 && i <= static_cast<int>(actions_.size())) {
@@ -45,7 +45,7 @@ public:
                 commands_->setSelectedIndex(0);
             });
         commands_->setFullWidth(true); commands_->setMaxVisibleItems(8);
-        send_ = std::make_unique<UIButton>("Send", [this] { submit(); });
+        send_ = std::make_unique<UIButton>("Send", [this] { submit(command_.getText()); });
         exit_ = std::make_unique<UIButton>("World editor", [this] { if (onExit) onExit(); });
         fit_ = std::make_unique<UIButton>("Fit", [this] { canvas_.fitWorld(); });
         refresh();
@@ -64,6 +64,7 @@ public:
     }
 
     void update(const InputState& input, float dt, const PanelRect& area, uint64_t panel) {
+        if (session_.pollAction()) refresh();
         layout(area);
         if (fitPending_) { canvas_.fitWorld(); fitPending_ = false; }
         const auto clipped = input.clipped(area.origin, area.size);
@@ -153,7 +154,15 @@ private:
         }
         if (moved) scroll_.scrollTo(0);
     }
-    void submit() { run([&] { session_.command(command_.getText()); command_.clear(); }); }
+    void submit(const std::string& text) {
+        const auto first = text.find_first_not_of(" \t\r\n");
+        if (first != std::string::npos) {
+            const auto last = text.find_last_not_of(" \t\r\n");
+            run([&] { session_.command(text.substr(first, last - first + 1)); });
+        }
+        command_.clear();
+        command_.setFocused(true);
+    }
     template<class F> void run(F operation) {
         try { operation(); refresh(); }
         catch (const std::exception& error) { status_ = error.what(); }
@@ -178,8 +187,8 @@ private:
             for (auto it = session_.history().rbegin(); it != session_.history().rend(); ++it)
                 text += "> " + it->action + "\n" + it->feedback + "\n\n";
             transcript_.setText(text); transcript_.scrollToTop();
-            status_ = "Session active. Tools and resources update live.";
         }
+        status_ = session_.actionPending() ? "Running resource action..." : "Session active. Tools and resources update live.";
     }
     std::vector<Widget*> widgets() {
         return {commands_.get(), send_.get(), exit_.get(), fit_.get(), &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
@@ -191,8 +200,9 @@ private:
         const float x = a.origin.x + 10, y = a.origin.y, w = a.size.x - 20;
         place(*exit_, x + w - 120, y + 6, 120);
         place(*commands_, x, y + 80, w - 65); place(*fit_, x + w - 55, y + 80, 55);
+        place(command_, x, y + 116, w - 75); place(*send_, x + w - 65, y + 116, 65);
         const float height = std::max(0.f, a.size.y - 180);
-        resourceSplit_.setPosition(x, y + 118);
+        resourceSplit_.setPosition(x, y + 154);
         resourceSplit_.setSize(std::max(0.f, w), height);
         resourceSplit_.setMinimumSizes(140, 100);
         resourceSplit_.setDefaultSecondSize(height * .40f);
@@ -211,7 +221,6 @@ private:
         const float content = grid_->getContentHeight();
         grid_->setSize(std::max(1.f, w - 16), std::max(content, scroll_.getSize().y));
         scroll_.setContentHeight(content);
-        place(command_, x, y + a.size.y - 54, w - 75); place(*send_, x + w - 65, y + a.size.y - 54, 65);
     }
     GRIM::WorldLab::LiveWorldSession session_;
     GRIM::WorldLab::Editor editor_;

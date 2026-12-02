@@ -46,14 +46,10 @@ void runToolInspectionPluginTests(const std::filesystem::path& pluginDirectory) 
     fs::copy_file(pluginDirectory / "tool_inspection_plugin.dll", folder / "tool_inspection_plugin/tool_inspection_plugin.dll");
     fs::copy_file(pluginDirectory / "tool_inspection_plugin.tools.json", folder / "tool_inspection_plugin/tool_inspection_plugin.tools.json");
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 3, "Inspection plugin did not register three tools");
-    for (const auto* id : {"list_tools", "tool_info", "tool_stats"}) {
-        const auto d = registry.getTool(id);
-        check(d && d->provider.name == "Tool Inspection Plugin" && d->provider.type == ToolProviderType::Plugin &&
-              d->is_informational && !d->needs_confirmation && d->parameters.size() == 1,
-              "Inspection tool metadata/provider/policy incorrect");
-    }
-    const auto invoke = [&](const char* id, const std::string& args = "") { return registry.invoke(id, args); };
+    check(registry.toolCount() == baseline && !registry.isRegistered("list_tools") &&
+          !registry.isRegistered("tool_info") && !registry.isRegistered("tool_stats"),
+          "Tool inspection plugin registered a retired command");
+    const auto invoke = [&](const char* id, const std::string& args = "") { return invokeRetainedTool("Tool Inspection Plugin", id, args); };
     const auto matches = [&](const nlohmann::json& r, bool ok, const std::string& text,
                               const char* code) {
         check((r.at("status") == "completed") == ok && r.at("message") == text && r.at("error_code") == code &&

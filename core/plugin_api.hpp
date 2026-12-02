@@ -120,6 +120,7 @@ struct GrimResourceReply {
 using GrimResourceRead = GrimResourceReply (*)(const GrimResourceQuery*) noexcept;
 
 enum GrimUIPanelOperation : uint32_t {
+    // Inspect and bring-to-front accept an optional runtime ID in request_id.
     GRIM_UI_LIST = 0, GRIM_UI_INSPECT = 1, GRIM_UI_SHOW = 2,
     GRIM_UI_HIDE = 3, GRIM_UI_BRING_TO_FRONT = 4, GRIM_UI_POLL = 5,
     // v3.13: request_id carries the observed runtime_id; check on UI thread before showing.

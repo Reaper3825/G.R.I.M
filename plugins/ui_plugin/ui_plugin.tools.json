@@ -5,33 +5,8 @@
   "version": "1.0.0",
   "tools": [
     {
-      "tool_id": "ui.list",
-      "argument_format": "json",
-      "capability_tags": [
-        "ui",
-        "panels"
-      ],
-      "category": "ui",
-      "description": "List instantiated panels and their stable IDs",
-      "is_informational": true,
-      "needs_confirmation": false,
-      "preconditions": [
-        "Host UI initialized and processing frames"
-      ],
-      "short_description": "Request a list of instantiated interface panels",
-      "usage": "ui.list",
-      "argument_schema": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      }
-    },
-    {
       "tool_id": "ui.inspect",
       "argument_format": "json",
-      "bindings": {
-        "t": "t"
-      },
       "capability_tags": [
         "ui",
         "panels"
@@ -40,40 +15,40 @@
       "description": "Read a panel state snapshot by stable ID",
       "is_informational": true,
       "needs_confirmation": false,
-      "parameters": [
-        {
-          "description": "Exact stable panel key from ui.list",
-          "name": "panel_id",
-          "required": true,
-          "type": "string"
-        }
-      ],
       "preconditions": [
         "Host UI initialized and processing frames"
       ],
       "short_description": "Request current state for a selected interface panel",
-      "usage": "ui.inspect {t}",
       "argument_schema": {
         "type": "object",
         "properties": {
           "panel_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Stable key from the selected panel entity."
+          },
+          "expected_runtime_id": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
           "panel_id"
         ],
         "additionalProperties": false
+      },
+      "resource_binding": {
+        "kind": "ui.panel",
+        "id_argument": "panel_id",
+        "runtime_argument": "expected_runtime_id",
+        "id_prefix": "panel:",
+        "across_providers": true
       }
     },
     {
       "tool_id": "ui.show",
       "argument_format": "json",
-      "bindings": {
-        "t": "t"
-      },
       "capability_tags": [
         "ui",
         "panels"
@@ -82,26 +57,18 @@
       "description": "Show a panel and bring it forward",
       "is_informational": false,
       "needs_confirmation": true,
-      "parameters": [
-        {
-          "description": "Exact stable panel key from ui.list",
-          "name": "panel_id",
-          "required": true,
-          "type": "string"
-        }
-      ],
       "preconditions": [
         "Host UI initialized and processing frames"
       ],
       "short_description": "Request showing a panel and bringing it forward",
-      "usage": "ui.show {t}",
       "argument_schema": {
         "type": "object",
         "properties": {
           "panel_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Stable key from the selected panel entity."
           },
           "expected_runtime_id": {
             "type": "integer",
@@ -112,14 +79,18 @@
           "panel_id"
         ],
         "additionalProperties": false
+      },
+      "resource_binding": {
+        "kind": "ui.panel",
+        "id_argument": "panel_id",
+        "runtime_argument": "expected_runtime_id",
+        "id_prefix": "panel:",
+        "across_providers": true
       }
     },
     {
       "tool_id": "ui.hide",
       "argument_format": "json",
-      "bindings": {
-        "t": "t"
-      },
       "capability_tags": [
         "ui",
         "panels"
@@ -128,26 +99,18 @@
       "description": "Hide a panel",
       "is_informational": false,
       "needs_confirmation": true,
-      "parameters": [
-        {
-          "description": "Exact stable panel key from ui.list",
-          "name": "panel_id",
-          "required": true,
-          "type": "string"
-        }
-      ],
       "preconditions": [
         "Host UI initialized and processing frames"
       ],
       "short_description": "Request hiding a selected interface panel from view",
-      "usage": "ui.hide {t}",
       "argument_schema": {
         "type": "object",
         "properties": {
           "panel_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Stable key from the selected panel entity."
           },
           "expected_runtime_id": {
             "type": "integer",
@@ -158,14 +121,18 @@
           "panel_id"
         ],
         "additionalProperties": false
+      },
+      "resource_binding": {
+        "kind": "ui.panel",
+        "id_argument": "panel_id",
+        "runtime_argument": "expected_runtime_id",
+        "id_prefix": "panel:",
+        "across_providers": true
       }
     },
     {
       "tool_id": "ui.bring_to_front",
       "argument_format": "json",
-      "bindings": {
-        "t": "t"
-      },
       "capability_tags": [
         "ui",
         "panels"
@@ -174,32 +141,35 @@
       "description": "Bring a panel forward without changing visibility",
       "is_informational": false,
       "needs_confirmation": true,
-      "parameters": [
-        {
-          "description": "Exact stable panel key from ui.list",
-          "name": "panel_id",
-          "required": true,
-          "type": "string"
-        }
-      ],
       "preconditions": [
         "Host UI initialized and processing frames"
       ],
       "short_description": "Request bringing a panel ahead of other panels",
-      "usage": "ui.bring_to_front {t}",
       "argument_schema": {
         "type": "object",
         "properties": {
           "panel_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 256,
+            "description": "Stable key from the selected panel entity."
+          },
+          "expected_runtime_id": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
           "panel_id"
         ],
         "additionalProperties": false
+      },
+      "resource_binding": {
+        "kind": "ui.panel",
+        "id_argument": "panel_id",
+        "runtime_argument": "expected_runtime_id",
+        "id_prefix": "panel:",
+        "across_providers": true
       }
     },
     {

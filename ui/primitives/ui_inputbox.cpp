@@ -486,10 +486,37 @@ void UIInputBox::update(const InputState& source, float dt) {
         clearSelection();
     }
 
+    const bool submitPressed = input.keyPressed[Key::toPlatformCode(KeyCode::Enter)];
+
+    // -------------------------------------------------------
+    // Escape - cancel edit
+    // -------------------------------------------------------
+    if (!submitPressed && input.keyPressed[Key::toPlatformCode(KeyCode::Escape)]) {
+        setFocused(false);
+
+        if (externalBind) buffer = *externalBind;
+        cursorPos = static_cast<int>(buffer.length());
+        clearSelection();
+        return;
+    }
+
+    // -------------------------------------------------------
+    // Include platform text collected in the same frame as Enter.
+    // -------------------------------------------------------
+    const auto inserted = wordWrap_ ? singleLine(input.textInput) : UTF8Edit::printable(input.textInput);
+    if (!inserted.empty()) {
+        if (hasSelection()) deleteSelection();
+        buffer.insert(cursorPos, inserted);
+        cursorPos += static_cast<int>(inserted.size());
+        clearSelection();
+        caretVisible = true;
+        lastBlink = now;
+    }
+
     // -------------------------------------------------------
     // Enter - commit and unfocus
     // -------------------------------------------------------
-    if (input.keyPressed[Key::toPlatformCode(KeyCode::Enter)]) {
+    if (submitPressed) {
         std::string submittedText = buffer;
         if (externalBind) *externalBind = submittedText;
 
@@ -503,31 +530,6 @@ void UIInputBox::update(const InputState& source, float dt) {
         cursorPos = static_cast<int>(buffer.length());
         clearSelection();
         return;
-    }
-
-    // -------------------------------------------------------
-    // Escape - cancel edit
-    // -------------------------------------------------------
-    if (input.keyPressed[Key::toPlatformCode(KeyCode::Escape)]) {
-        setFocused(false);
-
-        if (externalBind) buffer = *externalBind;
-        cursorPos = static_cast<int>(buffer.length());
-        clearSelection();
-        return;
-    }
-
-    // -------------------------------------------------------
-    // Text input from platform (WM_CHAR / macOS text callback)
-    // -------------------------------------------------------
-    const auto inserted = wordWrap_ ? singleLine(input.textInput) : UTF8Edit::printable(input.textInput);
-    if (!inserted.empty()) {
-        if (hasSelection()) deleteSelection();
-        buffer.insert(cursorPos, inserted);
-        cursorPos += static_cast<int>(inserted.size());
-        clearSelection();
-        caretVisible = true;
-        lastBlink = now;
     }
 
     // Sync to external bind

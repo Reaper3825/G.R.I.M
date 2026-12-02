@@ -6,6 +6,7 @@
 // Version-1 read-only registry snapshot metadata. No handlers cross this boundary.
 namespace GRIM::MMO {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ToolParameter, name, type, description, required)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ToolResourceBinding, kind, id_argument, runtime_argument, id_prefix, across_providers)
 // Provider type retains its documented numeric values.
 inline void to_json(nlohmann::json& j, const ToolDescriptor& t) {
     j = nlohmann::json::object();
@@ -15,7 +16,7 @@ inline void to_json(nlohmann::json& j, const ToolDescriptor& t) {
     j["description"] = t.description;
     j["short_description"] = t.short_description;
     j["usage"] = t.usage;
-    j["bindings"] = t.bindings;
+    if (t.resource_binding) j["resource_binding"] = *t.resource_binding;
     // Older version-1 readers require this key.
     j["examples"] = nlohmann::json::array();
     j["category"] = t.category;
@@ -40,7 +41,6 @@ inline void readToolDescriptorMetadata(const nlohmann::json& j, ToolDescriptor& 
                                        const char* manifestVersion = nullptr) {
     j.at("tool_id").get_to(t.tool_id);
     j.at("description").get_to(t.description);
-    j.at("usage").get_to(t.usage);
     j.at("category").get_to(t.category);
     j.at("needs_confirmation").get_to(t.needs_confirmation);
     j.at("is_informational").get_to(t.is_informational);
@@ -57,8 +57,11 @@ inline void readToolDescriptorMetadata(const nlohmann::json& j, ToolDescriptor& 
     }
     t.short_description = j.value("short_description", std::move(summary));
     if (!validToolShortDescription(t.short_description)) throw std::invalid_argument("Invalid short description");
-    t.bindings = j.value("bindings", std::map<std::string, std::string>{});
-    if (!validToolBindings(t)) throw std::invalid_argument("Invalid tool bindings");
+    t.resource_binding.reset();
+    if (j.contains("resource_binding")) t.resource_binding = j.at("resource_binding").get<ToolResourceBinding>();
+    if (!validToolResourceBinding(t)) throw std::invalid_argument("Invalid tool resource binding");
+    if (t.resource_binding) t.usage = t.tool_id + " <" + t.resource_binding->kind + '>';
+    else j.at("usage").get_to(t.usage);
 
     const auto readCollection = [&](const char* key, auto& values) {
         if (manifestVersion && !j.contains(key)) values.clear();

@@ -9,8 +9,8 @@ returns to the authored world. Reopening Live resumes the same session.
 
 When Live first opens, the host supplies the startup providers and their latest
 tool and resource lists. It attaches update delivery under the same registry
-lock used to copy the initial contents. The lists contain descriptors only.
-The Live session owns its copies and has no registry dependency.
+lock used to copy the initial contents. The session owns its copied descriptors.
+Resource actions dispatch through the host registry.
 
 The host coalesces committed changes by provider instance and delivers the
 latest changed collections on the UI thread. Tool metadata, usage statistics,
@@ -25,12 +25,17 @@ loaded after startup has no room in the current session.
 The room paths use readable provider names, with a trailing `Plugin` label
 omitted and a numeric suffix added for path collisions. Use `go /UI` to enter a
 room and `back` to return to the hub before entering another room. Clicking a
-room previews its resources. **Available actions** lists navigation and
-inspection commands for the current location.
+room previews its resources. **Available actions** lists navigation, inspection,
+and resource commands for the current location. Type a command in the field
+below it and press **Enter** or click **Send**.
 
-Use `tools` to list model tools in the room, `open tool_catalog` to browse tools
-across providers, and `inspect <tool_id>` to read a tool contract. Live session
-commands inspect tools without executing them.
+Use `tools` to list the room provider’s resource verbs, `open tool_catalog` to
+browse verbs across providers, and `inspect <tool_id>` to read a verb contract.
+To launch a discovered application, enter the Application room with
+`go /Application`, open `application_catalog`, and choose `applications.launch`
+for an application on the current page. The tool catalog lists verb contracts.
+The application catalog supplies the application entities those verbs act on.
+Live runs one provider action at a time and adds the outcome to the transcript.
 
 Use `inspect <object name or resource_id>` to read published resource state in
 the current room. Use `inspect-resource <resource_id>` for ambiguous names or

@@ -1,19 +1,96 @@
 #pragma once
-#include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "world_resource_actions.hpp"
 #include <map>
 #include <set>
 #include <nlohmann/json.hpp>
-#include <sstream>
 
 namespace GRIM::WorldLab {
+struct AuthoredResourceReference {
+    std::string kind, key, name;
+};
+
+inline std::map<std::string, AuthoredResourceReference> authoredResourceBindings(const nlohmann::json& document) {
+    std::map<std::string, AuthoredResourceReference> bindings;
+    for (const auto& entity : document.at("entities")) {
+        const auto name = entity.at("name").get<std::string>();
+        const auto id = entity.at("id").get<std::string>();
+        if (const auto binding = entity.find("resource_binding"); binding != entity.end()) {
+            bindings.emplace(id, AuthoredResourceReference{binding->at("type").get<std::string>(),
+                binding->at("key").get<std::string>(), name});
+        } else if (entity.value("open_provider", std::string{}) == applicationCatalogId) {
+            bindings.emplace(id, AuthoredResourceReference{applicationCatalogKind, applicationCatalogId, name});
+        }
+    }
+    return bindings;
+}
+
+inline std::vector<MMO::RegisteredResource> resolveAuthoredResources(nlohmann::json& state,
+    const std::map<std::string, AuthoredResourceReference>& bindings) {
+    const auto visible = state.value("visible_authored_resources", std::vector<std::string>{});
+    state.erase("visible_authored_resources");
+    if (visible.empty()) return {};
+
+    const auto snapshot = MMO::ProviderRegistry::instance().snapshot();
+    std::vector<MMO::RegisteredResource> entities;
+    for (const auto& id : visible) {
+        const auto binding = bindings.find(id);
+        if (binding == bindings.end()) continue;
+        const auto& reference = binding->second;
+        const auto suffix = ':' + reference.key;
+        std::optional<MMO::RegisteredResource> selected;
+        bool ambiguous = false;
+        for (const auto& group : snapshot.providers) {
+            for (const auto& resource : group.resources) {
+                if (resource.kind != reference.kind || (resource.resource_id != reference.key &&
+                    (reference.key.find(':') != std::string::npos || !resource.resource_id.ends_with(suffix)))) continue;
+                if (selected) { ambiguous = true; break; }
+                selected = MMO::RegisteredResource{resource, group.provider};
+            }
+            if (ambiguous) break;
+        }
+        if (!selected || ambiguous) continue;
+        selected->name = reference.name;
+        entities.push_back(std::move(*selected));
+    }
+    return entities;
+}
+
+inline bool sameWorldResource(const MMO::RegisteredResource& a, const MMO::RegisteredResource& b) {
+    return a.provider.instance == b.provider.instance && a.resource_id == b.resource_id &&
+        a.runtime_id == b.runtime_id && a.kind == b.kind;
+}
+
+inline void discardChangedCatalogPages(std::map<std::string, nlohmann::json>& pages) {
+    std::erase_if(pages, [](const auto& item) {
+        return !catalogPageCurrent(item.second, applicationProviderName);
+    });
+}
+
+inline std::vector<MMO::RegisteredResource> resourceCatalogEntities(
+    const std::map<std::string, nlohmann::json>& pages) {
+    std::vector<MMO::RegisteredResource> entities;
+    for (const auto& [_, page] : pages) {
+        const MMO::ProviderDescriptor provider{.name = applicationProviderName,
+            .instance = page.at("provider_instance").get<std::string>()};
+        appendCatalogEntities(entities, page, provider);
+    }
+    std::set<std::pair<std::string, std::string>> identities;
+    std::erase_if(entities, [&](const auto& entity) {
+        return !identities.emplace(entity.provider.instance, worldEntityReference(entity)).second;
+    });
+    return entities;
+}
+
 // Only the worker's native catalog actions supply scope. Entry identity comes
 // from the page this client previously obtained from the host.
-inline void resolveResourceCatalogObservation(nlohmann::json& state,
+inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
     const std::set<std::string>& bindings, std::map<std::string, nlohmann::json>& pages) {
-    const auto visible = state.value("open_resource_catalogs", nlohmann::json::object());
+    auto visible = state.value("open_resource_catalogs", nlohmann::json::object());
     state.erase("open_resource_catalogs");
-    std::erase_if(pages, [&](const auto& item) { return !visible.contains(item.first); });
+    std::erase_if(pages, [&](const auto& item) {
+        return !bindings.contains(item.first) || !visible.contains(item.first);
+    });
+    discardChangedCatalogPages(pages);
 
     if (state.contains("observation_request") &&
         state.at("observation_request").at("provider") == applicationCatalogId) {
@@ -51,6 +128,7 @@ inline void resolveResourceCatalogObservation(nlohmann::json& state,
         if (result.data.is_object()) {
             result.data["entity_id"] = entity;
             if (action.operation == GRIM_RESOURCE_OPEN) {
+                appendCatalogPageGuidance(result, visible.at(entity).get<std::string>(), "examine");
                 pages.insert_or_assign(entity, result.data);
                 state["resource_catalog"] = std::move(result.data);
             } else {
@@ -65,64 +143,49 @@ inline void resolveResourceCatalogObservation(nlohmann::json& state,
         state["feedback"] = std::move(result.feedback);
     }
 
-    for (const auto& [entity, page] : pages)
-        appendCatalogCommands(state.at("admissible_commands"), page, visible.at(entity).get<std::string>(), "examine");
+    return visible;
 }
 
-// Shared host projection for tool catalog opening and entry inspection.
-inline void resolveHostObservation(nlohmann::json& response) {
-    if (!response.value("ok", false) || !response.contains("result")) return;
-    auto& result = response.at("result");
-    if (!result.contains("state")) return;
-    auto& state = result.at("state");
+inline void projectResourceCatalogActions(nlohmann::json& state, const nlohmann::json& visible,
+    const std::map<std::string, nlohmann::json>& pages, std::span<const MMO::RegisteredTool> verbs,
+    std::span<const MMO::RegisteredResource> entities) {
+    auto& commands = state.at("admissible_commands");
+    for (const auto& [entity, page] : pages) {
+        const auto name = visible.at(entity).get<std::string>();
+        appendCatalogCommands(commands, page, name, "examine");
+    }
+    auto actions = state.value("done", false) ? std::vector<std::string>{} : worldActionCommands(verbs, entities);
+    for (const auto& action : actions) commands.push_back(action);
+    state["resource_entities"] = nlohmann::json::array();
+    for (const auto& entity : entities) state["resource_entities"].push_back(entity);
+    state["resource_actions"] = std::move(actions);
+}
+
+// Adapt the existing TextWorld catalog messages to the host actions.
+inline void resolveToolCatalogObservation(nlohmann::json& state) {
     if (!state.contains("observation_request")) return;
     const auto request = state.at("observation_request");
     state.erase("observation_request");
-    if (request.at("provider") == "tool_details") {
-        const auto id = request.at("tool_id").get<std::string>();
-        const auto tool = MMO::ToolRegistry::instance().getTool(id);
-        std::ostringstream text;
-        if (!tool || tool->tool_id != id || tool->usage_type != MMO::ToolUsage::Model) {
-            text << "This tool is no longer available in the catalog.";
-            state["observation_error"] = "Tool unavailable";
-        } else {
-            auto parameters = nlohmann::json::array();
-            text << tool->tool_id << '\n' << tool->description << "\n\nTool usage: " << tool->usage;
-            if (tool->argument_format == "json")
-                text << "\nCall format: " << tool->tool_id << " followed by a JSON arguments object.";
-            if (!tool->parameters.empty()) text << "\n\nArguments:";
-            for (const auto& parameter : tool->parameters) {
-                parameters.push_back({{"name", parameter.name}, {"type", parameter.type},
-                    {"description", parameter.description}, {"required", parameter.required}});
-                text << "\n" << parameter.name << (parameter.required ? " (required): " : " (optional): ")
-                     << parameter.description;
-            }
-            state["tool_details"] = {{"entity_id", request.at("entity_id")}, {"tool_id", tool->tool_id},
-                {"description", tool->description}, {"usage", tool->usage}, {"parameters", std::move(parameters)}};
-        }
-        if (state.contains("location_path")) text << "\n\nLOCATION: " << state.at("location_path").get<std::string>();
-        state["feedback"] = text.str();
-        return;
-    }
-    if (request.at("provider") != "tool_catalog") {
+    const auto& provider = request.at("provider");
+    const bool inspect = provider == "tool_details";
+    if (!inspect && provider != "tool_catalog") {
         state["feedback"] = "Observation provider unavailable.";
         state["observation_error"] = "Unknown host observation provider";
         return;
     }
-    auto entries = nlohmann::json::array();
-    std::ostringstream text;
-    text << "Tool catalog:\n";
-    for (const auto& tool : MMO::ToolRegistry::instance().getModelTools()) {
-        const auto summary = tool.short_description.empty()
-            ? "Short description unavailable for this registered tool" : tool.short_description;
-        entries.push_back({{"tool_id", tool.tool_id},
-            {"name", tool.display_name.empty() ? tool.tool_id : tool.display_name},
-            {"short_description", summary}});
-        text << tool.tool_id << " - " << summary << '\n';
+
+    const auto toolId = inspect ? request.at("tool_id").get<std::string>() : std::string{};
+    auto result = performWorldAction(WorldToolCatalogAction{
+        .operation = inspect ? GRIM_RESOURCE_INSPECT : GRIM_RESOURCE_OPEN, .toolId = toolId});
+    if (result.data.is_object()) {
+        result.data["entity_id"] = request.at("entity_id");
+        state[inspect ? "tool_details" : "tool_catalog"] = std::move(result.data);
+    } else {
+        state["observation_error"] = "Tool unavailable";
     }
-    if (entries.empty()) text << "No model tools are currently available.\n";
-    state["tool_catalog"] = {{"entity_id", request.at("entity_id")}, {"tools", std::move(entries)}};
-    if (state.contains("location_path")) text << "\nLOCATION: " << state.at("location_path").get<std::string>();
-    state["feedback"] = text.str();
+    if (state.contains("location_path"))
+        result.feedback += (inspect ? "\n\nLOCATION: " : "\nLOCATION: ") +
+            state.at("location_path").get<std::string>();
+    state["feedback"] = std::move(result.feedback);
 }
 }

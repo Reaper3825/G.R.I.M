@@ -279,7 +279,8 @@ static const char* api_ui_panel_service(GrimPluginHandle self, GrimUIPanelOperat
             if (panel_key || !request_id) return nullptr;
         } else if (operation == GRIM_UI_SHOW_CURRENT || operation == GRIM_UI_HIDE_CURRENT) {
             if (!request_id || !panel_key || !*panel_key) return nullptr;
-        } else if (request_id || (operation == GRIM_UI_LIST ? panel_key != nullptr : !panel_key || !*panel_key)) {
+        } else if ((request_id && operation != GRIM_UI_INSPECT && operation != GRIM_UI_BRING_TO_FRONT) ||
+                   (operation == GRIM_UI_LIST ? panel_key != nullptr : !panel_key || !*panel_key)) {
             return nullptr;
         }
         const auto key = copyText(panel_key, false, 256);
@@ -316,11 +317,10 @@ static const char* api_ui_panel_service(GrimPluginHandle self, GrimUIPanelOperat
         }
         const auto id = s_next_panel_request.fetch_add(1);
         response["request_id"] = id;
-        const bool guarded = operation == GRIM_UI_SHOW_CURRENT || operation == GRIM_UI_HIDE_CURRENT;
         auto request = GRIM::UI::submitPanelRequest(
             operation == GRIM_UI_SHOW_CURRENT ? GRIM_UI_SHOW :
                 (operation == GRIM_UI_HIDE_CURRENT ? GRIM_UI_HIDE : operation), key,
-            guarded ? request_id : 0);
+            request_id);
         owner->panelRequests.emplace(id, std::move(request));
         return allocateString(response.dump());
     } catch (...) { return nullptr; }

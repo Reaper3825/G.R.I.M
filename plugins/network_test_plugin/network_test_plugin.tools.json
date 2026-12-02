@@ -7,9 +7,6 @@
     {
       "tool_id": "networktest",
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "network",
       "description": "Start a network stress test",
       "is_informational": false,
@@ -23,7 +20,7 @@
         }
       ],
       "short_description": "Start a network load test against selected targets",
-      "usage": "networktest {t} <port> [options...]",
+      "usage": "networktest <host> <port> [options...]",
       "usage_type": 3
     },
     {

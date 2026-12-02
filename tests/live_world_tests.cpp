@@ -197,13 +197,20 @@ int main() try {
         ToolDescriptor tool;
         tool.tool_id = "test_tool";
         tool.description = "Original tool description";
-        LiveWorldSession session({{ui, {tool}, {}}, {collision}});
+        tool.argument_format = "json";
+        tool.resource_binding = ToolResourceBinding{.kind = "fixture"};
+        auto unbound = tool;
+        unbound.tool_id = "unbound_tool";
+        unbound.resource_binding.reset();
+        LiveWorldSession session({{ui, {tool, unbound}, {}}, {collision}});
         const auto path = session.providerPath(ui.instance);
         check(path != session.providerPath(collision.instance), "Normalized startup paths collided");
         const auto topology = session.document().json();
         session.command("go " + path);
         check(session.document().find(session.location())->name == "UI", "Provider room name not shortened");
         session.command("open tool_catalog");
+        check(session.observation().at("tool_catalog").at("tools").size() == 1,
+              "Live catalog exposed a tool without a resource binding");
         auto updated = tool;
         updated.description = "Updated tool description";
         auto other = tool;

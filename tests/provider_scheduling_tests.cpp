@@ -1,3 +1,4 @@
+#include "plugin_batch_fixture.hpp"
 #include "core/plugin_manager.hpp"
 #include "core/plugin_api_impl.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
@@ -48,11 +49,11 @@ void runProviderSchedulingTests(const std::filesystem::path& scheduleDirectory) 
     check(UIRoot::get().getPanelByKey("calendar") != nullptr, "Native Calendar did not attach through loader");
     check(resource("Schedule Plugin", "panel:calendar").kind == "ui.panel", "Native panel resource missing");
 #endif
-    check(registry.toolCount()==baseline+6,"Schedule provider did not register six tools");
+    check(registry.toolCount()==baseline,"Schedule provider registered a retired command");
     check(!fs::exists(root/"GRIM/calendar/events.json"),"Initialization accessed durable records before the first poll");
     check(resource("Schedule Plugin","items").state.at("ready")==false,"Schedule ready before first poll");
     const auto invoke=[&](const char* op,Json args){
-        const auto result=registry.invoke("schedule."+std::string(op),args.dump());
+        const auto result=invokeRetainedTool("Schedule Plugin", "schedule."+std::string(op), args.dump());
         check(result.at("status") == "completed",result.at("message").get_ref<const std::string&>().c_str());
         return result.at("payload");
     };

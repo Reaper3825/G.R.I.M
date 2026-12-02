@@ -270,15 +270,16 @@ int main(int argc, char** argv) try {
         {"aliases", {"metadata_alias"}}, {"parameters", {{{"name", "path"}, {"type", "path"},
             {"description", "Destination"}, {"required", true}}}},
         {"usage_type", 2}, {"short_description", "Inspect information supplied by a selected entity"},
-        {"usage", "metadata_tool {path}"}, {"bindings", {{"path", "t"}}}, {"usage_count", 5},
+        {"usage", "metadata_tool <fixture>"}, {"resource_binding", {{"kind", "fixture"},
+            {"id_argument", "path"}, {"runtime_argument", "runtime_id"}}}, {"usage_count", 5},
         {"success_count", 3}, {"failure_count", 2}, {"success_rate", 0.6}
     });
     loadTools(metadata, {complete});
     auto snapshot = GRIM::MMO::ToolRegistry::instance().getTool("metadata_alias");
     check(snapshot && snapshot->short_description=="Inspect information supplied by a selected entity",
           "Short description was not copied during registration");
-    check(snapshot && snapshot->bindings == std::map<std::string, std::string>{{"path", "t"}},
-          "Binding labels were not copied before registration returned");
+    check(snapshot && snapshot->resource_binding && snapshot->resource_binding->kind == "fixture" &&
+          snapshot->resource_binding->id_argument == "path", "Resource binding did not survive registration");
     check(snapshot && snapshot->usage_type == GRIM::MMO::ToolUsage::System &&
           snapshot->description == "copied metadata" && snapshot->version == "1.2.3" &&
           snapshot->parameters[0].required && snapshot->provider.name == "metadata" &&
@@ -314,12 +315,13 @@ int main(int argc, char** argv) try {
     invalid["short_description"] = "Too short";
     rejects([&] { loadTools(invalidProvider, {invalid}); }, "Invalid summary accepted");
     invalid.erase("short_description");
-    invalid["usage"] = "invalid {target}";
-    invalid["bindings"] = {{"target", "invalid_type"}};
-    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Invalid binding accepted");
-    invalid["bindings"] = {{"missing", "t"}};
-    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Missing binding placeholder accepted");
-    invalid.erase("bindings");
+    invalid["resource_binding"] = {{"kind", "fixture"}};
+    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Raw tool registered as a resource verb");
+    invalid["argument_format"] = "json";
+    invalid["argument_schema"] = {{"type", "object"}};
+    invalid["resource_binding"] = {{"kind", "fixture"}, {"id_argument", "target"}};
+    rejects([&] { loadTools(invalidProvider, {invalid}); }, "Unguarded identity mapping accepted");
+    invalid.erase("resource_binding");
     invalid["usage_type"] = 99;
     rejects([&] { loadTools(invalidProvider, {first, invalid}); }, "Invalid usage type accepted");
     invalid.erase("usage_type");

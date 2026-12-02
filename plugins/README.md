@@ -129,16 +129,9 @@ native launch sink and does not open applications or browsers.
 
 ## Calculator plugin
 
-`calculator_plugin` owns the expression parser and registers the Model tool
-`calculate`. Its implementation lives entirely in
-`plugins/calculator_plugin/calculator_plugin.cpp`; the former
-`Tools/Math/Calculator` library and standalone calculator test were retired.
-No host calculator service or forwarding layer is involved.
-
-Pass a raw expression, for example `calculate sqrt(144) + 2^3`. The tool is
-informational and requires no confirmation. It supports arithmetic,
-parentheses, constants `pi` and `e`, and the mathematical functions documented in
-its registry descriptor. Angles are radians and arithmetic uses finite doubles.
+`calculator_plugin` retains its parser and evaluation handler. The handler
+accepts raw expressions such as `sqrt(144) + 2^3`. The plugin manifest
+publishes no model tools. Angles are radians and arithmetic uses finite doubles.
 Inputs are limited to 4096 bytes and 64 active recursive parsing levels.
 
 Successful structured output contains `success`, `value`, and `answer`. Failures
@@ -207,7 +200,7 @@ Remove stale deployed `aliases_plugin.dll` files from plugin load directories.
 
 ## System information plugin
 
-`system_info_plugin` supplies `system_info` and hardware resources using API v6.
+`system_info_plugin` publishes hardware resources and retains its hardware capture handler.
 The DLL owns native detection, serialized snapshot state, resource publication,
 command formatting, and cleanup. It stages the initial batch during initialization
 and refreshes it on each tool invocation through the generic resource API.
@@ -261,20 +254,11 @@ formatting. The host executes generic UI operations, but resource lifetime
 belongs to each declaring provider. Calendar is owned by Schedule and survives
 unloading the UI tools provider.
 
-| Tool | JSON arguments |
-|---|---|
-| `ui.list` | `{}` |
-| `ui.inspect` | `{"panel_id":"settings"}` |
-| `ui.show` | `{"panel_id":"settings"}` |
-| `ui.hide` | `{"panel_id":"settings"}` |
-| `ui.bring_to_front` | `{"panel_id":"console"}` |
-| `ui.poll` | `{"request_id":1}` |
-
-The first five tools queue requests and return a positive request ID. Use
-`ui.poll` after frame processing until `status` is `completed`, then inspect
-`result.success`. Pending tool success means accepted, not completed. The
-completed poll consumes its result. IDs belong to a single loaded plugin
-instance; unloading/replacing that instance cancels its unprocessed operations.
+The registered panel verbs are `ui.inspect`, `ui.show`, `ui.hide`, and
+`ui.bring_to_front`. World Lab binds each verb to a visible panel and sends the
+provider its key and runtime ID. For asynchronous calls, the System tool
+`ui.poll` consumes the completed result for an owned request. Unloading or
+replacing the UI provider cancels its unprocessed operations.
 
 Build and validate only this plugin with installed dependencies:
 
@@ -325,12 +309,9 @@ See [tool contract](../docs/SCHEDULING_TOOLS.md) and
 
 ## Application discovery (API v3.18)
 
-The Application plugin now also supplies applications.list, applications.refresh,
-applications.inspect and applications.launch. It declares a host application catalog
-at initialization; native discovery publishes resources into its provider room.
-Existing open/search retain
-their original behavior. Rebuild the host and Application plugin together before
-using these services; older hosts reject this newer plugin API version.
+The Application plugin publishes its catalog and registers resource verbs for
+refresh, inspect, and launch. Its retained `open`, `search`, and
+`applications.list` handlers are available in source for later integrations.
 See [Application discovery](../docs/APPLICATION_DISCOVERY.md) for backend boundaries,
 resource identities, guarded launch arguments, testing and platform limitations.
 

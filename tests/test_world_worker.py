@@ -53,6 +53,9 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(state[key], before[key])
             with self.assertRaisesRegex(WorldError, "cannot be replayed"):
                 self.session.handle({"op": "verify_solution", "commands": [command], "host_action_tools": allowed})
+        exact = "object.show fixture\u00a0"
+        state = self.session.handle({"op": "step", "command": exact, "host_action_tools": allowed})["state"]
+        self.assertEqual(state["host_action_request"], {"command": exact})
         native = self.session.handle({"op": "step", "command": "object.list"})["state"]
         self.assertNotIn("host_action_request", native)
         native = self.session.handle({"op": "step", "command": "object.move fixture@7", "host_action_tools": allowed})["state"]

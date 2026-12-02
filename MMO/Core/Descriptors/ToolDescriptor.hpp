@@ -4,7 +4,7 @@
 
 #include <cstdint>
 #include <cctype>
-#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +41,15 @@ struct ToolParameter {
     bool        required = false;
 };
 
+// Binds one world entity to the handler's JSON identity arguments.
+struct ToolResourceBinding {
+    std::string kind;
+    std::string id_argument;
+    std::string runtime_argument;
+    std::string id_prefix;
+    bool across_providers = false;
+};
+
 // =========================================================
 // ToolDescriptor — the canonical per-tool record
 //
@@ -60,11 +69,7 @@ struct ToolDescriptor {
     std::string           description;
     std::string           short_description; // Authored 5-12 word catalog summary; empty for legacy tools.
     std::string           usage; // Model-facing action label/template, independent of usage_type.
-    // Usage placeholder -> existing world type (t, o, c, s, r, d, k, f).
-    // Labels only: no entity resolution, argument conversion, or dispatch.
-    // Host adapters (e.g. World Lab UI) explicitly validate these labels and map
-    // observed resource references to handler parameters; never infer from prose.
-    std::map<std::string, std::string> bindings;
+    std::optional<ToolResourceBinding> resource_binding;
     std::string           category;         // "action", "information", "system", "ui"
 
     // Policy
@@ -90,17 +95,18 @@ struct ToolDescriptor {
     float                 success_rate  = 1.0f;
 };
 
-inline bool validToolBindings(const ToolDescriptor& tool) {
-    if (tool.bindings.size() > 256) return false;
-    for (const auto& [placeholder, type] : tool.bindings) {
-        if (placeholder.empty() || placeholder.find_first_not_of(
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
-            return false;
-        if (type != "t" && type != "o" && type != "c" && type != "s" &&
-            type != "r" && type != "d" && type != "k" && type != "f") return false;
-        if (tool.usage.find("{" + placeholder + "}") == std::string::npos) return false;
-    }
-    return true;
+inline bool validToolResourceBinding(const ToolDescriptor& tool) {
+    if (!tool.resource_binding) return true;
+    const auto& target = *tool.resource_binding;
+    const auto validText = [](const std::string& value) {
+        return value.size() <= 256 && value.find_first_of("\r\n\0", 0, 3) == std::string::npos;
+    };
+    if (tool.argument_format != "json" || target.kind.empty() || !validText(target.kind) ||
+        tool.tool_id.empty() || tool.tool_id.find_first_of(" \t\r\n\v\f") != std::string::npos) return false;
+    if (target.id_argument.empty())
+        return target.runtime_argument.empty() && target.id_prefix.empty() && !target.across_providers;
+    return !target.runtime_argument.empty() && target.id_argument != target.runtime_argument &&
+        validText(target.id_argument) && validText(target.runtime_argument) && validText(target.id_prefix);
 }
 
 inline bool validToolShortDescription(const std::string& text) {

@@ -34,7 +34,7 @@ std::string ToolRegistry::resolveLocked(const std::string& name) const {
 
 bool ToolRegistry::updateMetadata(const ToolDescriptor& descriptor, const ProviderDescriptor& owner) {
     if (!validToolUsage(descriptor.usage_type)) return false;
-    if (!validToolBindings(descriptor)) return false;
+    if (!validToolResourceBinding(descriptor)) return false;
     if (!validToolShortDescription(descriptor.short_description)) return false;
     std::vector<ToolRegistryListener*> listeners;
     {
@@ -159,8 +159,9 @@ std::vector<ToolDescriptor> ToolRegistry::getAllTools(uint64_t* revision) const 
     return result;
 }
 
-std::vector<RegisteredTool> ToolRegistry::getRegisteredTools() const {
+std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(uint64_t* revision) const {
     std::lock_guard lock(providers_.mutex_);
+    if (revision) *revision = version_;
     std::vector<RegisteredTool> result;
     for (const auto& [id, entry] : tool_index_) result.push_back({entry->descriptor, *entry->provider});
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {

@@ -97,12 +97,13 @@ checks: `python resources/models/GRIM-text/Tests/test_environment_startup_host.p
 
 **Phase2 initial environment interaction:** `beginPhase2EnvironmentInteraction()`
 consumes the prepared episode/tokenizer and returns at the first generation span
-pause, EOS, or limit. `buildEnvironmentInferenceInput()` projects only string
-fields `feedback`, `description`, `inventory`, `location`, and `location_path`
-into labelled `environment_context` text, separate from the authored prompt. Host observation providers already place their readable
-catalog/details/UI result in `feedback`; their structured envelopes are not
-serialized again. Facts, engine state, requirement evaluations, admissible command
-lists, internal IDs, and saved solutions are excluded. The frozen Goal's target,
+pause, EOS, or limit. `buildEnvironmentInferenceInput()` projects the string
+fields `feedback`, `description`, `inventory`, `location`, and `location_path`,
+plus the World Lab `resource_actions` command strings, into labelled
+`environment_context` text. The authored prompt stays separate. Host
+observation providers place readable catalog or tool results in `feedback`.
+Facts, engine state, requirement evaluations, the full admissible command
+list, structured resource descriptors, and saved solutions are excluded. The frozen Goal's target,
 criterion text, and constraint text form the structured `reasoning_state`; evidence
 is removed before rendering regardless of configured span policies. Initial knowns
 and unknowns are empty. The existing `buildInferencePrefill()` provides configured
@@ -128,9 +129,10 @@ without dispatch. Only Determine/Define/Execute/Update/Answer root spans are
 accepted. Determine/Define/Update pauses resume without an environment call. Execute
 decoding selects only the content tokens between that instance's delimiters, with aligned
 atom metadata and strict UTF-8. Surrounding whitespace is trimmed; empty, multiline,
-NUL-containing, and over-512-byte commands are rejected. Native commands and the
-existing explicitly supported host UI commands use `TextWorldClient`'s normal
-step route; the host UI adapter retains its Model-tool eligibility checks.
+NUL-containing, and over-512-byte commands are rejected. Native commands and
+supported host tool commands use `TextWorldClient`'s normal step route. The
+host checks Model-tool eligibility and resolves a resource verb's target in the
+current world before dispatch.
 
 The episode owner retains its initial response plus ordered action receipts keyed
 by Execute closing position, command, submission status, actual response, and error.

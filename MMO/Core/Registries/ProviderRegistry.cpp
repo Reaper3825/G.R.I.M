@@ -103,7 +103,7 @@ void ProviderRegistry::prepareTools(ProviderRecord& record, std::vector<ToolDesc
     for (auto& desc : descriptors) {
         if (desc.tool_id.empty())
             throw std::invalid_argument("Tool registration requires an ID");
-        if (!validToolUsage(desc.usage_type) || !validToolBindings(desc) ||
+        if (!validToolUsage(desc.usage_type) || !validToolResourceBinding(desc) ||
             !validToolShortDescription(desc.short_description))
             throw std::invalid_argument("Invalid tool metadata");
         auto entry = std::make_shared<ToolRegistry::Entry>(ToolRegistry::Entry{std::move(desc), record.descriptor});

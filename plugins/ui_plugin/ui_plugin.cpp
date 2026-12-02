@@ -73,9 +73,9 @@ GrimToolReply call(const GrimToolCall* request, void*) {
             id = args["request_id"].get<uint64_t>();
             if (!id) throw std::invalid_argument("request_id must be positive");
         } else {
-            const bool guarded = (Operation == GRIM_UI_SHOW || Operation == GRIM_UI_HIDE) && args.contains("expected_runtime_id");
+            const bool guarded = args.contains("expected_runtime_id");
             if (args.size() != (guarded ? 2 : 1) || !args.contains("panel_id") || !args["panel_id"].is_string())
-                throw std::invalid_argument("Expected a string panel_id from ui.list");
+                throw std::invalid_argument("Expected a string panel_id");
             if (guarded) {
                 if (!args["expected_runtime_id"].is_number_unsigned() ||
                     !(id = args["expected_runtime_id"].get<uint64_t>()))

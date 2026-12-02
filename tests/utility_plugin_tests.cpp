@@ -1,3 +1,4 @@
+#include "plugin_batch_fixture.hpp"
 // Assert the compatibility contract through the real loader and result writer.
 #include "core/plugin_manager.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
@@ -31,17 +32,8 @@ void runUtilityPluginTests(const std::filesystem::path& pluginDirectory) {
     fs::copy_file(pluginDirectory / "utility_plugin.tools.json", folder / "utility_plugin/utility_plugin.tools.json");
 
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 2, "Utility DLL did not publish two tools");
-    for (const auto* id : {"clean", "help"}) {
-        const auto tool = registry.getTool(id);
-        const bool isHelp = std::string(id) == "help";
-        check(tool && tool->provider.name == "Utility Plugin" &&
-              tool->provider.type == GRIM::MMO::ToolProviderType::Plugin &&
-              fs::path(tool->provider.path) == folder / "utility_plugin/utility_plugin.dll" &&
-              tool->parameters.empty() &&
-              tool->is_informational == isHelp && tool->needs_confirmation != isHelp &&
-              tool->category == (isHelp ? "information" : "system"), "Utility metadata changed policy or provider");
-    }
+    check(registry.toolCount() == baseline && !registry.isRegistered("clean") && !registry.isRegistered("help"),
+          "Utility plugin registered a retired command");
     const std::string expectedHelp = "[Help] Available commands:\n"
         "- remember <key> <value>\n- recall <key>\n"
         "- pwd\n- cd <dir>\n- ls\n- mkdir <dir>\n- rm <file>\n"
@@ -49,12 +41,12 @@ void runUtilityPluginTests(const std::filesystem::path& pluginDirectory) {
     // Both original handlers ignore arguments. Compare every result field,
     // including voice/category/color, rather than only visible message text.
     for (const auto* args : {"", "ignored arguments"}) {
-        const auto clean = registry.invoke("clean", args);
+        const auto clean = invokeRetainedTool("Utility Plugin", "clean", args);
         check(clean.at("status") == "completed" && clean.at("message") == "[Utility] Console cleared." && clean.at("error_code") == "ERR_NONE" &&
               clean.at("category") == "routine" &&
               clean.at("payload").empty(),
               "clean result differs from original host handler");
-        const auto help = registry.invoke("help", args);
+        const auto help = invokeRetainedTool("Utility Plugin", "help", args);
         check(help.at("status") == "completed" && help.at("message") == expectedHelp && help.at("error_code") == "ERR_NONE" &&
               help.at("category") == "summary" &&
               help.at("payload").empty(),

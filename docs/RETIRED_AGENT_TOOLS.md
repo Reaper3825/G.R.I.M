@@ -1,5 +1,17 @@
 # Retained AI, NLP, and administration handlers
 
+## Provider commands retired during the World Lab migration
+
+The first-party Model registrations without a World Lab resource binding have
+been retired. Their handlers remain in their provider source. This includes
+application `open`, `search`, and `applications.list`; calculator `calculate`;
+memory `remember` and `recall`; the six `schedule.*` commands; `system_info`;
+`list_tools`, `tool_info`, and `tool_stats`; `ui.list`; and utility `clean` and
+`help`. Provider resources, Calendar, and the System memory retrieval service
+continue to use their existing provider contracts.
+
+## Retired host commands
+
 On October 29, 2026, eleven legacy commands were removed from the built-in
 agent tool registrations in `plugins/core_plugin.cpp`. At that point, their implementations,
 declarations, and underlying services remained available in the host source.

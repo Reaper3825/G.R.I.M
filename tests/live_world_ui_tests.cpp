@@ -41,6 +41,31 @@ void runLiveWorldUITests() {
     const auto topology = view.session().document().json();
     check(view.session().document().entities.size() == 2 &&
           renderedTestText.find("Live UI fixture") != std::string::npos, "Startup provider room not drawn");
+    check(renderedTestText.find("Type a command, then press Enter") != std::string::npos,
+          "Live command input was not shown");
+    const auto beforeTyping = view.session().history().size();
+    click(20, 130);
+    InputState typing;
+    typing.textInput = "lo";
+    frame(typing);
+    check(view.session().history().size() == beforeTyping, "Typing submitted a Live command early");
+    typing.textInput = "ok";
+    typing.keyPressed[VK_RETURN] = true;
+    frame(typing);
+    check(view.session().history().size() == beforeTyping + 1 &&
+          view.session().history().back().action == "look" &&
+          renderedTestText.find("> look") != std::string::npos,
+          "Enter failed to submit the complete typed Live command to the transcript");
+    typing = {};
+    typing.textInput = "  inventory  ";
+    frame(typing);
+    click(955, 130);
+    check(view.session().history().size() == beforeTyping + 2 &&
+          view.session().history().back().action == "inventory",
+          "Submitting a Live command lost keyboard focus, or Send failed to submit the next command");
+    click(955, 130);
+    check(view.session().history().size() == beforeTyping + 2, "Send submitted an empty Live command");
+
     const auto originalLabel = liveFixtureRoomLabel;
     const float dividerX = 10 + (area.size.x - 20 - 12) * .45f + 6;
     InputState resize;
@@ -55,13 +80,14 @@ void runLiveWorldUITests() {
     frame({}); click(950, 94);
     check(std::abs(liveFixtureRoomLabel.x - originalLabel.x) < 1,
           "Live preview divider right-click did not restore its default split");
-    ResourceDescriptor item;
+    ResourceDescriptor item, firstApp;
     item.kind = "application";
     for (int i = 0; i < 60; ++i) {
         item.resource_id = "app:" + std::to_string(i);
         item.name = "Fixture app " + std::to_string(i);
         item.runtime_id = i + 1;
         check(registry.resources().publishResource(provider.instance, item), "Fixture resource publication failed");
+        if (i == 0) firstApp = item;
     }
     frame({});
     check(renderedTestText.find("Fixture app 0") == std::string::npos, "Unselected room leaked resources onto the map");
@@ -70,7 +96,7 @@ void runLiveWorldUITests() {
           renderedTestText.find("Live UI fixture  (60 resources)") != std::string::npos &&
           renderedTestText.find("Fixture app 0") != std::string::npos, "Room click failed to preview its resource grid");
     const auto originalTile = liveFixtureTileLabel;
-    const float resourceDividerY = 118 + (area.size.y - 180) * .60f - 6;
+    const float resourceDividerY = 154 + (area.size.y - 180) * .60f - 6;
     InputState resizeResources;
     resizeResources.mousePos = {700, resourceDividerY};
     resizeResources.mousePressed[0] = resizeResources.mouseDown[0] = true; frame(resizeResources);
@@ -86,11 +112,12 @@ void runLiveWorldUITests() {
           "Resource divider right-click did not restore its default height");
     click(liveFixtureTileLabel.x + 2, liveFixtureTileLabel.y + 2);
     check(renderedTestText.find("\"kind\": \"application\"") != std::string::npos, "Grid tile failed to inspect previewed resource");
-    auto cpu = item;
-    cpu.resource_id = "app:0"; cpu.name = "Fixture app 0"; cpu.runtime_id = 1;
+    auto cpu = firstApp;
+    cpu.runtime_id = item.runtime_id + 1;
     cpu.kind = "system_info.snapshot";
     cpu.state = {{"format", "grim-system-info-resource"}, {"version", 1}, {"component", "cpu"},
         {"data", {{"cpu_cores", 12}}}, {"capture_time_ns", 123000000000LL}, {"stale", false}, {"error", nullptr}};
+    registry.resources().removeResource(provider.instance, firstApp);
     check(registry.resources().publishResource(provider.instance, cpu), "Publish CPU tile fixture failed");
     frame({});
     click(liveFixtureTileLabel.x + 2, liveFixtureTileLabel.y + 2);

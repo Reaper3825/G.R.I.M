@@ -1,12 +1,9 @@
 # Scheduling tool contract
 
-The schedule_plugin supplies six Model tools through normal plugin registration
-and ToolRegistry discovery. API v8 is required. All inputs are JSON objects;
-unknown fields are rejected. All outputs contain `success`; failures add `error`
-and `message`. The full JSON is returned as structured_output_json, not only a
-human-readable success message. Mutations declare needs_confirmation; read tools
-are informational. These are metadata for the existing caller policy, not an
-additional confirmation implementation in the plugin.
+The Schedule plugin retains these handler contracts for integration work.
+Calendar uses the provider's scheduling service. Its tool manifest publishes
+no model tools. Handler inputs are JSON objects and outputs contain `success`.
+Failures also include `error` and `message`.
 
 | Tool | Required arguments | Optional arguments |
 |---|---|---|

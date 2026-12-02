@@ -1,3 +1,4 @@
+#include "plugin_batch_fixture.hpp"
 #include "core/plugin_manager.hpp"
 #include "core/plugin_api_impl.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
@@ -109,7 +110,7 @@ void runSystemInfoPluginTests(const std::filesystem::path& pluginDirectory) {
     const auto beforeLoad = detectionCalls();
     prepareDetection();
     PluginManager::loadBatch(folder.string());
-    check(registry.toolCount() == baseline + 1 && detectionCalls() == beforeLoad + 1,
+    check(registry.toolCount() == baseline && detectionCalls() == beforeLoad + 1,
           "Plugin commit did not capture hardware exactly once or failed registration");
     const auto initialResource = resourceFor("System Information Plugin");
     const auto initialResources = resourcesFor("System Information Plugin");
@@ -152,12 +153,8 @@ void runSystemInfoPluginTests(const std::filesystem::path& pluginDirectory) {
     }
     check(live.observation().at("resources").size() == 7 && detectionCalls() == beforeInspection,
           "Live inspection omitted objects or triggered hardware capture");
-    const auto descriptor = registry.getTool("system_info");
-    check(descriptor && descriptor->provider.name == "System Information Plugin" && descriptor->provider.type == ToolProviderType::Plugin &&
-          descriptor->is_informational && !descriptor->needs_confirmation &&
-          descriptor->category == "information" && descriptor->parameters.empty(),
-          "System information metadata/policy incorrect");
-    const auto invoke = [&](const std::string& args = "") { prepareDetection(); return registry.invoke("system_info", args); };
+    check(!registry.isRegistered("system_info"), "System information plugin registered a retired command");
+    const auto invoke = [&](const std::string& args = "") { prepareDetection(); return invokeRetainedTool("System Information Plugin", "system_info", args); };
     const auto matches = [&](const nlohmann::json& r, const std::string& text) {
         check(r.at("status") == "completed" && r.at("message") == text && r.at("error_code") == "ERR_NONE" && r.at("category") == "summary" &&
               r.at("payload").empty(),

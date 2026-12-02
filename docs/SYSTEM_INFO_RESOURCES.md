@@ -51,7 +51,7 @@ changes. Replacement and unload retire the provider's whole batch; an old
 generation cannot republish into a replacement. No plugin callbacks or C++
 records cross the ABI.
 
-Calling `system_info` captures fresh hardware and atomically refreshes all objects.
+The retained capture handler refreshes all hardware objects atomically. The provider captures hardware during initialization.
 The plugin serializes captures and owns last-good state. Detection failure during
 initialization publishes the fixed objects with explicit unavailable state; a
 failed initial resource read rejects the candidate. A failed command refresh

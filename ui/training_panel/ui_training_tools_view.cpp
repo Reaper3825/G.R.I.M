@@ -35,10 +35,11 @@ std::string detailText(const RegisteredTool& tool) {
         << "Confirmation required: " << (tool.needs_confirmation ? "Yes" : "No") << '\n'
         << "Argument format: " << documented(tool.argument_format) << '\n'
         << "Argument schema: " << documented(tool.argument_schema_json) << "\n\n"
-        << "Usage: " << documented(tool.usage) << "\n\nBindings:";
-    if (tool.bindings.empty()) out << " None\n";
-    else for (const auto& [placeholder, type] : tool.bindings)
-        out << "\n  {" << placeholder << "} -> " << type << '\n';
+        << "Usage: " << documented(tool.usage) << '\n';
+    if (const auto& binding = tool.resource_binding) {
+        out << '\n' << "Resource kind: " << binding->kind << '\n'
+            << "Resource providers: " << (binding->across_providers ? "Any provider" : "Tool provider") << '\n';
+    }
     out << "\nParameters:";
     if (tool.parameters.empty()) out << " Not documented\n";
     else for (const auto& p : tool.parameters)

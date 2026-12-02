@@ -201,19 +201,12 @@ needing completion should use the future-based interface.
 
 ## Dynamic surfaces
 
-API v3.14 also supplies `GRIM_UI_HIDE_CURRENT` and optional `expected_runtime_id`
-on `ui.hide`, applying the same UI-thread stale-instance check before hiding.
-World Lab accepts `ui.hide <observed name or panel:reference>` and waits for its
-completion. Native witness replay rejects hide just like other host actions.
-
-For World Lab's resource directory, `submitPanelRequest` additionally accepts an
-optional expected runtime identity. It checks the current instance on the UI
-thread before applying the operation. A mismatch returns `stale_panel` with no
-effect. API v3.13's `GRIM_UI_SHOW_CURRENT` carries that identity through the plugin
-boundary. `ui.show` accepts `expected_runtime_id`; omission retains stable-key-only
-behavior. `GRIM_UI_CANCEL`/`ui.poll` with `cancel:true` cancel still-queued owned work
-and release the request; they cannot undo already completed effects. See
-[manual World Lab dispatch](../WORLD_LAB.md#manual-ui-resource-discovery-and-dispatch).
+World Lab binds `ui.inspect`, `ui.show`, `ui.hide`, and `ui.bring_to_front` to
+visible `ui.panel` entities. It supplies the selected panel's stable key and
+runtime ID to the UI provider. `submitPanelRequest` checks that identity on the
+UI thread before applying the operation. A mismatch returns `stale_panel`.
+`GRIM_UI_CANCEL` and `ui.poll` with `cancel:true` release owned requests and
+cancel work that is still queued. See [World Lab actions](../WORLD_LAB.md#host-tool-actions-in-play).
 
 `DynamicSurfacePanel` uses its existing `UISurfaceSpec::surface_id` as its panel
 key. The renderer bridge addresses it by key, so different or renamed titles
@@ -231,24 +224,12 @@ definition; this foundation adds no surface persistence.
 
 ## Plugin migration boundary
 
-API v3.8 exposes the foundation through `ui_panel_service` and the folder-loaded
-UI Plugin. The plugin registers these JSON tools:
-
-```text
-ui.list {}
-ui.inspect {"panel_id":"settings"}
-ui.show {"panel_id":"settings"}
-ui.hide {"panel_id":"settings"}
-ui.bring_to_front {"panel_id":"console"}
-ui.poll {"request_id":1}
-```
-
-The first five operations always queue host work and return a pending response
-with a request ID. Poll after frame processing; a completed response contains
-`result.success` plus metadata or a failure. Polling a completed result consumes
-it. The plugin's initial success confirms acceptance only. No handler waits for
-the frame thread. Requests belong to a plugin instance, are capped at 64 per
-instance, and are cancelled before execution if that instance unloads.
+The UI Plugin registers four panel verbs and the System-only `ui.poll` tool.
+Providers publish panel entities through the host. The retained panel list
+handler serves the internal UI service contract. For asynchronous callers, the
+provider returns an owned request ID. The Play dispatcher waits for completion.
+Requests belong to a plugin instance, are capped at 64 per instance, and are
+cancelled before execution if that instance unloads.
 
 The old `console`, `toggle_settings`, `ui.show_surface`, and `ui.hide_surface`
 registrations are removed; their handler logic remains for host compatibility.

@@ -176,6 +176,7 @@ class Session:
         self.navigation = None
         self.room_names = {}
         self.open_providers = {}
+        self.authored_resources = set()
         self.catalog_descriptions = {}
         self.entity_names = {}
         self.tool_details_enabled = False
@@ -225,6 +226,10 @@ class Session:
         if "application_catalog" in self.open_providers.values():
             result["open_resource_catalogs"] = {ident: self.entity_names[ident]
                 for ident in self.catalogs_in_scope(state, "application_catalog")}
+        if self.authored_resources:
+            result["visible_authored_resources"] = sorted(self.authored_resources.intersection(
+                self.observation_entity(state, action) for action in state["_game_progression"].valid_actions
+                if action.name.startswith("examine/")))
         # Reopening an accessible open catalog refreshes its live listing.
         for ident in self.catalogs_in_scope(state):
             result["admissible_commands"].append("open " + self.entity_names[ident])
@@ -459,6 +464,8 @@ class Session:
             self.environment_id, self.episode, self.build_id = env_id, episode, next_build
             self.navigation = navigation
             self.open_providers = open_providers
+            self.authored_resources = {e["id"] for e in document["entities"]
+                                       if e.get("resource_binding") or e.get("open_provider") == "application_catalog"}
             self.catalog_descriptions = {e["id"]: e.get("description", "") for e in document["entities"] if e.get("open_provider")}
             self.entity_names = {e["id"]: e["name"] for e in document["entities"]}
             self.entity_names.update({p["id"]: p["door_name"] for p in document.get("passages", []) if p.get("door_name")})
@@ -484,7 +491,8 @@ class Session:
             if self.is_host_tool_action(command, host_tools):
                 result = self.observation(self.env.state)
                 result.pop("observation_request", None)
-                result["host_action_request"] = {"command": command}
+                # Echo the host's exact input before native trimming changes a resource name.
+                result["host_action_request"] = {"command": request["command"]}
                 return {"state": result}
             state, score, engine_done = self.step(self.env, command)
             self.episode.advance(raw_facts(state), engine_done, command)

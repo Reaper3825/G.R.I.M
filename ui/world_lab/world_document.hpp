@@ -9,7 +9,7 @@
 
 namespace GRIM::WorldLab {
 std::string makeEnvironmentId();
-// Declarative metadata only; no plugin loading, entity resolution or dispatch.
+// Room provenance and stable resource references for authored entities.
 struct PluginBinding {
     std::string providerName, contract;
     std::uint32_t version = 1;

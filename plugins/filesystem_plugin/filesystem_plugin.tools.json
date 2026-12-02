@@ -18,9 +18,6 @@
     {
       "tool_id": "mkdir",
       "argument_format": "raw_text",
-      "bindings": {
-        "c": "c"
-      },
       "category": "filesystem",
       "description": "Create one directory; parent directories must already exist",
       "is_informational": false,
@@ -34,15 +31,12 @@
         }
       ],
       "short_description": "Create a new directory within an existing parent",
-      "usage": "mkdir {c}",
+      "usage": "mkdir <path>",
       "usage_type": 2
     },
     {
       "tool_id": "rm",
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "filesystem",
       "description": "Remove one file, symlink, or empty directory; never recursively",
       "is_informational": false,
@@ -56,7 +50,7 @@
         }
       ],
       "short_description": "Remove one file or empty directory without recursion",
-      "usage": "rm {t}",
+      "usage": "rm <path>",
       "usage_type": 2
     }
   ]

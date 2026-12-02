@@ -173,43 +173,22 @@ above. The shared codec accepts older snapshots without it as Model, while
 rejecting invalid values. Existing snapshot fields retain their validation.
 The Tools inspector and `tool_info` display the classification.
 
-### World binding labels (v3.11)
+### World resource verbs
 
-The canonical `ToolDescriptor::bindings` is a map from a usage placeholder name
-to an existing world type. For example, `usage: "open {t}"` has
-`bindings: {"t": "t"}`. Usage is the model-facing semantic action template;
-bindings are system-facing metadata. These labels do not
-resolve entities, parse arguments, dispatch tools, or assert world effects.
-Existing argument formats, parameter types, schemas, and handlers retain their
-meaning. Usage targets use the shared world vocabulary, such as `{t}`, `{c}`,
-and `{o}`, rather than subsystem-specific names such as `{panel_id}` or `{path}`.
-`<value>` and `[optional]` continue to document ordinary values/options. Usage
-labels are not necessarily literal handler calls: `ui.show {t}` describes the
-semantic action, while its argument schema describes the actual JSON
-format. World Lab dispatches canonical model tools through the registry using their
-declared argument format. See [host tool actions](WORLD_LAB.md#host-tool-actions-in-play).
+A Model tool with `resource_binding` registers a World Lab verb. Its canonical
+`tool_id` is the verb and the binding's `kind` is the accepted resource kind.
+The host derives the displayed command form from these fields.
 
-Supported types are `t` (thing), `o` (object), `c` (container), `s` (supporter),
-`r` (room), `d` (door), `k` (key), and `f` (food). Reuse these types by semantic
-role across subsystems: a directory is a `c` (container), so its usage labels are
-`cd {c}` and `mkdir {c}`. Broad or mixed targets retain `t`; for example,
-`rm {t}` can target either a file or a directory. File-only targets use `o`,
-as in `create_embedding {t} {o}` and `osint_report {t} [--export {o}]`. Do not introduce
-separate types for filesystem or other subsystem-specific representations.
-Open targets, filesystem destinations, aliases, tool entries, panel/surface IDs,
-click targets, speakers/audio references, and OSINT/network targets carry labels.
-Text, search queries, coordinates, durations, request IDs, flags, and tools with
-no entity arguments have no bindings. No application/file/person-specific types
-are introduced. Classification and model discovery remain unchanged.
+`id_argument` and `runtime_argument` name the handler's JSON keys for the
+resource ID and runtime ID. `id_prefix` can declare a namespace prefix to strip
+from the source ID. `across_providers` lets a guarded verb act on resources owned
+by other providers, as the generic panel verbs do. A singleton resource action
+such as refreshing the Application Catalog can omit both argument keys and
+receives an empty JSON object. It binds only to its own provider's entity.
 
-Native plugins populate `ToolDescriptor::bindings`, an optional map limited to
-256 entries. Names must contain ASCII letters, digits, or underscores and occur
-as `{name}` in usage. Invalid bindings reject the registration batch atomically.
-
-Version-1 snapshots add a `bindings` JSON object; missing fields in older snapshots
-default to empty. Model prompts and `tool_info` show usage; binding maps remain in
-system-facing snapshots and the Tools inspector. No changes to world/asset schemas
-or compiled gameplay are included.
+World Lab resolves the target against the current view before sending the
+provider's JSON payload. The provider's argument schema remains the native
+handler contract. See [host tool actions](WORLD_LAB.md#host-tool-actions-in-play).
 
 ### Catalog summaries (v3.12)
 
@@ -234,22 +213,14 @@ Cancel uses a null key and an owned request ID, sets the queued cancellation fla
 and releases the request. It cannot undo effects that have already occurred.
 Cross-provider cancellation is rejected like cross-provider polling.
 
-The UI Plugin's `ui.show` JSON accepts optional positive `expected_runtime_id`;
-`ui.poll` accepts optional boolean `cancel`. Existing calls retain their meaning.
-The no-argument `ui.list` accepts either empty/whitespace input or `{}` when called
-directly; other non-object or nonempty arguments remain invalid.
-Plugins using these operations require v3.13. World Lab supplies the runtime guard
-from its host-owned observed directory; it does not expose that field in the
-brief resource projection. See [UI dispatch](WORLD_LAB.md#manual-ui-resource-discovery-and-dispatch).
-
-API v3.14 adds `GRIM_UI_HIDE_CURRENT` with the same guarded identity arguments as
-`GRIM_UI_SHOW_CURRENT`. `ui.hide` accepts optional positive `expected_runtime_id`;
-World Lab always supplies it from the observed directory. The UI thread rejects
-stale generations before hiding. Existing unguarded JSON calls retain their meaning;
-table and registration layouts remain unchanged. Guarded hide requires a v3.14 host/plugin.
+`ui.poll` accepts optional boolean `cancel`. The panel verbs receive the
+selected panel's `expected_runtime_id` from World Lab. Show and hide use their
+guarded API operations. Inspect and bring-to-front pass the expected ID to the
+same UI-thread identity check. See [UI dispatch](WORLD_LAB.md#host-tool-actions-in-play).
 
 Descriptors require a canonical tool ID, display name, tool version,
-description, usage, category, and argument format. They can additionally supply:
+description, category, and argument format. The host derives usage for resource
+verbs. Other tools supply usage. Descriptors can additionally supply the following.
 
 - Named parameters with types, descriptions, and required flags.
 - Aliases, keywords, and capability tags.
@@ -405,8 +376,9 @@ active frame processing; polling cannot advance the frame loop. No background
 UI thread or automatic timeout is introduced. As with existing plugin services,
 callers must honor the documented lifecycle/service serialization requirements.
 
-`ui_plugin` registers `ui.list`, `ui.inspect`, `ui.show`, `ui.hide`,
-`ui.bring_to_front`, and `ui.poll`, with JSON arguments and complete metadata.
+`ui_plugin` registers `ui.inspect`, `ui.show`, `ui.hide`, and `ui.bring_to_front`
+as panel verbs. `ui.poll` is a System tool. The provider retains its panel list
+handler for internal use.
 A caller that sets `wait_for_completion` in `GrimToolCall` can
 wait for a completed panel operation. The UI plugin polls the native service and
 returns its completed result object. Direct callers can still use the asynchronous
@@ -549,9 +521,8 @@ removal, resource updates, failed replacement, reload, and plugin folder removal
 
 ### Native calculator plugin
 
-`calculator_plugin` owns its parser and evaluation handler, and registers the
-informational Model tool `calculate` in its sidecar manifest. It has no confirmation or host-service dependency. The raw expression parameter
-is documented as `calculate {t}` with the text binding `t`.
+`calculator_plugin` retains its parser and evaluation handler. Its manifest
+publishes no model tools.
 
 The result includes a human-readable message and a payload containing
 `success`, `value`, and `answer`. Evaluation errors use an `ERR_CALC_` code and JSON
@@ -564,10 +535,8 @@ for the standalone build and DLL ABI and manifest tests.
 
 ### Utility migration and compatibility boundary
 
-`utility_plugin` supplies `clean` and `help` with their previous complete result
-payloads and registration policy. Both still ignore arguments. This is a migration
-of the existing response-only `clean` and static `help` handlers, not a redesign
-of console clearing or help discovery. There are no host-state dependencies.
+`utility_plugin` retains the response-only `clean` and static `help` handlers
+and their native return payloads. Both registrations are retired.
 
 The later retirement of AI/NLP/admin agent registrations removes `ai_backend`
 and the historical `reloadnlp` entry from static help. The eleven retained
@@ -587,7 +556,7 @@ full behavior; stub or partial services are not used as migration substitutes.
 handlers' argument handling, Google URL construction, success/failure messages,
 error codes, categories, voice, colors, and informational/confirmation flags.
 `open` keeps raw arguments; `search` trims surrounding whitespace. Non-Windows
-stub behavior remains unchanged. The host no longer registers either tool.
+stub behavior remains unchanged. Both raw-text registrations are retired.
 
 Two v3.1 host services provide the required shared boundary:
 
@@ -679,7 +648,7 @@ and lets admitted calls drain before shutdown. Rebuild plugin DLLs against the c
 
 ### System information provider (v6)
 
-`system_info_plugin` supplies the `system_info` tool and its hardware resources.
+`system_info_plugin` supplies hardware resources and retains its capture handler.
 Its DLL owns detection, last-good snapshot state, resource construction, command
 formatting and cleanup. The host stages the initial copied snapshot with the tools
 and reads subsequent captures after the plugin signals a resource change.
@@ -691,7 +660,7 @@ failure handling, native detection and lifecycle validation.
 ### Manual memory
 
 `memory_plugin` owns memory staging, search, and persistence.
-`remember` queues a record and `recall` returns the first stored match. The next
+The retained `remember` handler queues a record and `recall` returns the first stored match. The next
 `memory.retrieve` request promotes pending records before performing text and
 tag lookup. The orchestrator dispatches this System tool and receives copied
 hits and retrieval diagnostics in the result payload.

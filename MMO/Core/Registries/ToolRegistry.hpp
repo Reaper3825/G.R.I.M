@@ -51,7 +51,7 @@ public:
     std::optional<RegisteredTool> getTool(const std::string& tool_id) const;
     // Snapshots and their filtered subsets are ordered alphabetically by tool ID.
     std::vector<ToolDescriptor> getAllTools(uint64_t* revision = nullptr) const;
-    std::vector<RegisteredTool> getRegisteredTools() const;
+    std::vector<RegisteredTool> getRegisteredTools(uint64_t* revision = nullptr) const;
     // Loaded tools explicitly classified for model use. Host discovery is unfiltered.
     std::vector<ToolDescriptor> getModelTools(uint64_t* revision = nullptr) const;
     std::vector<ToolDescriptor> getByCategory(const std::string& category) const;

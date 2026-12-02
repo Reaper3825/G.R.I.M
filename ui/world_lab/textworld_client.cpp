@@ -32,6 +32,19 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 namespace {
 nlohmann::json failure(const std::string& message) { return {{"ok",false},{"error",message},{"transport_error",true}}; }
+
+std::optional<nlohmann::json> readPublishedResponse(const fs::path& path) {
+    if (!fs::exists(path)) return {};
+    const auto size = fs::file_size(path);
+    if (size > 16 * 1024 * 1024) throw std::runtime_error("TextWorld response exceeds 16 MB");
+    // Wait for Docker Desktop's bind mount to expose the renamed file's contents.
+    if (size == 0) return {};
+    std::ifstream input(path, std::ios::binary);
+    std::string data(static_cast<size_t>(size), '\0');
+    if (!input.read(data.data(), static_cast<std::streamsize>(size))) return {};
+    return nlohmann::json::parse(data);
+}
+
 fs::path workerDirectory() {
 #ifdef _WIN32
     wchar_t executable[32768];const auto length=GetModuleFileNameW(nullptr,executable,32768);
@@ -164,6 +177,8 @@ struct TextWorldClient::Impl {
     unsigned sequence=0;
     std::set<std::string> resourceCatalogBindings;
     std::map<std::string, nlohmann::json> resourceCatalogPages;
+    std::map<std::string, AuthoredResourceReference> authoredBindings;
+    std::vector<MMO::RegisteredResource> observedEntities;
     fs::path directory,docker;
     bool directoryOwned=false;
 #ifdef _WIN32
@@ -182,6 +197,8 @@ struct TextWorldClient::Impl {
     void shutdown() noexcept {
         resourceCatalogBindings.clear();
         resourceCatalogPages.clear();
+        authoredBindings.clear();
+        observedEntities.clear();
         try {
 #ifdef _WIN32
             if(directoryOwned) {std::ofstream stop(directory/"stop");}
@@ -289,8 +306,9 @@ struct TextWorldClient::Impl {
             request["id"]=requestId;request["protocol"]=2;
             uint64_t toolRevision = 0;
             auto toolIds = nlohmann::json::array();
-            for (const auto& tool : MMO::ToolRegistry::instance().getModelTools(&toolRevision))
-                toolIds.push_back(tool.tool_id);
+            const auto verbs = MMO::ToolRegistry::instance().getRegisteredTools(&toolRevision);
+            for (const auto& tool : verbs)
+                if (tool.usage_type == MMO::ToolUsage::Model && tool.resource_binding) toolIds.push_back(tool.tool_id);
             request["host_action_tools"] = toolIds;
             request["catalog_tools"] = std::move(toolIds);
             if(request.value("op",std::string{})=="step" && request.contains("command") && request["command"].is_string()) {
@@ -308,34 +326,52 @@ struct TextWorldClient::Impl {
                 if(cancelled)throw std::runtime_error("TextWorld request cancelled");
                 if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("TextWorld request timed out after 120 seconds");
                 const auto response=directory/"response.json";
-                if(fs::exists(response)) {
-                    if(fs::file_size(response)>16*1024*1024)throw std::runtime_error("TextWorld response exceeds 16 MB");
-                    std::ifstream in(response,std::ios::binary);nlohmann::json result;in>>result;in.close();fs::remove(response);
+                if(auto pending=readPublishedResponse(response)) {
+                    auto result=std::move(*pending);
+                    fs::remove(response);
                     if(result.at("protocol")!=2 || result.at("id")!=requestId)throw std::runtime_error("TextWorld response ID/protocol mismatch");
                     if(result.value("ok",false) && result.contains("result") && result["result"].contains("state")) {
                         auto& state=result["result"]["state"];
                         const auto op = request.at("op").get<std::string>();
                         if (op == "compile") {
+                            authoredBindings = authoredResourceBindings(request.at("document"));
                             resourceCatalogBindings.clear();
                             for (const auto& entity : request.at("document").at("entities"))
                                 if (entity.value("open_provider", std::string{}) == applicationCatalogId)
                                     resourceCatalogBindings.insert(entity.at("id").get<std::string>());
                         }
-                        if (op == "compile" || op == "reset" || op == "start_episode")
+                        if (op == "compile" || op == "reset" || op == "start_episode") {
                             resourceCatalogPages.clear();
-                        resolveResourceCatalogObservation(state, resourceCatalogBindings, resourceCatalogPages);
-                        resolveHostObservation(result);
+                            observedEntities.clear();
+                        }
+                        const auto visible = resolveResourceCatalogObservation(state, resourceCatalogBindings, resourceCatalogPages);
+                        resolveToolCatalogObservation(state);
+                        const auto authored = resolveAuthoredResources(state, authoredBindings);
+                        auto entities = resourceCatalogEntities(resourceCatalogPages);
+                        entities.insert(entities.end(), authored.begin(), authored.end());
                         if(state.contains("host_action_request")) {
                             const auto command=state.at("host_action_request").at("command").get<std::string>();
                             state.erase("host_action_request");
                             if(request.at("op")!="step" || request.at("command")!=command)
                                 throw std::runtime_error("Unsolicited host action request");
-                            auto action = WorldToolDispatch::execute(command, requestId, toolRevision);
+                            if(cancelled)throw std::runtime_error("TextWorld request cancelled");
+                            std::erase_if(observedEntities, [&](const auto& observed) {
+                                return std::none_of(entities.begin(), entities.end(), [&](const auto& current) {
+                                    return sameWorldResource(observed, current);
+                                });
+                            });
+                            auto action = WorldToolDispatch::execute(command, requestId, toolRevision, observedEntities);
                             state["feedback"] = std::move(action.at("feedback"));
                             action.erase("feedback");
+                            action.erase("message");
                             state["host_action"] = std::move(action);
+                            discardChangedCatalogPages(resourceCatalogPages);
+                            entities = resourceCatalogEntities(resourceCatalogPages);
+                            entities.insert(entities.end(), authored.begin(), authored.end());
                             if(cancelled)throw std::runtime_error("TextWorld request cancelled");
                         }
+                        projectResourceCatalogActions(state, visible, resourceCatalogPages, verbs, entities);
+                        observedEntities = std::move(entities);
                     }
                     return result;
                 }

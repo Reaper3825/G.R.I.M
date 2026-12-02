@@ -9,6 +9,7 @@ namespace GRIM::Applications {
 namespace {
 constexpr auto catalogId = "application_catalog";
 constexpr auto catalogKind = "application.catalog";
+constexpr auto applicationKind = "application";
 
 bool valid(const std::string& s, size_t limit) {
     return !s.empty() && s.size() <= limit && s.find_first_of("\r\n\0", 0, 3) == std::string::npos;
@@ -34,7 +35,7 @@ Catalog::Catalog(std::vector<Backend> backends, Launcher launcher)
 }
 MMO::ResourceDescriptor Catalog::resource(const std::string& id, const Entry& e) const {
     MMO::ResourceDescriptor r;
-    r.resource_id = id; r.kind = "application"; r.name = e.app.name; r.runtime_id = e.runtime;
+    r.resource_id = id; r.kind = applicationKind; r.name = e.app.name; r.runtime_id = e.runtime;
     r.state = {{"identity_namespace", e.app.identityNamespace}, {"native_id", e.app.nativeId},
         {"launch_kind", e.app.launchKind}, {"launch_target", e.app.launchTarget},
         {"icon", e.app.icon}, {"sources", e.sources}, {"running_state", "unknown"}};
@@ -123,7 +124,8 @@ nlohmann::json Catalog::resources(const GrimResourceQuery& query) {
         std::advance(next, query.offset);
         while (next != entries_.end() && references.size() < query.limit) {
             const auto& [id, entry] = *next++;
-            references.push_back({{"resource_id", id}, {"name", entry.app.name}, {"runtime_id", entry.runtime}});
+            references.push_back({{"resource_id", id}, {"name", entry.app.name},
+                                  {"kind", applicationKind}, {"runtime_id", entry.runtime}});
         }
         const auto nextOffset = query.offset + references.size();
         return {{"resource", root}, {"entries", std::move(references)}, {"total", entries_.size()},
@@ -154,17 +156,16 @@ nlohmann::json Catalog::request(const std::string& operation, const nlohmann::js
         return snapshot(offset, limit);
     }
     if (operation != "inspect" && operation != "launch") throw std::invalid_argument("Unknown application operation");
-    if (args.size() != (operation == "launch" ? 2 : 1) || !args.contains("resource_id") || !args.at("resource_id").is_string())
-        throw std::invalid_argument("Expected resource_id; launch also requires runtime_id");
+    const bool guarded = args.contains("runtime_id");
+    if (args.size() != (guarded ? 2 : 1) || !args.contains("resource_id") || !args.at("resource_id").is_string() ||
+        (operation == "launch" && !guarded))
+        throw std::invalid_argument("Expected resource_id and the runtime_id for a guarded operation");
     const auto id = args.at("resource_id").get<std::string>();
     const auto found = entries_.find(id);
     if (found == entries_.end()) throw std::invalid_argument("Unknown application resource; refresh discovery");
-    if (operation == "launch") {
-        if (!args.contains("runtime_id") || !args.at("runtime_id").is_number_unsigned() ||
-            args.at("runtime_id") != found->second.runtime)
-            throw std::invalid_argument("Stale application identity; inspect the current resource");
-        launcher_(found->second.app);
-    }
+    if (guarded && (!args.at("runtime_id").is_number_unsigned() || args.at("runtime_id") != found->second.runtime))
+        throw std::invalid_argument("Stale application identity; inspect the current resource");
+    if (operation == "launch") launcher_(found->second.app);
     return {{"application", resource(id, found->second)}, {"launch_requested", operation == "launch"}};
 }
 }

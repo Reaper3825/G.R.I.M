@@ -28,7 +28,7 @@ its catalog through plugin shutdown, then unloads the DLL.
   system and network application directories, with NSBundle identity and
   NSWorkspace/Launch Services activation.
 - `plugins/application_plugin/application_tools.*`: tool contracts and direct calls
-  into the plugin-owned catalog. Existing raw-text `open` and `search` behavior remains compatible.
+  into the plugin-owned catalog. The raw-text `open` and `search` handlers are retained in the plugin.
 
 No third-party discovery package is required. A future appcatalog or other
 scanner adapter can implement `Backend` without changing resource consumers.
@@ -62,31 +62,22 @@ no filesystem watcher or periodic scanning yet. Calls are synchronous and serial
 per catalog. User aliases reload from provider-owned configuration; only explicit
 user records from the legacy database are retained. Existing absolute Windows
 `.exe`, `.lnk`, `.bat` and `.cmd` alias targets appear with distinct `user.alias`
-identities. Other explicit targets still resolve through raw `open` on Windows.
+identities.
 The native Windows discovery composition includes Start Menu shortcuts and the
 old program-directory coverage without persisting automatic aliases. See
 [alias configuration and precedence](../plugins/application_plugin/README.md).
 
-## Tools
+## World verbs
 
-| Tool | JSON arguments |
-| --- | --- |
-| `applications.list` | `{}` or `{"offset":25,"limit":25}` |
-| `applications.refresh` | `{}` |
-| `applications.inspect` | `{"resource_id":"application:<id>"}` |
-| `applications.launch` | `{"resource_id":"application:<id>","runtime_id":1}` |
+The Application provider registers `applications.refresh <catalog>`,
+`applications.inspect <application>`, and `applications.launch <application>`.
+Open the catalog to browse entries and use `next <catalog>` to page. The launch
+handler receives the selected resource ID and runtime ID. Its declaration
+marks it as requiring confirmation under normal tool policy.
 
-Copy both launch IDs from the observed resource. Discovery and inspection require
-SYSTEM + FILESYSTEM. Launch also requires
-PROCESS and is marked as requiring confirmation under normal tool policy.
-Tools return a `grim-application-result` version 2 envelope with `success` and
-either `value` or `error`. Catalog values include `applications`, `complete`, and
-`errors`. List, refresh, inspect, and launch return plain resource descriptors
-with `resource_id`, `kind`, `name`, `parent_id`, `runtime_id`, and `state`.
-Listings and refresh return the first 25 entries by default. List accepts
-offset and limit (1-50), with a byte budget below the plugin result limit.
-Follow `next_offset` until null; `total` is the full catalog size. All resources
-are published regardless of pagination. A successful refresh can be incomplete;
+The provider returns a `grim-application-result` version 2 envelope with
+`success` and either `value` or `error`. A refresh returns catalog data with
+`applications`, `complete`, and `errors`. A successful refresh can be incomplete;
 inspect `complete` and `errors`.
 
 The live world automatically projects these resources into the Application room.
@@ -110,6 +101,8 @@ generation guards and atomic publication, then runs read-only native Windows
 discovery without launching apps. `tests/run_plugin_shutdown.ps1
 -BuildApplicationFixture` tests the real plugin/API/registry lifecycle with a
 fake OS backend and launcher. Linux/macOS backends need native-platform testing.
+`tests/run_plugin_shutdown.ps1 -TestApplicationTextWorld` also exercises the
+launch verb through the installed TextWorld worker and the fake launcher.
 
 Platform references:
 - https://learn.microsoft.com/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderitem
@@ -129,7 +122,11 @@ World Lab Live can open the catalog from the Application room and inspect the
 entries through Available actions. For TextWorld Play, add the Application room
 asset with its catalog container. Use `open application catalog`, then
 `examine <entry> in application catalog`. Both can request another page with
-`next <catalog>`.
+`next <catalog>`. An open page makes its application entries available as world
+entities. In Live or TextWorld Play, choose `applications.launch <application
+name>` from Available actions or type the command. The menu supplies a qualified
+`resource_id@runtime_id` reference when display names collide. If the page
+changes, reopen the catalog to get its current entries.
 
 The host callback gate blocks new dispatch during retirement and drains admitted
 calls before shutdown. The catalog checks the supplied

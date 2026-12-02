@@ -7,23 +7,20 @@
     {
       "tool_id": "profile_person",
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "osint",
       "description": "Profile a username across public sources",
       "is_informational": false,
       "needs_confirmation": true,
       "parameters": [
         {
-          "description": "{t} [--no-cache] [--verbose]",
+          "description": "<username> [--no-cache] [--verbose]",
           "name": "arguments",
           "required": true,
           "type": "string"
         }
       ],
       "short_description": "Build a public source profile for a username",
-      "usage": "profile_person {t} [--no-cache] [--verbose]",
+      "usage": "profile_person <username> [--no-cache] [--verbose]",
       "usage_type": 3
     },
     {
@@ -32,23 +29,20 @@
         "sherlock"
       ],
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "osint",
       "description": "Search public sites for a username",
       "is_informational": false,
       "needs_confirmation": true,
       "parameters": [
         {
-          "description": "{t} [--async]",
+          "description": "<username> [--async]",
           "name": "arguments",
           "required": true,
           "type": "string"
         }
       ],
       "short_description": "Search public websites for accounts matching a username",
-      "usage": "sherlock_sweep {t} [--async]",
+      "usage": "sherlock_sweep <username> [--async]",
       "usage_type": 3
     },
     {
@@ -57,46 +51,39 @@
         "osint"
       ],
       "argument_format": "raw_text",
-      "bindings": {
-        "o": "o",
-        "t": "t"
-      },
       "category": "osint",
       "description": "Read a username report and optionally export it",
       "is_informational": false,
       "needs_confirmation": true,
       "parameters": [
         {
-          "description": "{t} [--export {o}]",
+          "description": "<username> [--export <path>]",
           "name": "arguments",
           "required": true,
           "type": "string"
         }
       ],
       "short_description": "Read a username report and optionally export findings",
-      "usage": "osint_report {t} [--export {o}]",
+      "usage": "osint_report <username> [--export <path>]",
       "usage_type": 3
     },
     {
       "tool_id": "osint_status",
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "osint",
       "description": "Read scan status and consume completed results",
       "is_informational": false,
       "needs_confirmation": true,
       "parameters": [
         {
-          "description": "[{t}]",
+          "description": "[<username>]",
           "name": "arguments",
           "required": false,
           "type": "string"
         }
       ],
       "short_description": "Check scan status and collect completed scan results",
-      "usage": "osint_status [{t}]",
+      "usage": "osint_status [<username>]",
       "usage_type": 3
     },
     {
@@ -113,45 +100,39 @@
     {
       "tool_id": "osint_scan_secrets",
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "osint",
       "description": "Scan discovered URLs for exposed sensitive data",
       "is_informational": false,
       "needs_confirmation": true,
       "parameters": [
         {
-          "description": "{t}",
+          "description": "<username>",
           "name": "arguments",
           "required": true,
           "type": "string"
         }
       ],
       "short_description": "Scan discovered web addresses for exposed sensitive information",
-      "usage": "osint_scan_secrets {t}",
+      "usage": "osint_scan_secrets <username>",
       "usage_type": 3
     },
     {
       "tool_id": "osint_show_secrets",
       "argument_format": "raw_text",
-      "bindings": {
-        "t": "t"
-      },
       "category": "osint",
       "description": "Read discovered sensitive data for a username",
       "is_informational": true,
       "needs_confirmation": false,
       "parameters": [
         {
-          "description": "{t} [--severity <level>]",
+          "description": "<username> [--severity <level>]",
           "name": "arguments",
           "required": true,
           "type": "string"
         }
       ],
       "short_description": "Read sensitive information findings for a selected username",
-      "usage": "osint_show_secrets {t} [--severity <level>]",
+      "usage": "osint_show_secrets <username> [--severity <level>]",
       "usage_type": 3
     }
   ]

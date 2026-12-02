@@ -478,7 +478,7 @@ invoked. This service is independent of the Play UI.
 
 #### Deeper tool inspection
 
-Clients send only current Model tool IDs in `catalog_tools`. Virtual entries are
+Clients send only current model-facing resource verb IDs in `catalog_tools`. Virtual entries are
 identified by catalog entity ID plus canonical tool ID. They are not authored or
 compiled world entities and are never saved as world facts. A fresh roster supplies
 the available-command picker; full tool metadata remains in the host until needed.
@@ -491,15 +491,11 @@ the available-command picker; full tool metadata remains in the host until neede
 - Closed catalogs and catalogs in other rooms expose no entries. Closing a
   catalog removes both bare and scoped deeper-inspection access immediately.
 
-The worker anchors each virtual inspection to native examination of its accessible
-open catalog. The host then calls `getTool(tool_id)` and rechecks canonical identity,
-Model classification, and Loaded status. `state.tool_details` and readable feedback
-contain full description, usage, and named argument documentation. Bindings,
-provider internals, and execution statistics remain excluded. Changes are visible
-immediately; removed, reclassified, or unloaded entries report unavailability.
-Unknown explicit entries receive the same response without disclosing metadata.
-Previously known bare names remain resolvable after removal, while the live picker
-excludes them. Inspection never executes a tool.
+The worker anchors each virtual inspection to native examination of its open
+catalog. The host checks that the canonical ID identifies a registered Model
+resource verb. Readable feedback and `state.tool_details` describe the verb, its
+accepted entity kind, its preconditions, and its confirmation policy. Removed,
+reclassified, or unloaded entries report unavailability.
 
 Provider metadata and native container state participate in environment/witness
 identity; live registry data remains observation data, not Goal evidence. Saved
@@ -511,20 +507,19 @@ an additional worker round trip.
 
 ### Host tool actions in Play
 
-World Lab gets executable action IDs and catalog entries from the model tools
-in `ToolRegistry`. Enter the canonical tool ID followed by its arguments.
-JSON tools accept a JSON arguments object. A bare JSON tool ID supplies `{}`.
+Provider registrations supply the resource verbs. Play offers commands in the
+form `<verb> <entity name>`. Use the offered `resource_id@runtime_id` reference
+when names collide. The provider receives the bound entity's handler arguments.
 
-```text
-ui.list
-ui.inspect {"panel_id":"settings"}
-ui.show {"panel_id":"settings","expected_runtime_id":42}
-ui.hide {"panel_id":"settings","expected_runtime_id":42}
-```
+An open, accessible Application Catalog page exposes application entities for
+`applications.inspect` and `applications.launch`. The visible catalog itself
+supports `applications.refresh`.
 
-Use the panel ID returned by the UI plugin's `ui.list`. Show and hide can also
-take the listed runtime ID to guard against a replacement panel. The UI plugin
-handles request completion.
+An authored entity with a `ui.panel` resource binding exposes `ui.inspect`,
+`ui.show`, `ui.hide`, and `ui.bring_to_front` while it is visible in the
+current room. For example, select `ui.hide Settings panel` from Available
+actions when that entity is in scope. The UI provider applies the operation
+to the panel's recorded runtime identity.
 
 The client matches the worker request to the submitted command and invokes the
 canonical tool at the advertised registry revision. World Lab tracks action
@@ -680,37 +675,28 @@ when leaving and returning to the live view. Use Fit to reframe the map after re
 The bottom resource viewer uses a second, vertical `UISplitPane`: drag its divider
 up or down to adjust its height, or right-click to restore the default height.
 
-The live viewer consumes provider-owned resource descriptors alongside tools.
-All nine standard panels appear as resources in the UI provider room after
-host factory creation: console, settings, training_control, data_hub, storage,
-calendar, geospatial, physical_environment, and digital_environment. Their
-references use the `panel:` prefix, such as `panel:calendar`.
-Hidden panels remain registered objects; hiding does not destroy a resource.
-
-Enter the UI provider room, use `resources` or `look`, then
-`inspect-resource panel:calendar` to read its current state, runtime ID,
-and provider generation. Panel control uses the existing UI tools. The action
-dropdown includes resource inspection.
-The canvas shows the resource under its provider without requiring `ui.list`.
+The live viewer reads panel resources from their owning providers. Panel
+references use the `panel:` prefix, such as `panel:calendar`. Hidden panels
+remain discoverable. Enter the owning provider's room and use
+`inspect-resource panel:calendar` to see its current state and available panel
+verbs.
 
 Resource revisions and room observations update as the actual panel changes.
 Mouse changes are sampled each UI frame and may reach the live view on its next
 update. Tool registry revisions remain independent. Unloading the provider removes
 its resources; reloading preserves the stable reference with a new runtime ID.
-Dynamic surfaces, OSINT panels, widgets, and authored TextWorld episodes have
-not migrated. Reloading the UI provider also recreates the training panel that
-contains this viewer. Reopen World Lab after reload; its manual session restarts.
-Provider unload removes the standard UI panels, so reload must be triggered
-through host/plugin management rather than a removed panel.
+Play binds authored panel entities to published resources at run time. A panel
+without a published resource remains a native world object. The panel owner
+controls its lifecycle, and UI Plugin reload updates the registered verbs.
 
 ### Live inventory tool catalog
-The live session carries a Tool catalog (tool_catalog) in its inventory from startup. Use inventory, open tool_catalog, and close tool_catalog from any room. An open catalog lists all loaded model-facing tools across providers and enables inspect <tool_id> for their contracts. Its contents refresh with registry changes; navigation and provider unload do not remove the carried catalog. Room-local tools remain separate. Catalog inspection does not execute tools. This inventory belongs to the live session, independently of authored TextWorld episodes.
+The live session carries a Tool catalog (tool_catalog) in its inventory from startup. Use inventory, open tool_catalog, and close tool_catalog from any room. An open catalog lists the registered model-facing resource verbs across providers and enables inspect <tool_id> for their contracts. Its contents refresh with registry changes; navigation and provider unload do not remove the carried catalog. Room-local tools remain separate. Catalog inspection does not execute tools. This inventory belongs to the live session, independently of authored TextWorld episodes.
 
 ### Application provider resources
 
 API v3.18 lets the Application plugin opt into native application discovery.
 Its discovered applications appear as resources in its provider room after commit;
 `applications.refresh` updates them and provider unload removes them. The carried
-tool catalog exposes applications.list/refresh/inspect/launch. The live viewer
-continues to inspect resources rather than execute production tool handlers.
+tool catalog exposes the application refresh, inspect, and launch verbs. Live
+dispatches them against visible entities in the Application room.
 See [Application discovery](APPLICATION_DISCOVERY.md) for architecture and coverage.
