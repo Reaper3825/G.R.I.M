@@ -115,7 +115,7 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
     }
     nlohmann::json result;
     try {
-        result = owner->native->invokeTool(id, arguments, options.wait_for_completion);
+        result = owner->native->invokeTool(entry->local_id, arguments, options.wait_for_completion);
     } catch (const std::exception& error) {
         result = makeToolResult(false, "[Error] Exception while running command: " + name + ": " + error.what(),
                                 "ERR_CMD_EXCEPTION", "");

@@ -85,11 +85,11 @@ PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const std::string_view id(tool_id);
     if (id == "profile_person") return handleProfilePerson(request, nullptr);
     if (id == "sherlock_sweep") return handleSherlockSweep(request, nullptr);
-    if (id == "osint_report") return handleOsintReport(request, nullptr);
-    if (id == "osint_status") return handleOsintStatus(request, nullptr);
-    if (id == "osint_clear_cache") return handleOsintClearCache(request, nullptr);
-    if (id == "osint_scan_secrets") return handleOsintScanSecrets(request, nullptr);
-    if (id == "osint_show_secrets") return handleOsintShowSecrets(request, nullptr);
+    if (id == "report") return handleOsintReport(request, nullptr);
+    if (id == "status") return handleOsintStatus(request, nullptr);
+    if (id == "clear_cache") return handleOsintClearCache(request, nullptr);
+    if (id == "scan_secrets") return handleOsintScanSecrets(request, nullptr);
+    if (id == "show_secrets") return handleOsintShowSecrets(request, nullptr);
     return {GRIM_ERROR_NOT_FOUND};
 }
 

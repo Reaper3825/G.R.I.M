@@ -1,6 +1,12 @@
-# G.R.I.M Plugin API v28.0
+# G.R.I.M Plugin API v29.0
 
-API version **28.0.0**
+API version **29.0.0**
+
+Version 29 makes the host qualify provider tool IDs. Each manifest declares a
+`tool_namespace` once and lists local `tool_id` values. The registry publishes
+IDs such as `schedule.cancel` and dispatches `cancel` to the Schedule DLL.
+Rebuild the host and plugins together with their matching manifests. The loader
+rejects version 28 manifests.
 
 Version 28 moves provider resources to the optional `grim_plugin_read_resources`
 export. The loader reads the initial discovery snapshot after initialization.
@@ -108,14 +114,20 @@ existing service offsets at the time.
 See [generic UI operations](#generic-ui-operations-v38).
 
 Place a UTF-8 `<library-stem>.tools.json` beside each provider library. The
-loader expects `schema_version: 2`, the packed integer `api_version` (1835008
-for 28.0.0), the provider name and version in `provider` and `version`, and a
-`tools` array. A provider with tools exports `grim_plugin_dispatch_tool`.
+loader expects `schema_version: 2`, the packed integer `api_version` (1900544
+for 29.0.0), `provider`, `tool_namespace`, `version`, and a `tools` array.
+A provider with tools exports `grim_plugin_dispatch_tool`.
 See [Application's manifest](../plugins/application_plugin/application_plugin.tools.json)
 for raw text and JSON tool declarations.
 
-The loader passes the manifest's canonical `tool_id` to the dispatcher. Each
-tool declares an `argument_format` of `raw_text` or
+The host joins `tool_namespace` and `tool_id` with a dot. The namespace is
+unique among loaded providers. Each segment starts with a lowercase ASCII
+letter and can contain lowercase letters, digits, and underscores. Local IDs
+can have multiple segments, such as `stream.start` under `voice`. The dispatcher
+receives the local ID. Global lookups and World Lab commands use the qualified
+ID. Explicit aliases remain available through ordinary registry dispatch.
+Use the local ID in a manifest usage template and the host will qualify it for
+display. Each tool declares an `argument_format` of `raw_text` or
 `json`. JSON tools provide an `argument_schema` object. `display_name` defaults
 to the tool ID, `version` to the manifest version, and `usage_type` to `Model`.
 
@@ -186,7 +198,8 @@ A Model tool can opt into World Lab with `world_argument_type`. The canonical
 
 `entity` requires a `resource_binding`. `none` and `value` require its omission.
 Tools that omit both fields use ordinary registry dispatch. Value verbs may set
-`usage` to show a specific placeholder, such as `calculate <expression>`.
+`usage` to show a specific placeholder, such as `calculate <expression>`, which
+the host presents as `calculator.calculate <expression>`.
 Set `world_value_optional` to `true` on a `value` verb that accepts a bare
 invocation. An omitted value delivers empty text or `{}`, according to the
 provider's argument format. Both the bare command and the value template are
@@ -511,8 +524,7 @@ plugins register or unload.
 `filesystem_plugin` owns the `ls`, `mkdir`, and `rm`
 tools. It registers one atomic batch with path parameters, usage,
 and informational/confirmation metadata. It uses no
-host globals or imported host symbols. `clean` and `help` are provided by the
-separate `utility_plugin`.
+host globals or imported host symbols.
 
 On load, the plugin captures the process working directory as its base for
 relative paths. It publishes that path in the `working_directory` resource of
@@ -535,7 +547,7 @@ removal, resource updates, failed replacement, reload, and plugin folder removal
 
 ### Native calculator plugin
 
-`calculator_plugin` registers its expression evaluator as the `calculate`
+`calculator_plugin` registers its expression evaluator as the `calculator.calculate`
 world value verb.
 
 The result includes a human-readable message and a payload containing
@@ -547,29 +559,22 @@ non-finite results, and keeps C++ parser exceptions within the plugin boundary.
 See the [calculator plugin instructions](../plugins/README.md#calculator-plugin)
 for the standalone build and DLL ABI and manifest tests.
 
-### Utility migration and compatibility boundary
-
-`utility_plugin` registers the response-only `clean` and static `help` handlers
-as no-argument world verbs with their original provider results.
+### Retired host tools and compatibility boundary
 
 The later retirement of AI/NLP/admin agent registrations removes `ai_backend`
 and the historical `reloadnlp` entry from static help. The eleven retained
 handlers and their possible host uses are documented in
 [Retired agent tools](RETIRED_AGENT_TOOLS.md); they are not pending plugin migrations.
 
-The optional `-UtilityPluginDirectory` argument to `tests/run_plugin_shutdown.ps1`
-tests exact result compatibility through the real DLL/API/registry and removal
-of the deployed plugin folder. See the
-[utility plugin instructions and remaining host boundaries](../plugins/README.md#utility-plugin).
 Tools requiring live host state remain built-in until the API can preserve their
 full behavior; stub or partial services are not used as migration substitutes.
 
 ### Application/browser migration (v3.1)
 
-`application_plugin` owns `applications.open` and `search`. The plugin preserves the former
+`application_plugin` owns `applications.open` and `applications.search`. The plugin preserves the former
 handlers' argument handling, Google URL construction, success/failure messages,
 error codes, categories, voice, colors, and informational/confirmation flags.
-`applications.open` keeps raw arguments, and `search` trims surrounding
+`applications.open` keeps raw arguments, and `applications.search` trims surrounding
 whitespace. Both are value verbs. Console callers can use the `open` alias.
 Non-Windows builds return the original stub responses.
 

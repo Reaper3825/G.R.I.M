@@ -327,15 +327,8 @@ class Session:
         return None
 
     def is_host_tool_action(self, command, host_tools):
-        verb, *arguments = re.split(r"[ \t]+", command, maxsplit=1)
-        if verb not in host_tools:
-            return False
-        if verb == "open":
-            target = " ".join((arguments[0] if arguments else "").casefold().split()).removeprefix("the ")
-            if any(target == " ".join(self.entity_names[ident].casefold().split())
-                   for ident in self.open_providers):
-                return False
-        return True
+        verb = re.split(r"[ \t]+", command, maxsplit=1)[0]
+        return verb in host_tools
 
     def canonical_tool_id(self, target):
         if target in self.known_catalog_tools:
@@ -428,8 +421,8 @@ class Session:
         need(isinstance(roster, list) and all(isinstance(tool_id, str) and tool_id and
              not any(c in tool_id for c in "\r\n\x00") for tool_id in roster), "Invalid catalog tool roster")
         host_tools = request.get("host_action_tools", [])
-        need(isinstance(host_tools, list) and all(isinstance(tool_id, str) and tool_id and
-             not any(c.isspace() or c == "\x00" for c in tool_id) for tool_id in host_tools),
+        need(isinstance(host_tools, list) and all(isinstance(tool_id, str) and
+             re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", tool_id) for tool_id in host_tools),
              "Invalid host action tool roster")
         host_tools = set(host_tools)
         if op in ("compile", "validate"):

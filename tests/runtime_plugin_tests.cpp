@@ -67,7 +67,7 @@ void runRuntimePluginTests(const std::filesystem::path& memoryDirectory) {
     check(registry.invoke("memory.retrieve", R"({"prompt":"blue","nlp_category":"","limit":0})").at("status") == "failed",
           "Invalid retrieval limit was accepted");
 
-    const auto remembered = GRIM::WorldLab::WorldToolDispatch::execute("remember my color is blue", 1, registry.version());
+    const auto remembered = GRIM::WorldLab::WorldToolDispatch::execute("memory.remember my color is blue", 1, registry.version());
     check(remembered.at("status") == "completed" && remembered.at("message") == "[Memory] Remembered: my color is blue", "Remember failed");
     check(recall("my color").at("status") == "failed", "Remembered record was committed before retrieval");
     check(recall("blue").at("message") == "[Memory] recent blue fact", "Short-term recall failed");

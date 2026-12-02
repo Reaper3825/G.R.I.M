@@ -31,7 +31,7 @@ ProviderRegistry::CallGate::ActiveCall::~ActiveCall() {
     if (--gate_.active == 0) gate_.idle.notify_all();
 }
 
-nlohmann::json ProviderRegistry::NativeState::invokeTool(const std::string& id,
+nlohmann::json ProviderRegistry::NativeState::invokeTool(const std::string& localId,
                                                         const std::string& arguments,
                                                         bool waitForCompletion) {
     CallGate::ActiveCall active(gate, CallGate::ActiveCall::Kind::Dispatch);
@@ -39,7 +39,7 @@ nlohmann::json ProviderRegistry::NativeState::invokeTool(const std::string& id,
 
     const GrimToolCall call{.arguments = arguments.c_str(), .arguments_size = arguments.size(),
                             .wait_for_completion = waitForCompletion ? 1u : 0u};
-    const auto reply = dispatch(id.c_str(), &call);
+    const auto reply = dispatch(localId.c_str(), &call);
     // Release the buffer through the DLL before the active call ends.
     const std::unique_ptr<const char, decltype(reply.release)> bytes(reply.release ? reply.json : nullptr,
                                                                      reply.release);
@@ -106,7 +106,10 @@ void ProviderRegistry::prepareTools(ProviderRecord& record, std::vector<ToolDesc
         if (!validToolUsage(desc.usage_type) || !validWorldVerb(desc) ||
             !validToolShortDescription(desc.short_description))
             throw std::invalid_argument("Invalid tool metadata");
-        auto entry = std::make_shared<ToolRegistry::Entry>(ToolRegistry::Entry{std::move(desc), record.descriptor});
+        const auto& toolNamespace = record.descriptor->tool_namespace;
+        auto localId = toolNamespace.empty() ? desc.tool_id : desc.tool_id.substr(toolNamespace.size() + 1);
+        auto entry = std::make_shared<ToolRegistry::Entry>(
+            ToolRegistry::Entry{std::move(desc), record.descriptor, std::move(localId)});
         const auto& id = entry->descriptor.tool_id;
         if (!record.tools.try_emplace(id, entry).second)
             throw std::invalid_argument("Duplicate tool ID: " + id);
@@ -127,6 +130,9 @@ void ProviderRegistry::validateNativeCandidateLocked(const ProviderRecord& candi
         throw std::runtime_error("Duplicate provider name: " + candidate.descriptor->name);
     auto tools = tools_.tool_index_;
     for (const auto& [name, staged] : records_) {
+        if (!candidate.descriptor->tool_namespace.empty() &&
+            staged->descriptor->tool_namespace == candidate.descriptor->tool_namespace)
+            throw std::runtime_error("Duplicate tool namespace: " + candidate.descriptor->tool_namespace);
         if (staged->native && !staged->published) {
             for (const auto& [id, tool] : staged->tools) tools.emplace(id, tool.get());
         }

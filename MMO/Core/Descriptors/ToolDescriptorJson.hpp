@@ -110,6 +110,7 @@ inline void to_json(nlohmann::json& j, const RegisteredTool& tool) {
     j["provider_path"] = tool.provider.path;
     j["provider_version"] = tool.provider.version;
     j["provider_api_version"] = tool.provider.api_version;
+    if (!tool.provider.tool_namespace.empty()) j["provider_tool_namespace"] = tool.provider.tool_namespace;
 }
 inline void from_json(const nlohmann::json& j, RegisteredTool& tool) {
     from_json(j, static_cast<ToolDescriptor&>(tool));
@@ -119,5 +120,6 @@ inline void from_json(const nlohmann::json& j, RegisteredTool& tool) {
     j.at("provider_path").get_to(tool.provider.path);
     tool.provider.version = j.value("provider_version", std::string{});
     tool.provider.api_version = j.value("provider_api_version", uint32_t{});
+    tool.provider.tool_namespace = j.value("provider_tool_namespace", std::string{});
 }
 }

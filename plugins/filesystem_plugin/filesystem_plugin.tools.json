@@ -1,7 +1,8 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Filesystem Plugin",
+  "tool_namespace": "filesystem",
   "version": "1.0.0",
   "tools": [
     {
@@ -13,7 +14,10 @@
       "needs_confirmation": false,
       "short_description": "List entries inside the current working directory",
       "usage": "ls",
-      "usage_type": 2
+      "usage_type": 2,
+      "aliases": [
+        "ls"
+      ]
     },
     {
       "tool_id": "mkdir",
@@ -32,7 +36,10 @@
       ],
       "short_description": "Create a new directory within an existing parent",
       "usage": "mkdir <path>",
-      "usage_type": 2
+      "usage_type": 2,
+      "aliases": [
+        "mkdir"
+      ]
     },
     {
       "tool_id": "rm",
@@ -51,7 +58,10 @@
       ],
       "short_description": "Remove one file or empty directory without recursion",
       "usage": "rm <path>",
-      "usage_type": 2
+      "usage_type": 2,
+      "aliases": [
+        "rm"
+      ]
     }
   ]
 }

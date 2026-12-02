@@ -121,12 +121,12 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall* request) {
     if (!tool_id) return {GRIM_ERROR_INVALID_PARAM};
     const std::string_view id(tool_id);
-    if (id == "ui.list") return call<GRIM_UI_LIST>(request, nullptr);
-    if (id == "ui.inspect") return call<GRIM_UI_INSPECT>(request, nullptr);
-    if (id == "ui.show") return call<GRIM_UI_SHOW>(request, nullptr);
-    if (id == "ui.hide") return call<GRIM_UI_HIDE>(request, nullptr);
-    if (id == "ui.bring_to_front") return call<GRIM_UI_BRING_TO_FRONT>(request, nullptr);
-    if (id == "ui.poll") return call<GRIM_UI_POLL>(request, nullptr);
+    if (id == "list") return call<GRIM_UI_LIST>(request, nullptr);
+    if (id == "inspect") return call<GRIM_UI_INSPECT>(request, nullptr);
+    if (id == "show") return call<GRIM_UI_SHOW>(request, nullptr);
+    if (id == "hide") return call<GRIM_UI_HIDE>(request, nullptr);
+    if (id == "bring_to_front") return call<GRIM_UI_BRING_TO_FRONT>(request, nullptr);
+    if (id == "poll") return call<GRIM_UI_POLL>(request, nullptr);
     return {GRIM_ERROR_NOT_FOUND};
 }
 

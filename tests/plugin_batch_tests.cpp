@@ -15,8 +15,8 @@ struct BatchObserver : GRIM::MMO::ToolRegistryListener {
     void onToolRegistered(const std::string&) override {
         auto& tools = GRIM::MMO::ToolRegistry::instance();
         const auto providers = GRIM::MMO::ProviderRegistry::instance().snapshot();
-        complete = tools.invoke("Declared-alpha", "").at("status") == "completed" &&
-                   tools.isRegistered("Declared-alpha-extra") &&
+        complete = tools.invoke("alpha.run", "").at("status") == "completed" &&
+                   tools.isRegistered("alpha.extra") &&
                    providers.resourceCount() == 2;
     }
     void onToolUnregistered(const std::string&) override {}
@@ -38,6 +38,7 @@ void runPluginBatchTests(const std::filesystem::path& variants, const std::files
         if (provider) {
             manifest["provider"] = provider;
             if (!keepTools) manifest["tools"] = nlohmann::json::array();
+            if (!keepTools) manifest["tool_namespace"] = stem;
         }
         std::ofstream(folder / (stem + ".tools.json")) << manifest;
     };
@@ -72,7 +73,7 @@ void runPluginBatchTests(const std::filesystem::path& variants, const std::files
     const auto startup = providers.startupProviders();
     check(startup.size() == 2 && startup[1].name == "Batch beta",
           "Startup roster omitted the tool-less provider or included a rejected provider");
-    const auto instance = registry.getTool("Declared-alpha")->provider.instance;
+    const auto instance = registry.getTool("alpha.run")->provider.instance;
     check(PluginManager::loadBatch(root).status == Status::AlreadyStarted, "Startup batch ran twice");
     PluginAPI::dispatchSystemTick(0, 0);
     check(GRIM::MMO::ProviderRegistry::instance().snapshot().resourceCount() == 4,
@@ -86,14 +87,14 @@ void runPluginBatchTests(const std::filesystem::path& variants, const std::files
 
     install("new", "alpha");
     PluginManager::loadBatch(root);
-    check(registry.getTool("Declared-alpha")->provider.instance != instance &&
-          registry.invoke("Declared-alpha", "").at("message") == "new-result",
+    check(registry.getTool("alpha.run")->provider.instance != instance &&
+          registry.invoke("alpha.run", "").at("message") == "new-result",
           "New host lifecycle retained a stale plugin instance");
     std::vector<GRIM::MMO::ProviderUpdate> updates;
     auto feed = providers.subscribeProviderUpdates(providers.startupProviders(), [&](auto batch) {
         updates = std::move(batch);
     });
-    auto tool = registry.getTool("Declared-alpha").value();
+    auto tool = registry.getTool("alpha.run").value();
     tool.description = "Updated fixture description";
     const auto resourceVersion = providers.resources().version();
     check(registry.updateMetadata(tool), "Fixture tool metadata update failed");
@@ -122,7 +123,7 @@ void runPluginBatchTests(const std::filesystem::path& variants, const std::files
         const auto network = registry.getTool("networktest");
         check(osint && network && osint->provider.type == GRIM::MMO::ToolProviderType::Plugin &&
               osint->parameters.size() == 1 && !network->description.empty(), "Standalone plugin metadata did not load");
-        check(registry.resolveAlias("osint") == std::optional<std::string>("osint_report"), "Standalone plugin alias missing");
+        check(registry.resolveAlias("osint") == std::optional<std::string>("osint.report"), "Standalone plugin alias missing");
         check(!registry.isRegistered("osint_show_ui"), "OSINT published a retired UI tool");
         PluginManager::shutdownBatch();
         check(registry.toolCount() == baseline, "Standalone unload retained tools");

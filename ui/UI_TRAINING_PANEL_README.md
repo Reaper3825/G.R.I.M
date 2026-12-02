@@ -49,9 +49,8 @@ inferred. It does not edit registrations, dispatch commands, or populate World
 Lab objects. The World Lab TextWorld Actions catalog remains separate.
 
 Filesystem commands (`pwd`, `cd`, `ls`, `mkdir`,
-and `rm`) are supplied by the separately deployed **Filesystem Plugin**. The
-`clean` and `help` commands are supplied by the **Utility Plugin**, retaining
-their original responses. `open` and `search` come from the **Application Plugin**
+and `rm`) are supplied by the separately deployed **Filesystem Plugin**.
+`open` and `search` come from the **Application Plugin**
 using the host's API v3.1 error catalog and OS opener.
 `list_tools`, `tool_info`, and `tool_stats` come from the **Tool Inspection Plugin**
 using API v3.2 read-only metadata snapshots. The redundant Aliases plugin has

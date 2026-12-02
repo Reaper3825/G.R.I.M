@@ -6,10 +6,9 @@
 using Json=nlohmann::json;
 static std::vector<std::string> notifications;
 static Json invoke(const std::string& operation, Json args) {
-    const auto id = "schedule." + operation;
     const auto payload = args.dump();
     GrimToolCall request{sizeof(GrimToolCall), payload.data(), payload.size()};
-    const auto reply = grim_plugin_dispatch_tool(id.c_str(), &request);
+    const auto reply = grim_plugin_dispatch_tool(operation.c_str(), &request);
     assert(reply.delivery == GRIM_OK && reply.json && reply.release);
     const std::unique_ptr<const char, decltype(reply.release)> bytes(reply.json, reply.release);
     return Json::parse(bytes.get(), bytes.get() + reply.size).at("payload");

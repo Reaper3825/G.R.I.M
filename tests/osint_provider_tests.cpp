@@ -11,7 +11,7 @@ extern "C" GrimResult grim_plugin_init(const GrimPluginAPI*, GrimPluginHandle);
 extern "C" void grim_plugin_shutdown();
 extern "C" GrimToolReply grim_plugin_dispatch_tool(const char*, const GrimToolCall*);
 namespace {
-constexpr const char* tools[] = {"profile_person", "sherlock_sweep", "osint_report", "osint_status", "osint_clear_cache", "osint_scan_secrets", "osint_show_secrets"};
+constexpr const char* tools[] = {"profile_person", "sherlock_sweep", "report", "status", "clear_cache", "scan_secrets", "show_secrets"};
  std::atomic<int> runs{0};
 std::atomic<bool> block{false},entered{false}; bool success;std::string output,message;
 void check(bool value,const char* text){if(!value)throw std::runtime_error(text);}

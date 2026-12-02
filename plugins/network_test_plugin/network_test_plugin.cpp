@@ -659,8 +659,8 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall* request) {
     if (!tool_id) return {GRIM_ERROR_INVALID_PARAM};
     const std::string_view id(tool_id);
-    if (id == "networktest") return networkTestHandler(request, nullptr);
-    if (id == "networktest_stop") return networkTestStopHandler(request, nullptr);
+    if (id == "run") return networkTestHandler(request, nullptr);
+    if (id == "stop") return networkTestStopHandler(request, nullptr);
     return {GRIM_ERROR_NOT_FOUND};
 }
 

@@ -60,7 +60,7 @@ void runToolInspectionPluginTests(const std::filesystem::path& pluginDirectory) 
     matches(invoke("tool_info"), false, "[Error] Usage: tool_info <command_name>", "ERR_NO_ARGUMENT");
     matches(invoke("tool_info", "missing"), false, "[Error] Tool not found: missing", "ERR_NOT_FOUND");
     matches(invoke("list_tools", "missing"), false, "[Error] No tools in category: missing", "ERR_NO_CATEGORY");
-    for (const auto* command : {"list_tools", "tool_info list_tools", "tool_stats 1"}) {
+    for (const auto* command : {"tool_inspection.list_tools", "tool_inspection.tool_info list_tools", "tool_inspection.tool_stats 1"}) {
         const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1, registry.version());
         check(result.at("status") == "completed" &&
               nlohmann::json::parse(result.at("feedback").get<std::string>()).at("message") == result.at("message"),

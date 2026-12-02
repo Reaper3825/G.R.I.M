@@ -1,5 +1,6 @@
 #pragma once
 #include "world_action_binding.hpp"
+#include "world_application_feedback.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/ToolResultJson.hpp"
 
@@ -67,6 +68,8 @@ public:
         output["feedback"] = payload.empty() && output["message"] != ""
             ? MMO::formatToolResult(nlohmann::json{{"message", output["message"]}})
             : MMO::formatToolResult(payload);
+        if (auto modelFeedback = modelApplicationToolFeedback(payload))
+            output["model_feedback"] = std::move(*modelFeedback);
         return output;
     }
 };

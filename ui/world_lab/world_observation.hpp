@@ -1,4 +1,5 @@
 #pragma once
+#include "world_application_feedback.hpp"
 #include "world_resource_actions.hpp"
 #include <map>
 #include <set>
@@ -128,10 +129,13 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
         if (result.data.is_object()) {
             result.data["entity_id"] = entity;
             if (action.operation == GRIM_RESOURCE_OPEN) {
-                appendCatalogPageGuidance(result, visible.at(entity).get<std::string>(), "examine");
+                const auto& name = visible.at(entity).get_ref<const std::string&>();
+                state["model_feedback"] = modelApplicationCatalogFeedback(result.data, name);
+                appendCatalogPageGuidance(result, name, "examine");
                 pages.insert_or_assign(entity, result.data);
                 state["resource_catalog"] = std::move(result.data);
             } else {
+                state["model_feedback"] = modelApplicationCatalogFeedback(result.data, {});
                 state["resource_inspection"] = std::move(result.data);
             }
         } else {
@@ -144,6 +148,18 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
     }
 
     return visible;
+}
+
+inline void applyHostActionObservation(nlohmann::json& state, nlohmann::json action) {
+    state["feedback"] = std::move(action.at("feedback"));
+    state.erase("model_feedback");
+    if (const auto found = action.find("model_feedback"); found != action.end()) {
+        state["model_feedback"] = std::move(*found);
+        action.erase(found);
+    }
+    action.erase("feedback");
+    action.erase("message");
+    state["host_action"] = std::move(action);
 }
 
 inline void projectResourceCatalogActions(nlohmann::json& state, const nlohmann::json& visible,

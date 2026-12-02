@@ -1,11 +1,12 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Network Test Plugin",
+  "tool_namespace": "network_test",
   "version": "1.0.0",
   "tools": [
     {
-      "tool_id": "networktest",
+      "tool_id": "run",
       "argument_format": "raw_text",
       "category": "network",
       "description": "Start a network stress test",
@@ -20,19 +21,25 @@
         }
       ],
       "short_description": "Start a network load test against selected targets",
-      "usage": "networktest <host> <port> [options...]",
-      "usage_type": 3
+      "usage": "run <host> <port> [options...]",
+      "usage_type": 3,
+      "aliases": [
+        "networktest"
+      ]
     },
     {
-      "tool_id": "networktest_stop",
+      "tool_id": "stop",
       "argument_format": "raw_text",
       "category": "network",
       "description": "Stop the current network stress test",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Stop the currently running network load test",
-      "usage": "networktest_stop",
-      "usage_type": 3
+      "usage": "stop",
+      "usage_type": 3,
+      "aliases": [
+        "networktest_stop"
+      ]
     }
   ]
 }

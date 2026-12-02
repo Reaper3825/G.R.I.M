@@ -17,8 +17,8 @@ namespace {
 grim::PluginHost host={};
 std::mutex operationMutex;
 bool configured=false, tts=false;
-const char* ids[]={"voice.status","voice.configure","voice.capture","voice.stream.start","voice.stream.stop",
- "voice.tts.start","voice.speak","voice.play","voice.stop","voice.precache","voice.wake.start","voice.wake.stop","voice.devices","voice.synthesize","voice.cache.status"};
+const char* ids[]={"status","configure","capture","stream.start","stream.stop",
+ "tts.start","speak","play","stop","precache","wake.start","wake.stop","devices","synthesize","cache.status"};
 nlohmann::json status() {
  auto result=VoiceRuntime::snapshot();
  result["configured"]=configured; result["streaming"]=VoiceStream::isRunning();
@@ -43,7 +43,7 @@ GrimToolReply call(const GrimToolCall* request, const char* toolId) {
   auto args=request->arguments_size ? nlohmann::json::parse(request->arguments,request->arguments+request->arguments_size) : nlohmann::json::object();
   if(!args.is_object()) throw std::invalid_argument("Expected JSON object");
   const std::string op=toolId;
-  if(op=="voice.configure") {
+  if(op=="configure") {
    const auto root=std::filesystem::path(args.at("root").get<std::string>());
    if(!root.is_absolute() || !std::filesystem::is_directory(root)) throw std::invalid_argument("root must name an existing absolute directory");
    if(!args.contains("voice")) args["voice"]=nlohmann::json::object();
@@ -51,16 +51,16 @@ GrimToolReply call(const GrimToolCall* request, const char* toolId) {
    if(!args["voice"].is_object() || !args["whisper"].is_object()) throw std::invalid_argument("voice and whisper must be objects");
    if(configured) stop();
    VoiceRuntime::config=args; configured=true;
-  } else if(op=="voice.stop") stop();
-  else if(op=="voice.stream.stop") VoiceStream::stop();
-  else if(op=="voice.wake.stop") WakeVoice::stop();
-  else if(op!="voice.status") {
+  } else if(op=="stop") stop();
+  else if(op=="stream.stop") VoiceStream::stop();
+  else if(op=="wake.stop") WakeVoice::stop();
+  else if(op!="status") {
    if(!configured) throw std::runtime_error("Configure voice before starting audio or models");
-   if(op=="voice.devices") {
+   if(op=="devices") {
     detail=nlohmann::json::array();
     for(const auto& device:Audio::listDevices()) detail.push_back({{"name",device.name},{"default",device.isDefault},{"input",device.isInput},{"output",device.isOutput}});
-   } else if(op=="voice.cache.status") detail=Voice::TTSCache::getStats();
-   else if(op=="voice.synthesize") {
+   } else if(op=="cache.status") detail=Voice::TTSCache::getStats();
+   else if(op=="synthesize") {
     if(!tts) throw std::runtime_error("Start TTS first");
     Voice::TTSSynthesisRequest synthesis; synthesis.text=args.at("text").get<std::string>();
     synthesis.voice_id=args.value("speaker",Voice::getSpeaker()); synthesis.language=args.value("language",Voice::getLanguage());
@@ -71,26 +71,26 @@ GrimToolReply call(const GrimToolCall* request, const char* toolId) {
     Voice::initQueue();
     if(!audio.success) throw std::runtime_error(audio.error_code+": "+audio.error_message);
     detail={{"audio_path",audio.audio_path}};
-   } else if(op=="voice.capture") {
+   } else if(op=="capture") {
     if(VoiceStream::isRunning() || WakeVoice::isRunning()) throw std::runtime_error("Stop streaming/wake capture first");
     if(!Voice::loadWhisper(VoiceRuntime::config)) throw std::runtime_error("Whisper model unavailable");
     VoiceRuntime::transcript(Voice::captureAndTranscribeSpeech(VoiceRuntime::config));
-   } else if(op=="voice.stream.start") {
+   } else if(op=="stream.start") {
     if(WakeVoice::isRunning()) throw std::runtime_error("Stop wake capture first");
     if(!Voice::loadWhisper(VoiceRuntime::config) || !VoiceStream::start(Voice::getWhisperContext())) throw std::runtime_error("Unable to start transcription");
-   } else if(op=="voice.tts.start") {
+   } else if(op=="tts.start") {
     if(!tts) { if(!Voice::initTTS() || !Voice::isReady()) { Voice::shutdownTTS(); throw std::runtime_error("TTS provider unavailable"); } Voice::initQueue(); tts=true; }
-   } else if(op=="voice.speak") {
+   } else if(op=="speak") {
     if(!tts) throw std::runtime_error("Start TTS first");
     Voice::speak(args.at("text").get<std::string>(),"plugin");
-   } else if(op=="voice.play") {
+   } else if(op=="play") {
     if(!Audio::playWav(args.at("path").get<std::string>())) throw std::runtime_error("Playback failed");
-   } else if(op=="voice.precache") {
+   } else if(op=="precache") {
     if(!tts) throw std::runtime_error("Start TTS first");
     Voice::shutdownQueue();
     try { Voice::preCacheCommonPhrases(); } catch(...) { Voice::initQueue(); throw; }
     Voice::initQueue();
-   } else if(op=="voice.wake.start") {
+   } else if(op=="wake.start") {
     if(VoiceStream::isRunning()) throw std::runtime_error("Stop streaming first");
     WakeVoice::start(); if(!WakeVoice::isRunning()) throw std::runtime_error("Wake detector unavailable");
    }

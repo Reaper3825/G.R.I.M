@@ -32,7 +32,7 @@ below it and press **Enter** or click **Send**.
 Use `tools` to list the room provider’s world verbs, `open tool_catalog` to
 browse verbs across providers, and `inspect <tool_id>` to read a verb contract.
 Verbs that take a value or no argument are available from the hub and any
-provider room. Selecting a value command such as `calculate <expression>`
+provider room. Selecting a value command such as `calculator.calculate <expression>`
 fills in its editable template.
 To launch a discovered application, enter the Application room with
 `go /Application`, open `application_catalog`, and choose `applications.launch`

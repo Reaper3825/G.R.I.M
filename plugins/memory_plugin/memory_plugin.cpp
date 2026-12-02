@@ -157,7 +157,7 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     if (!state) return {GRIM_ERROR_PLUGIN_NOT_LOADED};
     const std::string_view id(tool_id);
     try {
-        if (id == "memory.retrieve") return retrieveTool(*request);
+        if (id == "retrieve") return retrieveTool(*request);
         const std::string arguments(request->arguments, request->arguments_size);
         if (id == "remember") return grim::toolReply(cmdRemember(arguments));
         if (id == "recall") return grim::toolReply(cmdRecall(arguments));

@@ -45,12 +45,8 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall* request) {
     if (!tool_id) return {GRIM_ERROR_INVALID_PARAM};
     const std::string_view id(tool_id);
-    constexpr std::string_view prefix = "schedule.";
-    if (id.substr(0, prefix.size()) == prefix) {
-        const auto operation = id.substr(prefix.size());
-        for (const auto* supported : operations)
-            if (operation == supported) return call(request, supported);
-    }
+    for (const auto* supported : operations)
+        if (id == supported) return call(request, supported);
     return {GRIM_ERROR_NOT_FOUND};
 }
 

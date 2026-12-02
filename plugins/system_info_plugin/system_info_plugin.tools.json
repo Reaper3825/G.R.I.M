@@ -1,11 +1,12 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "System Information Plugin",
+  "tool_namespace": "system_info",
   "version": "1.0.0",
   "tools": [
     {
-      "tool_id": "system_info",
+      "tool_id": "get",
       "world_argument_type": "none",
       "argument_format": "raw_text",
       "category": "information",
@@ -13,7 +14,10 @@
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Display information about system hardware and software",
-      "usage": "system_info"
+      "usage": "get",
+      "aliases": [
+        "system_info"
+      ]
     }
   ]
 }

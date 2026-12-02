@@ -66,13 +66,13 @@ int main(int argc,char** argv) try {
         check(declared.size()==7&&systemTick&&tickContext,"Tool/system tick ownership incorrect");
         systemTick(0, 0, tickContext);
         check(!declared.count("perception_read_text"),"Legacy tool was retained");
-        invoke("perception.observe","{}");check(success,"Idle observation failed");
+        invoke("observe","{}");check(success,"Idle observation failed");
         const auto state=nlohmann::json::parse(output);
         check(!state.at("digital_running").get<bool>()&&!state.at("physical_running").get<bool>(),"Init started acquisition");
         check(!state.at("digital").at("available").get<bool>(),"Idle provider fabricated observation");
-        invoke("perception.digital.start",R"({"interval_ms":0})");check(!success,"Invalid cadence accepted");
-        invoke("perception.configure",R"({"operator":"missing","config":{}})");check(!success,"Unknown operator accepted");
-        invoke("perception.calibrate","{}");check(!success,"Calibration without camera accepted");
+        invoke("digital.start",R"({"interval_ms":0})");check(!success,"Invalid cadence accepted");
+        invoke("configure",R"({"operator":"missing","config":{}})");check(!success,"Unknown operator accepted");
+        invoke("calibrate","{}");check(!success,"Calibration without camera accepted");
         // The host closes the callback gate before calling DLL shutdown.
         systemTick = nullptr;
         tickContext = nullptr;

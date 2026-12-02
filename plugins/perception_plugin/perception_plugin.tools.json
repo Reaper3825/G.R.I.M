@@ -1,102 +1,103 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Perception Plugin",
+  "tool_namespace": "perception",
   "version": "2.0.0",
   "tools": [
     {
-      "tool_id": "perception.observe",
+      "tool_id": "observe",
       "argument_format": "json",
       "category": "perception",
       "description": "Read latest structured perception observations",
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Read latest structured perception observations",
-      "usage": "perception.observe",
+      "usage": "observe",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "perception.digital.start",
+      "tool_id": "digital.start",
       "argument_format": "json",
       "category": "perception",
       "description": "Start digital capture and primitives",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Start digital capture and primitives",
-      "usage": "perception.digital.start",
+      "usage": "digital.start",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "perception.digital.stop",
+      "tool_id": "digital.stop",
       "argument_format": "json",
       "category": "perception",
       "description": "Stop digital capture and primitives",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Stop digital capture and primitives",
-      "usage": "perception.digital.stop",
+      "usage": "digital.stop",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "perception.physical.open",
+      "tool_id": "physical.open",
       "argument_format": "json",
       "category": "perception",
       "description": "Open a physical camera source",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Open a physical camera source",
-      "usage": "perception.physical.open",
+      "usage": "physical.open",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "perception.physical.close",
+      "tool_id": "physical.close",
       "argument_format": "json",
       "category": "perception",
       "description": "Close physical capture and processing",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Close physical capture and processing",
-      "usage": "perception.physical.close",
+      "usage": "physical.close",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "perception.configure",
+      "tool_id": "configure",
       "argument_format": "json",
       "category": "perception",
       "description": "Configure a plugin-owned perception operator",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Configure a plugin-owned perception operator",
-      "usage": "perception.configure",
+      "usage": "configure",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "perception.calibrate",
+      "tool_id": "calibrate",
       "argument_format": "json",
       "category": "perception",
       "description": "Begin physical camera calibration",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Begin calibration for the physical camera",
-      "usage": "perception.calibrate",
+      "usage": "calibrate",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"

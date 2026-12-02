@@ -74,6 +74,7 @@ private:
     struct Entry {
         ToolDescriptor descriptor;
         std::shared_ptr<const ProviderDescriptor> provider;
+        std::string local_id;
     };
     using ToolIndex = std::unordered_map<std::string, Entry*>;
     using Aliases = std::unordered_map<std::string, std::string>;

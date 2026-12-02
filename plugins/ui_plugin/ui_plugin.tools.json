@@ -1,11 +1,12 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "UI Plugin",
+  "tool_namespace": "ui",
   "version": "1.0.0",
   "tools": [
     {
-      "tool_id": "ui.list",
+      "tool_id": "list",
       "world_argument_type": "none",
       "argument_format": "json",
       "capability_tags": [
@@ -20,7 +21,7 @@
         "Host UI initialized and processing frames"
       ],
       "short_description": "Request a list of instantiated interface panels",
-      "usage": "ui.list",
+      "usage": "list",
       "argument_schema": {
         "type": "object",
         "properties": {},
@@ -28,7 +29,7 @@
       }
     },
     {
-      "tool_id": "ui.inspect",
+      "tool_id": "inspect",
       "argument_format": "json",
       "capability_tags": [
         "ui",
@@ -70,7 +71,7 @@
       }
     },
     {
-      "tool_id": "ui.show",
+      "tool_id": "show",
       "argument_format": "json",
       "capability_tags": [
         "ui",
@@ -112,7 +113,7 @@
       }
     },
     {
-      "tool_id": "ui.hide",
+      "tool_id": "hide",
       "argument_format": "json",
       "capability_tags": [
         "ui",
@@ -154,7 +155,7 @@
       }
     },
     {
-      "tool_id": "ui.bring_to_front",
+      "tool_id": "bring_to_front",
       "argument_format": "json",
       "capability_tags": [
         "ui",
@@ -196,7 +197,7 @@
       }
     },
     {
-      "tool_id": "ui.poll",
+      "tool_id": "poll",
       "usage_type": 2,
       "argument_format": "json",
       "capability_tags": [
@@ -219,7 +220,7 @@
         "Host UI initialized and processing frames"
       ],
       "short_description": "Check completion of an earlier interface panel request",
-      "usage": "ui.poll <request_id>",
+      "usage": "poll <request_id>",
       "argument_schema": {
         "type": "object",
         "properties": {

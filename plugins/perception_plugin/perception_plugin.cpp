@@ -7,8 +7,8 @@
 #include <memory>
 namespace {
 std::unique_ptr<perceptionPlugin::Runtime> runtime;
-const char* ids[] = {"perception.observe", "perception.digital.start", "perception.digital.stop",
-    "perception.physical.open", "perception.physical.close", "perception.configure", "perception.calibrate"};
+const char* ids[] = {"observe", "digital.start", "digital.stop",
+    "physical.open", "physical.close", "configure", "calibrate"};
 GrimToolReply call(const GrimToolCall* request, const char* toolId) {
     std::string message;
     auto payload = nlohmann::json::object();

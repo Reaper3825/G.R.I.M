@@ -1,7 +1,7 @@
 #pragma once
 
 // ============================================================================
-// G.R.I.M Plugin API v28.0
+// G.R.I.M Plugin API v29.0
 // ============================================================================
 // This header defines the stable API interface for hot-reloadable plugins.
 // Service plugins use this C table. Native UI plugins additionally import the
@@ -20,7 +20,7 @@
 // ============================================================================
 // API Versioning
 // ============================================================================
-#define GRIM_API_VERSION_MAJOR 28
+#define GRIM_API_VERSION_MAJOR 29
 #define GRIM_API_VERSION_MINOR 0
 #define GRIM_API_VERSION_PATCH 0
 
@@ -89,7 +89,8 @@ struct GrimToolReply {
     size_t size = 0;
     void (*release)(const char*) noexcept = nullptr;
 };
-using GrimToolDispatch = GrimToolReply (*)(const char* tool_id, const GrimToolCall*);
+// The dispatcher receives the tool ID from this provider's manifest.
+using GrimToolDispatch = GrimToolReply (*)(const char* local_tool_id, const GrimToolCall*);
 
 enum GrimResourceOperation : uint32_t {
     GRIM_RESOURCE_SNAPSHOT = 0,

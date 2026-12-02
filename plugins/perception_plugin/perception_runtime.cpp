@@ -160,7 +160,7 @@ Json Runtime::resources() {
 Json Runtime::request(const std::string& operation, const Json& args) {
     std::lock_guard lock(mutex);
     if (!args.is_object()) throw std::invalid_argument("Expected an object");
-    if (operation == "perception.digital.start") {
+    if (operation == "digital.start") {
         D::DigitalEnvironmentConfig config;
         const auto interval = args.value("interval_ms",1000);
         if (interval < 33 || interval > 60000) throw std::invalid_argument("interval_ms must be 33..60000");
@@ -176,9 +176,9 @@ Json Runtime::request(const std::string& operation, const Json& args) {
         primitives.automation_enabled = args.value("automation",true);
         try { D::StartDigitalPerceptionPrimitives(primitives); D::StartDigitalEnvironment(config); }
         catch (...) { D::ShutdownDigitalPerceptionPrimitives(); D::ShutdownDigitalEnvironment(); throw; }
-    } else if (operation == "perception.digital.stop") {
+    } else if (operation == "digital.stop") {
         D::ShutdownDigitalPerceptionPrimitives(); D::ShutdownDigitalEnvironment();
-    } else if (operation == "perception.physical.open") {
+    } else if (operation == "physical.open") {
         if (physical) stopPhysical();
         if (args.contains("left_url") || args.contains("right_url")) {
             P::PhysicalStereoCaptureConfig config;
@@ -190,9 +190,9 @@ Json Runtime::request(const std::string& operation, const Json& args) {
             P::RequestOpenPhysicalStereoCameraPair(config);
         } else P::RequestOpenPhysicalCameraSource(args.at("url").get<std::string>(),args.value("label",std::string("Camera")));
         physical = true;
-    } else if (operation == "perception.physical.close") stopPhysical();
-    else if (operation == "perception.configure") configureOperator(args.at("operator").get<std::string>(),args.at("config"));
-    else if (operation == "perception.calibrate") {
+    } else if (operation == "physical.close") stopPhysical();
+    else if (operation == "configure") configureOperator(args.at("operator").get<std::string>(),args.at("config"));
+    else if (operation == "calibrate") {
         if (!physical) throw std::runtime_error("Open a camera before calibration");
         const auto action = args.value("action",std::string("automatic"));
         if (action == "automatic") P::RequestStartAutomaticPhysicalCameraCalibration();
@@ -205,7 +205,7 @@ Json Runtime::request(const std::string& operation, const Json& args) {
         else if (action == "clear") P::RequestClearPhysicalCalibrationSamples();
         else if (action == "pattern") P::RequestReconfigurePhysicalCalibrationPattern(args.at("cols").get<int>(),args.at("rows").get<int>(),args.at("square_meters").get<float>());
         else throw std::invalid_argument("Unknown calibration action");
-    } else if (operation != "perception.observe") throw std::invalid_argument("Unknown perception operation");
+    } else if (operation != "observe") throw std::invalid_argument("Unknown perception operation");
     grim::resourcesChanged(api);
     return snapshot();
 }

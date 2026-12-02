@@ -34,25 +34,6 @@
     "case_insensitive": true
   },
   {
-    "intent": "clean",
-    "description": "Clean console history",
-    "pattern": "^(?:hey\\s+grim[, ]*|grim[, ]*|please\\s+)?clean(?:\\s+(\\w+))?$",
-    "slot_names": [
-      "target"
-    ],
-    "case_insensitive": true
-  },
-  {
-    "intent": "help",
-    "description": "Show available commands",
-    "pattern": "^(?:hey\\s+grim[, ]*|grim[, ]*|can you\\s+|please\\s+)?(help|commands|what can you do)$",
-    "slot_names": [
-      "verb"
-    ],
-    "score_boost": 0.25,
-    "case_insensitive": true
-  },
-  {
     "intent": "pwd",
     "description": "Show the current working directory",
     "pattern": "^(?:hey\\s+grim[, ]*|grim[, ]*|please\\s+)?(pwd|print working directory|where am i)$",

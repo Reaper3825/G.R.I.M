@@ -28,7 +28,7 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall* request) {
     if (!tool_id) return {GRIM_ERROR_INVALID_PARAM};
     const std::string_view id(tool_id);
-    if (id == "system_info") return call(request, provider.get());
+    if (id == "get") return call(request, provider.get());
     return {GRIM_ERROR_NOT_FOUND};
 }
 

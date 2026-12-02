@@ -62,28 +62,28 @@ int main(int argc,char** argv) try {
         check(init(&api, 1)==GRIM_OK,"Initialization failed");
         check(declared.size()==15,"Tool ownership incorrect");
         check(!declared.count("nevermind")&&!declared.count("voice"),"Legacy wrappers retained");
-        invoke("voice.status","{}");check(success,"Idle status failed");
+        invoke("status","{}");check(success,"Idle status failed");
         auto state=nlohmann::json::parse(output);
         check(!state.at("configured").get<bool>()&&!state.at("streaming").get<bool>()&&!state.at("tts_ready").get<bool>()&&!state.at("wake_listening").get<bool>(),"Init started runtime");
         check(state.at("events").empty(),"Idle provider fabricated observations");
-        for(const auto* id:{"voice.capture","voice.stream.start","voice.tts.start","voice.precache","voice.wake.start"}) {
+        for(const auto* id:{"capture","stream.start","tts.start","precache","wake.start"}) {
             invoke(id,"{}");check(!success,"Unconfigured runtime operation accepted");
         }
-        invoke("voice.configure",R"({"root":"relative"})");check(!success,"Relative root accepted");
-        invoke("voice.configure",nlohmann::json({{"root",testRoot.string()}}).dump());check(success,"Explicit configuration failed");
-        invoke("voice.status","{}");state=nlohmann::json::parse(output);
+        invoke("configure",R"({"root":"relative"})");check(!success,"Relative root accepted");
+        invoke("configure",nlohmann::json({{"root",testRoot.string()}}).dump());check(success,"Explicit configuration failed");
+        invoke("status","{}");state=nlohmann::json::parse(output);
         check(state.at("configured").get<bool>()&&!state.at("tts_ready").get<bool>()&&!state.at("streaming").get<bool>(),"Configure started models/devices");
-        invoke("voice.precache","{}");check(!success,"Precache accepted without TTS");
-        invoke("voice.speak",R"({"text":"test"})");check(!success,"Speak accepted without TTS");
-        invoke("voice.status","[]");check(!success,"Nonobject accepted");
-        invoke("voice.stop","{}");check(success,"Idle stop failed");
+        invoke("precache","{}");check(!success,"Precache accepted without TTS");
+        invoke("speak",R"({"text":"test"})");check(!success,"Speak accepted without TTS");
+        invoke("status","[]");check(!success,"Nonobject accepted");
+        invoke("stop","{}");check(success,"Idle stop failed");
 #ifdef _WIN32
-        invoke("voice.configure",nlohmann::json({{"root",testRoot.string()},{"voice",{{"engine","sapi"}}}}).dump());check(success,"SAPI configuration failed");
-        invoke("voice.tts.start","{}");check(success,"Native speech worker did not start");
+        invoke("configure",nlohmann::json({{"root",testRoot.string()},{"voice",{{"engine","sapi"}}}}).dump());check(success,"SAPI configuration failed");
+        invoke("tts.start","{}");check(success,"Native speech worker did not start");
         check(nlohmann::json::parse(output).at("tts_ready").get<bool>(),"TTS readiness missing");
-        invoke("voice.precache","{}");check(!success,"Unsupported SAPI file synthesis claimed successful precaching");
-        invoke("voice.stop","{}");check(success,"Worker shutdown failed");
-        invoke("voice.tts.start","{}");check(success,"Speech worker did not restart");
+        invoke("precache","{}");check(!success,"Unsupported SAPI file synthesis claimed successful precaching");
+        invoke("stop","{}");check(success,"Worker shutdown failed");
+        invoke("tts.start","{}");check(success,"Speech worker did not restart");
 #endif
         stop();stop();
     }

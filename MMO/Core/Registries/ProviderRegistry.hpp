@@ -59,7 +59,7 @@ public:
         GrimSystemTickCallback tick = nullptr;
         void* tickData = nullptr;
 
-        nlohmann::json invokeTool(const std::string& id, const std::string& arguments,
+        nlohmann::json invokeTool(const std::string& localId, const std::string& arguments,
                                   bool waitForCompletion);
         nlohmann::json queryResources(const GrimResourceQuery& query, bool initializing = false);
     };

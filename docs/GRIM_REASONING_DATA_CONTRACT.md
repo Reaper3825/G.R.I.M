@@ -103,6 +103,10 @@ plus the World Lab `resource_actions` command strings and `world_action_template
 for value-taking verbs, into labelled
 `environment_context` text. The authored prompt stays separate. Host
 observation providers place readable catalog or tool results in `feedback`.
+When a host observation supplies `model_feedback`, that text takes precedence
+in `environment_context`. Application feedback uses it to show names, counts,
+and pagination without serializing provider identities or launch paths. A
+qualified resource identity can still appear in a command that needs it.
 Facts, engine state, requirement evaluations, the full admissible command
 list, structured resource descriptors, and saved solutions are excluded. The frozen Goal's target,
 criterion text, and constraint text form the structured `reasoning_state`; evidence

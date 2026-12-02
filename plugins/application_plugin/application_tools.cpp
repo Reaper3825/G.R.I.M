@@ -4,10 +4,9 @@
 #include <string>
 
 GrimToolReply dispatchApplicationTool(std::string_view id, const GrimToolCall* call, GRIM::Applications::Catalog& catalog) {
-    if (id != "applications.list" && id != "applications.refresh" &&
-        id != "applications.inspect" && id != "applications.launch")
+    if (id != "list" && id != "refresh" && id != "inspect" && id != "launch")
         return {GRIM_ERROR_NOT_FOUND};
-    const std::string operation(id.substr(std::string_view("applications.").size()));
+    const std::string operation(id);
     bool success = false;
     std::string message;
     auto payload = nlohmann::json::object();

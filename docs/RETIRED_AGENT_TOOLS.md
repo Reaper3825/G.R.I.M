@@ -2,13 +2,22 @@
 
 ## Provider commands restored as World Lab verbs
 
-The resource-binding migration initially withdrew 19 provider commands.
-Their providers now register them with `none` or `value` argument types. This
-includes `calculate`, `applications.open`, `search`, `applications.list`,
-`remember`, `recall`, the six `schedule.*` commands, `system_info`,
-`list_tools`, `tool_info`, `tool_stats`, `ui.list`, `clean`, and `help`.
+The resource-binding migration initially withdrew 19 provider commands. The
+remaining 17 are registered with `none` or `value` argument types. They include
+`calculator.calculate`, `applications.open`, `applications.search`,
+`applications.list`, `memory.remember`, `memory.recall`, the six `schedule.*`
+commands, `system_info.get`, the three `tool_inspection.*` commands, and `ui.list`.
 `applications.open` retains `open` as a registry alias for console callers.
 The native `open` command handles doors and containers in World Lab.
+
+## Retired Utility plugin
+
+The Utility plugin and its `utility.clean` and `utility.help` tools were removed
+along with the `clean` and `help` aliases. The former returned a console-clear
+acknowledgement, and the latter returned a static command list. Current tools
+are discoverable through `tool_inspection.list_tools` or `open tool_catalog`.
+On an existing deployment, remove the old `deployed_plugins/utility_plugin`
+bundle before restarting GRIM so it is no longer loaded at startup.
 
 ## Retired host commands
 
@@ -22,18 +31,14 @@ The model's tool catalog should expose concrete task capabilities. Developer
 diagnostics, grammar maintenance, session administration, and generic calls back
 into answer generation do not need to be model-selectable tools. Removing these
 registrations does not remove the normal conversation or model-routing paths.
-The static utility `help` response also stops advertising `ai_backend` and the
-historical `reloadnlp` spelling.
 
 On November 17, 2026, the implementations of `question`, `nlp_learn`, and
 `nlp_save` were removed. The NLP diagnostic still checks parsing and statistics.
 Dynamic rule authoring and persistence were removed, while static and plugin
 rule support and the memory file format were preserved.
 
-These are source changes. An existing executable retains its old registrations
-until the host is rebuilt, and a deployed utility DLL retains its old help text
-until that plugin is rebuilt and replaced. No binaries are rebuilt or deployed
-as part of this retirement change.
+An executable predating the host command retirement retains those registrations
+until the host is rebuilt.
 
 The original purposes below are inferred from implementation comments, handler
 behavior, and command help; they are not a claim about undocumented design history.

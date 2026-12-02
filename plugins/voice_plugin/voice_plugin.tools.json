@@ -1,214 +1,215 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Voice Plugin",
+  "tool_namespace": "voice",
   "version": "2.0.0",
   "tools": [
     {
-      "tool_id": "voice.status",
+      "tool_id": "status",
       "argument_format": "json",
       "category": "voice",
       "description": "Read voice status and the latest 64 transcript/wake/error events",
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Read voice status and the latest 64 transcript/wake/error events",
-      "usage": "voice.status",
+      "usage": "status",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.configure",
+      "tool_id": "configure",
       "argument_format": "json",
       "category": "voice",
       "description": "Configure provider root, voice and whisper settings without starting devices",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Configure provider root, voice and whisper settings without starting devices",
-      "usage": "voice.configure",
+      "usage": "configure",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.capture",
+      "tool_id": "capture",
       "argument_format": "json",
       "category": "voice",
       "description": "Capture and transcribe speech without executing it",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Capture and transcribe speech without executing it",
-      "usage": "voice.capture",
+      "usage": "capture",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.stream.start",
+      "tool_id": "stream.start",
       "argument_format": "json",
       "category": "voice",
       "description": "Start continuous transcription without conversation dispatch",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Start continuous transcription without conversation dispatch",
-      "usage": "voice.stream.start",
+      "usage": "stream.start",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.stream.stop",
+      "tool_id": "stream.stop",
       "argument_format": "json",
       "category": "voice",
       "description": "Stop streaming transcription",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Stop the continuous speech transcription stream",
-      "usage": "voice.stream.stop",
+      "usage": "stream.stop",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.tts.start",
+      "tool_id": "tts.start",
       "argument_format": "json",
       "category": "voice",
       "description": "Explicitly initialize the configured TTS provider",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Explicitly initialize the configured TTS provider",
-      "usage": "voice.tts.start",
+      "usage": "tts.start",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.speak",
+      "tool_id": "speak",
       "argument_format": "json",
       "category": "voice",
       "description": "Queue text for speech",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Queue text for synthesized speech playback",
-      "usage": "voice.speak",
+      "usage": "speak",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.play",
+      "tool_id": "play",
       "argument_format": "json",
       "category": "voice",
       "description": "Play a WAV file",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Play audio from a WAV file",
-      "usage": "voice.play",
+      "usage": "play",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.stop",
+      "tool_id": "stop",
       "argument_format": "json",
       "category": "voice",
       "description": "Stop voice workers, models and playback",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Stop voice workers, models and playback",
-      "usage": "voice.stop",
+      "usage": "stop",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.precache",
+      "tool_id": "precache",
       "argument_format": "json",
       "category": "voice",
       "description": "Generate and cache common phrases synchronously",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Generate and cache common phrases synchronously",
-      "usage": "voice.precache",
+      "usage": "precache",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.wake.start",
+      "tool_id": "wake.start",
       "argument_format": "json",
       "category": "voice",
       "description": "Start wake detection without command dispatch",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Start wake detection without command dispatch",
-      "usage": "voice.wake.start",
+      "usage": "wake.start",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.wake.stop",
+      "tool_id": "wake.stop",
       "argument_format": "json",
       "category": "voice",
       "description": "Stop wake detection",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Stop listening for the wake phrase",
-      "usage": "voice.wake.stop",
+      "usage": "wake.stop",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.devices",
+      "tool_id": "devices",
       "argument_format": "json",
       "category": "voice",
       "description": "Enumerate audio devices",
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "List the available audio devices",
-      "usage": "voice.devices",
+      "usage": "devices",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.synthesize",
+      "tool_id": "synthesize",
       "argument_format": "json",
       "category": "voice",
       "description": "Synthesize text to an audio file without playback",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Synthesize text to an audio file without playback",
-      "usage": "voice.synthesize",
+      "usage": "synthesize",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"
       }
     },
     {
-      "tool_id": "voice.cache.status",
+      "tool_id": "cache.status",
       "argument_format": "json",
       "category": "voice",
       "description": "Read provider cache statistics",
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Read statistics for the voice provider cache",
-      "usage": "voice.cache.status",
+      "usage": "cache.status",
       "usage_type": 0,
       "argument_schema": {
         "type": "object"

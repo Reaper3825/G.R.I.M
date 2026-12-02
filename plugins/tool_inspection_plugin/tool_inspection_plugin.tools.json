@@ -1,7 +1,8 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Tool Inspection Plugin",
+  "tool_namespace": "tool_inspection",
   "version": "1.0.0",
   "tools": [
     {
@@ -22,7 +23,10 @@
         }
       ],
       "short_description": "List registered tools and their documented descriptions",
-      "usage": "list_tools [category]"
+      "usage": "list_tools [category]",
+      "aliases": [
+        "list_tools"
+      ]
     },
     {
       "tool_id": "tool_info",
@@ -41,7 +45,10 @@
         }
       ],
       "short_description": "Inspect a registered tool and its usage documentation",
-      "usage": "tool_info <command_name>"
+      "usage": "tool_info <command_name>",
+      "aliases": [
+        "tool_info"
+      ]
     },
     {
       "tool_id": "tool_stats",
@@ -61,7 +68,10 @@
         }
       ],
       "short_description": "Show recorded tool execution counts and success rates",
-      "usage": "tool_stats [limit]"
+      "usage": "tool_stats [limit]",
+      "aliases": [
+        "tool_stats"
+      ]
     }
   ]
 }

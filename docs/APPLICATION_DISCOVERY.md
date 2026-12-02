@@ -28,7 +28,7 @@ its catalog through plugin shutdown, then unloads the DLL.
   system and network application directories, with NSBundle identity and
   NSWorkspace/Launch Services activation.
 - `plugins/application_plugin/application_tools.*`: tool contracts and direct calls
-  into the plugin-owned catalog. The plugin also handles `applications.open` and `search`.
+  into the plugin-owned catalog. The plugin also handles `applications.open` and `applications.search`.
 
 No third-party discovery package is required. A future appcatalog or other
 scanner adapter can implement `Backend` without changing resource consumers.
@@ -77,7 +77,7 @@ marks it as requiring confirmation under normal tool policy.
 
 `applications.list` returns the first page by default and accepts an optional
 JSON object with `offset` and `limit`. Use `applications.open <target>` for the
-platform opener and `search <query>` for web search. The plain `open` verb in
+platform opener and `applications.search <query>` for web search. The plain `open` verb in
 World Lab opens a world object.
 
 Catalog tools return a `grim-application-result` version 2 envelope with

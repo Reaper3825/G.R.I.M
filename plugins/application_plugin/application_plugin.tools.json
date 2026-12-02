@@ -1,15 +1,16 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Application Plugin",
+  "tool_namespace": "applications",
   "version": "1.0.0",
   "tools": [
     {
-      "tool_id": "applications.open",
+      "tool_id": "open",
       "world_argument_type": "value",
       "description": "Open an application or file",
       "short_description": "Open an application or file through the platform",
-      "usage": "applications.open <target>",
+      "usage": "open <target>",
       "category": "action",
       "is_informational": false,
       "needs_confirmation": true,
@@ -43,14 +44,17 @@
           "description": "Search text with surrounding whitespace trimmed",
           "required": true
         }
+      ],
+      "aliases": [
+        "search"
       ]
     },
     {
-      "tool_id": "applications.list",
+      "tool_id": "list",
       "world_argument_type": "value",
       "world_value_optional": true,
       "description": "List application resources discovered on this system",
-      "usage": "applications.list [json]",
+      "usage": "list [json]",
       "category": "application",
       "is_informational": true,
       "needs_confirmation": false,
@@ -72,7 +76,7 @@
       }
     },
     {
-      "tool_id": "applications.refresh",
+      "tool_id": "refresh",
       "description": "Refresh application discovery and live resources",
       "category": "application",
       "is_informational": true,
@@ -87,7 +91,7 @@
       }
     },
     {
-      "tool_id": "applications.inspect",
+      "tool_id": "inspect",
       "description": "Inspect an application resource and its launch identity",
       "category": "application",
       "is_informational": true,
@@ -116,7 +120,7 @@
       }
     },
     {
-      "tool_id": "applications.launch",
+      "tool_id": "launch",
       "description": "Request the launch of a discovered application. The result reports whether the launch was requested. If the identity is stale, inspect the application again.",
       "short_description": "Launch an application using its current identity",
       "resource_binding": {

@@ -107,7 +107,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
               "Live did not dispatch both forms of the optional-value listing");
         const auto openedFile = submitLive("applications.open C:/test folder/app.exe");
         check(openedFile.at("status") == "completed", "Live did not dispatch the platform opener");
-        check(submitLive("search Mixed Case & stuff").at("status") == "completed", "Live did not dispatch the web search");
+        check(submitLive("applications.search Mixed Case & stuff").at("status") == "completed", "Live did not dispatch the web search");
         live.command("go " + live.providerPath(originalTool->provider.instance));
         live.command("open tool_catalog");
         check(submitLive(launchCommand).at("status") == "failed",
@@ -148,6 +148,26 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
                 {{"ok", true}, {"result", {{"state", std::move(state)}}}});
             return input.reasoning_state.at("environment_context").get<std::string>();
         };
+        const auto expectCompactApplication = [&](const std::string& text) {
+            check(text.find("Test editor") != std::string::npos &&
+                  text.find(applicationId.get<std::string>()) == std::string::npos &&
+                  text.find("resource_id") == std::string::npos && text.find("runtime_id") == std::string::npos &&
+                  text.find("native_id") == std::string::npos && text.find("launch_target") == std::string::npos,
+                  "Model feedback exposed an internal application identifier or omitted the name");
+        };
+        json listing;
+        applyHostActionObservation(listing, WorldToolDispatch::execute("applications.list", 1, registry.version()));
+        check(listing.at("feedback").get<std::string>().find("launch_target") != std::string::npos,
+              "Provider application listing was changed by the model view");
+        expectCompactApplication(modelObservation(listing));
+        auto more = json::parse(listing.at("feedback").get<std::string>());
+        more["value"]["next_offset"] = 1;
+        more["value"]["complete"] = false;
+        more["value"]["errors"] = json::array({{{"message", "private/scan/path"}}});
+        const auto next = modelApplicationToolFeedback(more);
+        check(next && next->find(R"(applications.list {"offset":1})") != std::string::npos &&
+              next->find("Discovery incomplete.") != std::string::npos && next->find("private/scan/path") == std::string::npos,
+              "Model listing lost the page command or exposed backend diagnostics");
         json toolState{{"observation_request", {{"provider", "tool_details"}, {"entity_id", "tool_catalog"},
             {"tool_id", "applications.launch"}}}, {"location_path", "/Application"}};
         resolveToolCatalogObservation(toolState);
@@ -170,8 +190,13 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             return state;
         };
         const auto page = catalogAction("open", true);
-        check(modelObservation(page).find("examine " + applicationId.get<std::string>() + " in software shelf") != std::string::npos,
-              "TextWorld catalog feedback used the wrong catalog name");
+        expectCompactApplication(modelObservation(page));
+        check(modelObservation(page).find(launchCommand) != std::string::npos,
+              "Opening the catalog lost the executable launch command from model feedback");
+        auto pagedCatalog = page.at("resource_catalog");
+        pagedCatalog["next_offset"] = 1;
+        check(modelApplicationCatalogFeedback(pagedCatalog, "software shelf").find("next software shelf") != std::string::npos,
+              "Model catalog pagination lost the authored catalog name");
         check(page.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand, "applications.list"}) &&
               page.at("resource_entities").at(0).at("resource_id") == applicationId &&
               page.at("resource_entities").at(0).at("kind") == "application" &&
@@ -180,6 +205,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         const auto details = catalogAction("inspect_entry", true);
         expectApplication(details.at("feedback").get<std::string>());
         const auto observedText = modelObservation(details);
+        expectCompactApplication(observedText);
         const auto commandStart = observedText.find("applications.launch ");
         check(commandStart != std::string::npos, "The launch command did not reach model context");
         const auto command = observedText.substr(commandStart, observedText.find('\n', commandStart) - commandStart);
@@ -189,6 +215,13 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(result.at("status") == "completed" &&
               json::parse(result.at("feedback").get<std::string>()).at("value").at("launch_requested") == true,
               "TextWorld could not dispatch the command from model context");
+        json launchedState;
+        applyHostActionObservation(launchedState, result);
+        expectCompactApplication(modelObservation(launchedState));
+        json inspectedState;
+        applyHostActionObservation(inspectedState, WorldToolDispatch::execute("applications.inspect Test editor", 1,
+            registry.version(), originalEntities));
+        expectCompactApplication(modelObservation(inspectedState));
         const auto verb = registry.getTool("applications.launch");
         const auto reference = worldEntityReference(originalEntities.front());
         check(WorldToolDispatch::execute(legacyLaunchCommand, 4, registry.version(), originalEntities).at("status") == "failed",
@@ -201,6 +234,13 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(!resolveWorldActionTarget(*verb, duplicateNames, "Test editor") &&
               resolveWorldActionTarget(*verb, duplicateNames, reference) == &duplicateNames.front(),
               "Duplicate names must require a qualified reference");
+        auto duplicateState = page;
+        projectResourceCatalogActions(duplicateState, {{"catalog", "software shelf"}}, pages, verbs, duplicateNames);
+        const auto duplicateObservation = modelObservation(duplicateState);
+        check(duplicateObservation.find("applications.launch " + reference) != std::string::npos &&
+              duplicateObservation.find("applications.launch " + worldEntityReference(duplicate)) != std::string::npos &&
+              duplicateObservation.find(launchCommand) == std::string::npos,
+              "Model feedback lost the qualified commands for duplicate app names");
         check(details.at("resource_inspection").at("resource").at("runtime_id") == app.at("runtime_id"),
               "TextWorld inspection did not retain the structured runtime ID");
         const auto closed = catalogAction("inspect_entry", false);
@@ -254,6 +294,13 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
               json::parse(launched.at("feedback").get<std::string>()).at("value").at("launch_requested") == true &&
               launched.at("moves") == opened.at("moves") && launched.at("facts") == opened.at("facts"),
               "Play did not launch the selected application through the registered provider");
+        const auto input = GRIM::Environment::buildEnvironmentInferenceInput({},
+            {{"ok", true}, {"result", {{"state", launched}}}});
+        const auto modelText = input.reasoning_state.at("environment_context").get<std::string>();
+        check(modelText.find("Application launch requested for Test editor.") != std::string::npos &&
+              modelText.find(applicationId.get<std::string>()) == std::string::npos &&
+              modelText.find("launch_target") == std::string::npos,
+              "TextWorld transport did not preserve compact application feedback");
         check(step("go east").at("resource_actions") == json::array({"applications.list"}) &&
               step(launchCommand).at("host_action").at("status") == "failed", "Leaving the room retained launch access");
         step("go west");

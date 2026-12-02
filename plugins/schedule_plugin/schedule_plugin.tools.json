@@ -1,11 +1,12 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Schedule Plugin",
+  "tool_namespace": "schedule",
   "version": "1.0.0",
   "tools": [
     {
-      "tool_id": "schedule.create",
+      "tool_id": "create",
       "world_argument_type": "value",
       "argument_format": "json",
       "capability_tags": [
@@ -17,7 +18,7 @@
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Create a saved event or local notification",
-      "usage": "schedule.create <json>",
+      "usage": "create <json>",
       "argument_schema": {
         "additionalProperties": false,
         "oneOf": [
@@ -102,7 +103,7 @@
       }
     },
     {
-      "tool_id": "schedule.get",
+      "tool_id": "get",
       "world_argument_type": "value",
       "argument_format": "json",
       "capability_tags": [
@@ -114,7 +115,7 @@
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Retrieve a scheduled item by its identifier",
-      "usage": "schedule.get <json>",
+      "usage": "get <json>",
       "argument_schema": {
         "additionalProperties": false,
         "properties": {
@@ -131,7 +132,7 @@
       }
     },
     {
-      "tool_id": "schedule.list",
+      "tool_id": "list",
       "world_argument_type": "value",
       "world_value_optional": true,
       "argument_format": "json",
@@ -144,7 +145,7 @@
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Find scheduled items by time and kind",
-      "usage": "schedule.list [json]",
+      "usage": "list [json]",
       "argument_schema": {
         "additionalProperties": false,
         "properties": {
@@ -181,7 +182,7 @@
       }
     },
     {
-      "tool_id": "schedule.update",
+      "tool_id": "update",
       "world_argument_type": "value",
       "argument_format": "json",
       "capability_tags": [
@@ -193,7 +194,7 @@
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Modify a scheduled item using its revision",
-      "usage": "schedule.update <json>",
+      "usage": "update <json>",
       "argument_schema": {
         "additionalProperties": false,
         "properties": {
@@ -237,7 +238,7 @@
       }
     },
     {
-      "tool_id": "schedule.cancel",
+      "tool_id": "cancel",
       "world_argument_type": "value",
       "argument_format": "json",
       "capability_tags": [
@@ -249,7 +250,7 @@
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Cancel a scheduled item using its revision",
-      "usage": "schedule.cancel <json>",
+      "usage": "cancel <json>",
       "argument_schema": {
         "additionalProperties": false,
         "properties": {
@@ -271,7 +272,7 @@
       }
     },
     {
-      "tool_id": "schedule.status",
+      "tool_id": "status",
       "world_argument_type": "value",
       "world_value_optional": true,
       "argument_format": "json",
@@ -284,7 +285,7 @@
       "is_informational": true,
       "needs_confirmation": false,
       "short_description": "Inspect scheduler capabilities and item delivery status",
-      "usage": "schedule.status [json]",
+      "usage": "status [json]",
       "argument_schema": {
         "additionalProperties": false,
         "properties": {

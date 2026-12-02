@@ -86,8 +86,11 @@ void launchNative(const Application& app) {
     info.fMask = SEE_MASK_FLAG_NO_UI;
     std::unique_ptr<void, FreeTask> pidl;
     if (app.launchKind == "shell-item") {
+        // AppsFolder can return a bare app ID as its desktop parsing name.
+        const auto parsingName = target.find_first_of(L"\\/:") == std::wstring::npos
+            ? L"shell:AppsFolder\\" + target : target;
         PIDLIST_ABSOLUTE raw = nullptr;
-        if (FAILED(SHParseDisplayName(target.c_str(), nullptr, &raw, 0, nullptr)))
+        if (FAILED(SHParseDisplayName(parsingName.c_str(), nullptr, &raw, 0, nullptr)))
             throw std::runtime_error("Application registration no longer exists; refresh discovery");
         pidl.reset(raw); info.fMask |= SEE_MASK_IDLIST; info.lpIDList = raw;
     } else if (app.launchKind == "file") info.lpFile = target.c_str();

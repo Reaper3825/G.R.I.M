@@ -81,11 +81,11 @@ extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table,
 extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall* call) {
     const std::string_view id(tool_id);
-    if (id == "applications.open") return openApplication(call, nullptr);
+    if (id == "open") return openApplication(call, nullptr);
     if (id == "search") return searchWeb(call, nullptr);
     if (!catalog) return {GRIM_ERROR_PLUGIN_NOT_LOADED};
     auto result = dispatchApplicationTool(id, call, *catalog);
-    if (id == "applications.refresh") grim::resourcesChanged(host);
+    if (id == "refresh") grim::resourcesChanged(host);
     return result;
 }
 

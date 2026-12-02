@@ -45,8 +45,10 @@ class WorkerTests(unittest.TestCase):
     def test_host_action_dispatch_is_explicit_state_preserving_and_not_replayed(self):
         self.session.handle(compile_request(puzzle()))
         before = self.session.handle({"op": "step", "command": "look"})["state"]
-        allowed = ["object.list", "object.inspect", "object.show", "object.hide", "calculate"]
-        for command in ("object.list", "object.inspect fixture@7", "object.show fixture@7", "object.hide fixture@7", "calculate\t2 + 2"):
+        allowed = ["object.list", "object.inspect", "object.show", "object.hide", "calculator.calculate"]
+        with self.assertRaisesRegex(WorldError, "Invalid host action tool roster"):
+            self.session.handle({"op": "step", "command": "open toolbox", "host_action_tools": ["open"]})
+        for command in ("object.list", "object.inspect fixture@7", "object.show fixture@7", "object.hide fixture@7", "calculator.calculate\t2 + 2"):
             state = self.session.handle({"op": "step", "command": command, "host_action_tools": allowed})["state"]
             self.assertEqual(state["host_action_request"], {"command": command})
             for key in ("facts", "moves", "episode", "done"):

@@ -83,19 +83,6 @@
     "hardware",
     "device info"
   ],
-  "clean": [
-    "clear",
-    "reset console",
-    "cls",
-    "wipe"
-  ],
-  "help": [
-    "assist",
-    "support",
-    "commands",
-    "manual",
-    "show help"
-  ],
   "voice": [
     "speech",
     "talk",

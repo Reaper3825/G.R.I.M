@@ -55,9 +55,9 @@ extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* value,
 extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
     const char* tool_id, const GrimToolCall*) {
     const std::string_view id(tool_id);
-    if (id == FIXTURE_NAME) return grim::toolReply(true, FIXTURE_RESULT, "", "");
+    if (id == "run") return grim::toolReply(true, FIXTURE_RESULT, "", "");
 #ifdef FIXTURE_EXTRA
-    if (id == FIXTURE_NAME "-extra") return grim::toolReply(true, FIXTURE_RESULT, "", "");
+    if (id == "extra") return grim::toolReply(true, FIXTURE_RESULT, "", "");
 #endif
     return {GRIM_ERROR_NOT_FOUND};
 }

@@ -509,11 +509,11 @@ an additional worker round trip.
 
 Provider registrations opt into world verbs with argument types `none`, `value`,
 or `entity`. Play offers a bare command for `none` and an editable template for
-`value`, such as `calculate <expression>`. A command like `calculate 2 + 2`
+`value`, such as `calculator.calculate <expression>`. A command like `calculator.calculate 2 + 2`
 passes the expression to the provider. Commands with optional values such as
 `schedule.list` also offer their bare form. Entity verbs use `<verb> <entity name>`.
 Use the offered `resource_id@runtime_id` reference when names collide. The
-provider receives the bound entity's handler arguments.
+provider receives its local tool ID and the bound entity's handler arguments.
 
 An open, accessible Application Catalog page exposes application entities for
 `applications.inspect` and `applications.launch`. The visible catalog itself
@@ -530,6 +530,11 @@ canonical tool at the advertised registry revision. World Lab tracks action
 identity and completion separately. The host formats the provider's JSON object
 as model-facing feedback. When the payload is empty, the provider's message is
 included if present.
+
+Application catalog feedback gives the model app names, counts, and pagination
+commands. Application inspection and launch results use the app name. The host
+retains resource IDs, runtime IDs, and launch paths in structured data. The model
+sees qualified IDs in offered commands when a name alone cannot identify the target.
 
 Host actions leave native moves, facts, and Goal progress alone. Native witness
 replay rejects them. Reset restarts the native episode and leaves host effects

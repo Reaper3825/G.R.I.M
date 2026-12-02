@@ -1,7 +1,8 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "Model Workspace Plugin",
+  "tool_namespace": "model_workspace",
   "version": "1.0.0",
   "tools": []
 }

@@ -78,9 +78,8 @@ The UI room includes `ui.panel:console` (visible) and `ui.panel:settings` (hidde
 plus a panel-request resource. These are authored initial fixtures, not captured
 production visibility. Other resources have empty initial-state objects: no live
 paths, hardware readings, aliases, memory contents, credentials, microphone data,
-or network targets are inferred. Calculator and Utility have no resource objects:
-their current handlers do not retain resource state. In particular, Utility clean
-returns a fixed acknowledgment; it does not mutate console visibility/history.
+or network targets are inferred. Calculator has no resource objects because its
+handler does not retain resource state.
 
 The registry remains the source for tools and usage classifications.
 These assets do not make Debug/System/Ignore tools model-selectable, mount the

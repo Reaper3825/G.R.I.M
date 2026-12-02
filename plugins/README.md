@@ -78,7 +78,7 @@ They build a tiny synthetic plugin/host dependency fixture, never the GRIM appli
 ## Filesystem plugin
 
 `filesystem_plugin` supplies `pwd`, `cd`, `ls`, `mkdir`, and `rm`. These commands
-are no longer registered by the host. `clean` and `help` come from `utility_plugin`.
+are no longer registered by the host.
 The plugin uses the API header, C++ standard library, and existing nlohmann JSON
 headers for copied resource publication. It does not call host filesystem services.
 
@@ -112,7 +112,7 @@ does not enforce confirmation or sandbox native filesystem access.
 
 ## Application plugin
 
-`application_plugin` supplies the `applications.open` and `search` world verbs.
+`application_plugin` supplies the `applications.open` and `applications.search` world verbs.
 The console registry also accepts `open` as an alias. The provider passes the
 opener's raw argument to the platform adapter and trims surrounding whitespace
 from search queries. The host supplies configured error messages. Non-Windows
@@ -130,7 +130,7 @@ native launch sink and does not open applications or browsers.
 
 `calculator_plugin` retains its parser and evaluation handler. The handler
 accepts raw expressions such as `sqrt(144) + 2^3`. The manifest registers
-`calculate` as a value verb. Angles are radians and arithmetic uses finite doubles.
+`calculator.calculate` as a value verb. Angles are radians and arithmetic uses finite doubles.
 Inputs are limited to 4096 bytes and 64 active recursive parsing levels.
 
 Successful structured output contains `success`, `value`, and `answer`. Failures
@@ -147,24 +147,6 @@ The tests load the DLL and check its manifest, ABI version checks, and dispatch
 error handling. To publish the built DLL:
 
     cmake -DPLUGIN_FILE=D:/G.R.I.M/.codex-build/calculator-plugin/plugins/calculator_plugin.dll -DPLUGIN_MANIFEST=D:/G.R.I.M/plugins/calculator_plugin/calculator_plugin.tools.json -DDEPLOY_DIR=D:/G.R.I.M/deployed_plugins -P plugins/deploy_plugin.cmake
-
-## Utility plugin
-
-`utility_plugin` supplies `clean` and `help`. Their original complete result
-payloads are preserved: message, success/error code, category, voice, and color.
-Both still ignore arguments. `help` retains a static command list, with retired
-`ai_backend` and `reloadnlp` entries removed; use `list_tools` for current registrations.
-`clean` retains the original response-only handler; this migration adds no UI
-clearing operation. Neither tool requires access to host state.
-
-    cmake -S plugins/utility_plugin -B .codex-build/utility-plugin -G "Visual Studio 17 2022" -A x64
-    cmake --build .codex-build/utility-plugin --config Release --target utility_plugin --parallel 2
-    powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_plugin_shutdown.ps1 -FilesystemPluginDirectory .codex-build/filesystem-plugin/plugins -UtilityPluginDirectory .codex-build/utility-plugin/plugins
-
-Deploy the completed library and manifest to `deployed_plugins/utility_plugin/`. The host must be rebuilt from the migrated source to remove
-its old `clean`/`help` registrations. An older host rejects the colliding batch
-without losing its working commands. The compatibility test checks exact results,
-policy metadata, old-host collisions, and cleanup at shutdown.
 
 ## Tool inspection plugin
 
@@ -309,7 +291,7 @@ See [tool contract](../docs/SCHEDULING_TOOLS.md) and
 ## Application discovery (API v3.18)
 
 The Application plugin publishes its catalog and registers resource verbs for
-refresh, inspect, and launch. It also registers `applications.open`, `search`,
+refresh, inspect, and launch. It also registers `applications.open`, `applications.search`,
 and `applications.list` as value verbs.
 See [Application discovery](../docs/APPLICATION_DISCOVERY.md) for backend boundaries,
 resource identities, guarded launch arguments, testing and platform limitations.

@@ -1,7 +1,8 @@
 {
   "schema_version": 2,
-  "api_version": 1835008,
+  "api_version": 1900544,
   "provider": "OSINT Self-Audit Plugin",
+  "tool_namespace": "osint",
   "version": "2.1.0",
   "tools": [
     {
@@ -21,12 +22,16 @@
       ],
       "short_description": "Build a public source profile for a username",
       "usage": "profile_person <username> [--no-cache] [--verbose]",
-      "usage_type": 3
+      "usage_type": 3,
+      "aliases": [
+        "profile_person"
+      ]
     },
     {
       "tool_id": "sherlock_sweep",
       "aliases": [
-        "sherlock"
+        "sherlock",
+        "sherlock_sweep"
       ],
       "argument_format": "raw_text",
       "category": "osint",
@@ -46,9 +51,10 @@
       "usage_type": 3
     },
     {
-      "tool_id": "osint_report",
+      "tool_id": "report",
       "aliases": [
-        "osint"
+        "osint",
+        "osint_report"
       ],
       "argument_format": "raw_text",
       "category": "osint",
@@ -64,11 +70,11 @@
         }
       ],
       "short_description": "Read a username report and optionally export findings",
-      "usage": "osint_report <username> [--export <path>]",
+      "usage": "report <username> [--export <path>]",
       "usage_type": 3
     },
     {
-      "tool_id": "osint_status",
+      "tool_id": "status",
       "argument_format": "raw_text",
       "category": "osint",
       "description": "Read scan status and consume completed results",
@@ -83,22 +89,28 @@
         }
       ],
       "short_description": "Check scan status and collect completed scan results",
-      "usage": "osint_status [<username>]",
-      "usage_type": 3
+      "usage": "status [<username>]",
+      "usage_type": 3,
+      "aliases": [
+        "osint_status"
+      ]
     },
     {
-      "tool_id": "osint_clear_cache",
+      "tool_id": "clear_cache",
       "argument_format": "raw_text",
       "category": "osint",
       "description": "Delete cached OSINT reports",
       "is_informational": false,
       "needs_confirmation": true,
       "short_description": "Delete locally cached reports from previous public searches",
-      "usage": "osint_clear_cache",
-      "usage_type": 3
+      "usage": "clear_cache",
+      "usage_type": 3,
+      "aliases": [
+        "osint_clear_cache"
+      ]
     },
     {
-      "tool_id": "osint_scan_secrets",
+      "tool_id": "scan_secrets",
       "argument_format": "raw_text",
       "category": "osint",
       "description": "Scan discovered URLs for exposed sensitive data",
@@ -113,11 +125,14 @@
         }
       ],
       "short_description": "Scan discovered web addresses for exposed sensitive information",
-      "usage": "osint_scan_secrets <username>",
-      "usage_type": 3
+      "usage": "scan_secrets <username>",
+      "usage_type": 3,
+      "aliases": [
+        "osint_scan_secrets"
+      ]
     },
     {
-      "tool_id": "osint_show_secrets",
+      "tool_id": "show_secrets",
       "argument_format": "raw_text",
       "category": "osint",
       "description": "Read discovered sensitive data for a username",
@@ -132,8 +147,11 @@
         }
       ],
       "short_description": "Read sensitive information findings for a selected username",
-      "usage": "osint_show_secrets <username> [--severity <level>]",
-      "usage_type": 3
+      "usage": "show_secrets <username> [--severity <level>]",
+      "usage_type": 3,
+      "aliases": [
+        "osint_show_secrets"
+      ]
     }
   ]
 }

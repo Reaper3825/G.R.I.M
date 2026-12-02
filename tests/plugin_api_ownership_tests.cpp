@@ -1,6 +1,7 @@
 // Exercise the real API implementation and registry with host service sinks.
 #include "plugin_batch_fixture.hpp"
 #include "core/plugin_manager.hpp"
+#include "core/plugin_manifest.hpp"
 #include <future>
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -177,11 +178,55 @@ void testWorldVerbArguments() {
     }
 }
 
+void testQualifiedTools() {
+    using namespace GRIM::MMO;
+    const auto dispatcher = +[](const char* localId, const GrimToolCall*) {
+        return grim::toolReply(true, localId, "", "");
+    };
+    const Json manifest{{"schema_version", 2}, {"api_version", GRIM_API_VERSION},
+        {"provider", "Qualified Tools Fixture"}, {"tool_namespace", "fixture_ops"}, {"version", "1.0"}};
+    PluginBatchFixture first(PluginAPI::readManifestProvider(manifest, "qualified.dll"));
+    PluginBatchFixture second({.name = "Other Qualified Fixture", .version = "1.0", .tool_namespace = "other_ops"});
+    auto tool = definition("task.cancel");
+    tool["usage"] = "task.cancel <reason>";
+    tool["world_argument_type"] = "value";
+    auto aliased = tool;
+    aliased["aliases"] = {"legacy_cancel"};
+    loadTools(first, {aliased}, dispatcher);
+    loadTools(second, {tool}, dispatcher);
+
+    auto& registry = ToolRegistry::instance();
+    const auto entry = registry.getTool("legacy_cancel");
+    check(entry && entry->tool_id == "fixture_ops.task.cancel" &&
+          entry->usage == "fixture_ops.task.cancel <reason>" &&
+          entry->provider.tool_namespace == "fixture_ops", "Manifest failed to qualify the tool and its usage");
+    check(Json(*entry).get<RegisteredTool>().provider == entry->provider, "Snapshot lost the namespace");
+    for (const auto* id : {"fixture_ops.task.cancel", "other_ops.task.cancel", "legacy_cancel"})
+        check(registry.invoke(id, "reason").at("message") == "task.cancel", "Plugin received a qualified ID");
+    check(!registry.getTool("task.cancel") && registry.invoke("legacy_cancel", "reason", {.require_canonical_model = true})
+        .at("status") == "failed", "Noncanonical tool was accepted during model dispatch");
+
+    const auto rejects = [](const auto& load) {
+        try { load(); } catch (const std::exception&) { return; }
+        throw std::runtime_error("Invalid provider tool metadata was accepted");
+    };
+    auto missing = manifest;
+    missing.erase("tool_namespace");
+    rejects([&] { PluginAPI::readManifestProvider(missing, "missing.dll"); });
+    auto invalid = manifest;
+    invalid["tool_namespace"] = "invalid.namespace";
+    rejects([&] { PluginAPI::readManifestProvider(invalid, "invalid.dll"); });
+    PluginBatchFixture collision({.name = "Namespace Collision", .version = "1.0", .tool_namespace = "fixture_ops"});
+    rejects([&] { loadTools(collision, {definition("different")}, dispatcher); });
+    PluginBatchFixture invalidTool({.name = "Invalid Tool Fixture", .version = "1.0", .tool_namespace = "invalid_ops"});
+    rejects([&] { loadTools(invalidTool, {definition("invalid_ops.run")}, dispatcher); });
+    rejects([&] { loadTools(invalidTool, {definition("task..run")}, dispatcher); });
+}
+
 }
 
 void runPluginBatchTests(const std::filesystem::path&, const std::filesystem::path&);
 void runFilesystemPluginTests(const std::filesystem::path&);
-void runUtilityPluginTests(const std::filesystem::path&);
 void runApplicationPluginTests(const std::filesystem::path&);
 void runToolInspectionPluginTests(const std::filesystem::path&);
 void runSystemInfoPluginTests(const std::filesystem::path&);
@@ -278,6 +323,7 @@ int main(int argc, char** argv) try {
     runProviderResourceTests();
     runSystemTickTests();
     testWorldVerbArguments();
+    testQualifiedTools();
     {
         auto& registry = GRIM::MMO::ProviderRegistry::instance();
         const auto count = registry.snapshot().providers.size();
@@ -437,7 +483,7 @@ int main(int argc, char** argv) try {
     const auto count = GRIM::MMO::ToolRegistry::instance().toolCount();
     PluginManager::loadBatch(argv[1]);
     check(GRIM::MMO::ToolRegistry::instance().toolCount() == count + 2, "Folder load did not populate registry");
-    check(GRIM::MMO::ToolRegistry::instance().invoke("Declared-alpha", "").at("message") == "fixture result", "Loaded DLL handler failed");
+    check(GRIM::MMO::ToolRegistry::instance().invoke("alpha.run", "").at("message") == "fixture result", "Loaded DLL handler failed");
     PluginManager::shutdownBatch();
     check(GRIM::MMO::ToolRegistry::instance().toolCount() == count, "DLL unload left registry entries");
     PluginManager::loadBatch(argv[2]);
@@ -445,14 +491,13 @@ int main(int argc, char** argv) try {
     PluginManager::shutdownBatch();
     runPluginBatchTests(argv[3], argc > 4 ? argv[4] : "");
     if (argc > 5 && *argv[5]) runFilesystemPluginTests(argv[5]);
-    if (argc > 6 && *argv[6]) runUtilityPluginTests(argv[6]);
-    if (argc > 7 && *argv[7]) runApplicationPluginTests(argv[7]);
-    if (argc > 8 && *argv[8]) runToolInspectionPluginTests(argv[8]);
-    if (argc > 9 && *argv[9]) runSystemInfoPluginTests(argv[9]);
-    if (argc > 10 && *argv[10]) runRuntimePluginTests(argv[10]);
-    runUIPluginTests(argc > 13 ? argv[13] : "");
-    runInputPluginTests(argc > 14 ? argv[14] : "");
-    runProviderSchedulingTests(argc > 15 ? argv[15] : "");
+    if (argc > 6 && *argv[6]) runApplicationPluginTests(argv[6]);
+    if (argc > 7 && *argv[7]) runToolInspectionPluginTests(argv[7]);
+    if (argc > 8 && *argv[8]) runSystemInfoPluginTests(argv[8]);
+    if (argc > 9 && *argv[9]) runRuntimePluginTests(argv[9]);
+    runUIPluginTests(argc > 12 ? argv[12] : "");
+    runInputPluginTests(argc > 13 ? argv[13] : "");
+    runProviderSchedulingTests(argc > 14 ? argv[14] : "");
     std::cout << "Plugin API ownership tests passed\n";
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

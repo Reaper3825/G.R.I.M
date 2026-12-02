@@ -360,11 +360,8 @@ struct TextWorldClient::Impl {
                                     return sameWorldResource(observed, current);
                                 });
                             });
-                            auto action = WorldToolDispatch::execute(command, requestId, toolRevision, observedEntities);
-                            state["feedback"] = std::move(action.at("feedback"));
-                            action.erase("feedback");
-                            action.erase("message");
-                            state["host_action"] = std::move(action);
+                            applyHostActionObservation(state,
+                                WorldToolDispatch::execute(command, requestId, toolRevision, observedEntities));
                             discardChangedCatalogPages(resourceCatalogPages);
                             entities = resourceCatalogEntities(resourceCatalogPages);
                             entities.insert(entities.end(), authored.begin(), authored.end());

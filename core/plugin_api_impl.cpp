@@ -6,6 +6,7 @@
 // ============================================================================
 
 #include "plugin_api_impl.hpp"
+#include "plugin_manifest.hpp"
 #include "plugin_notifications.hpp"
 #include "logger.hpp"
 #include "error_manager.hpp"
@@ -95,10 +96,22 @@ static std::string copyText(const char* text, bool required = false, size_t maxB
     return {text, size};
 }
 static GRIM::MMO::ToolDescriptor decodeManifestTool(const nlohmann::json& entry,
-                                                     const char* version) {
+                                                     const GRIM::MMO::ProviderDescriptor& provider) {
     using namespace GRIM::MMO;
+    auto metadata = entry;
+    if (!provider.tool_namespace.empty()) {
+        const auto localId = entry.at("tool_id").get<std::string>();
+        const auto prefix = provider.tool_namespace + '.';
+        if (!validToolName(localId, true) || localId.starts_with(prefix))
+            throw std::invalid_argument("Invalid local tool ID: " + localId);
+        metadata["tool_id"] = prefix + localId;
+        if (const auto field = metadata.find("usage"); field != metadata.end() && field->is_string()) {
+            auto& usage = field->get_ref<std::string&>();
+            if (usage == localId || usage.starts_with(localId + ' ')) usage.insert(0, prefix);
+        }
+    }
     ToolDescriptor out;
-    readToolDescriptorMetadata(entry, out, version);
+    readToolDescriptorMetadata(metadata, out, provider.version.c_str());
 
     if (out.argument_format == "json") {
         const auto& schema = entry.at("argument_schema");
@@ -383,7 +396,7 @@ ProviderBatch::Record ProviderBatch::stage(PluginModule plugin) {
     std::vector<GRIM::MMO::ToolDescriptor> tools;
     tools.reserve(entries.size());
     for (const auto& entry : entries) {
-        tools.push_back(decodeManifestTool(entry, record->descriptor->version.c_str()));
+        tools.push_back(decodeManifestTool(entry, *record->descriptor));
     }
     Registry::prepareTools(*record, std::move(tools));
 

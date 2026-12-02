@@ -36,7 +36,7 @@ bool UIOsintResults::loadFindings(const std::string& username) {
     allFindings.clear();
     filteredFindings.clear();
     
-    const auto response = GRIM::MMO::ToolRegistry::instance().invoke("osint_show_secrets", username);
+    const auto response = GRIM::MMO::ToolRegistry::instance().invoke("osint.show_secrets", username);
     
     const auto& snapshot = response.at("payload");
     if (response.at("status") != "completed" || snapshot.empty()) {

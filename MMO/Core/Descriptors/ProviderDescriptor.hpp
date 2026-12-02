@@ -14,11 +14,13 @@ struct ProviderDescriptor {
     std::string path;
     std::string version;
     uint32_t api_version = 0;
+    std::string tool_namespace;
 
     bool operator==(const ProviderDescriptor& other) const {
         return type == other.type && name == other.name &&
                instance == other.instance && path == other.path &&
-               version == other.version && api_version == other.api_version;
+               version == other.version && api_version == other.api_version &&
+               tool_namespace == other.tool_namespace;
     }
 };
 }
