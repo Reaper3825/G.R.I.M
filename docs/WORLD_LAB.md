@@ -218,20 +218,20 @@ Evidence itself never performs setup.
 
 ## PC profile Sandbox
 
-In World Lab, open **Play**, select **Sandbox mode**, then choose **Compile / Start**.
-The Live view's mode button also opens the Sandbox play panel. Select an empty
-Goal for exploration.
+In **World Lab → Live**, the mode button selects the data used by the internal
+Live session. The same System Hub, provider rooms, navigation, and command input
+carry across the switch. In Sandbox, `terminal.exec ls D/Hartwell` runs through
+Docker with the session copy of the drives mounted at `/profile`.
 
-On Windows the default profile is `D:\GRIM-Sandbox-PCs\win_computer_000007`.
-Set `GRIM_SANDBOX_PROFILE` in the environment that starts GRIM to choose another
-extracted folder with `drives/` and `file_list.json`. The Docker worker builds
-rooms and file objects from a private copy. For example, use `enter D` to enter
-the D drive and `filesystem.ls D:/Hartwell` to list a directory. The existing
-`filesystem.mkdir` and `filesystem.rm` tools also operate on this copy.
+The default profile is `D:\GRIM-Sandbox-PCs\win_computer_000007`. Set
+`GRIM_SANDBOX_PROFILE` in the GRIM process environment to use another extracted
+directory with `drives/` and `file_list.json`. The terminal backend uses the
+existing `grim-textworld:1.7.0` image provided by `scripts/setup_textworld.ps1`.
+Sandbox commands share the session's copied data across Docker invocations.
 
-Filesystem tools see changes immediately. **Compile / Start** refreshes the
-TextWorld room and file layout from the current copy. Use **Stop** first to start
-from a fresh copy of the profile.
+The separate TextWorld **Play** panel uses the same plugin dispatch and supplies
+its own session copy. **Compile / Start** refreshes the Play layout from the
+copy. **Stop** discards it.
 
 ## Goal selection, manual playtest, and solutions
 

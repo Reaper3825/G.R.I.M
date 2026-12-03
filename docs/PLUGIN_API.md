@@ -519,31 +519,15 @@ and plugin source path. Its Usage type and Plugin dropdowns combine with search;
 plugin choices are derived from current registry providers and refresh when
 plugins register or unload.
 
-### Filesystem migration
+### Terminal provider
 
-`filesystem_plugin` owns the `ls`, `mkdir`, and `rm`
-tools. It registers one atomic batch with path parameters, usage,
-and informational/confirmation metadata. It uses no
-host globals or imported host symbols.
-
-On load, the plugin captures the process working directory as its base for
-relative paths. It publishes that path in the `working_directory` resource of
-kind `filesystem.directory`, with UTF-8 path and provider scope in its state.
-Reload captures the base directory for the new generation. A failure after
-cutover leaves the provider absent. Removing the deployed folder withdraws
-the tools and resource.
-
-The v7 API contains no host file-open/close/read/write/existence/deletion service
-or file-handle type. These tools operate directly through the plugin's C++
-filesystem implementation; they retain no open file handles between calls.
-No additional file-reading or file-writing tools are introduced.
-
-See [plugin build and deployment instructions](../plugins/README.md#filesystem-plugin).
-The optional `-FilesystemPluginDirectory` argument to `tests/run_plugin_shutdown.ps1`
-exercises the built DLL in a private temporary folder, including metadata,
-absolute/relative navigation, paths with spaces, failed operations, nonrecursive
-removal, resource updates, failed replacement, reload, and plugin folder removal. Use
-`-BuildFilesystemFixture` to build an isolated fixture first. No application or model runs.
+Terminal Plugin is discovered from `deployed_plugins/terminal_plugin` and
+publishes the `working_directory` resource. Its
+`terminal.exec` tool runs POSIX shell commands using the existing scoped
+Sandbox dispatch export. Docker mounts the session profile's copied drives
+at `/profile` for each command. Results report stdout, stderr, exit status,
+timeout, and output truncation. The plugin uses Coffer to decode terminal
+formatting in the captured output.
 
 ### Native calculator plugin
 

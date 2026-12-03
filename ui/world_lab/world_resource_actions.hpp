@@ -88,6 +88,7 @@ struct WorldToolCatalogAction {
     std::optional<std::span<const MMO::ToolDescriptor>> liveTools;
     std::string_view toolId;
     std::string_view heading = "Tool catalog";
+    MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production;
 };
 
 inline WorldResourceResult inspectWorldTool(const MMO::ToolDescriptor& tool) {
@@ -116,7 +117,7 @@ inline WorldResourceResult performWorldAction(const WorldToolCatalogAction& acti
         std::ostringstream feedback;
         feedback << action.heading << ":\n";
         for (const auto& tool : tools) {
-            if (!tool.isWorldVerb()) continue;
+            if (!worldVerbForMode(tool, action.mode)) continue;
             const auto& summary = tool.short_description.empty()
                 ? (action.liveTools ? tool.description : "Short description unavailable for this registered tool")
                 : tool.short_description;
@@ -126,7 +127,10 @@ inline WorldResourceResult performWorldAction(const WorldToolCatalogAction& acti
             feedback << (tool.worldArgumentType() == MMO::WorldArgumentType::Value ? tool.usage : tool.tool_id)
                      << " - " << summary << '\n';
         }
-        if (entries.empty()) feedback << "No model tools are currently available.\n";
+        if (entries.empty()) {
+            feedback << (action.mode == MMO::ToolExecutionMode::Sandbox
+                ? "No Sandbox tools are currently available.\n" : "No model tools are currently available.\n");
+        }
         return {{{"tools", std::move(entries)}}, feedback.str()};
     }
 
@@ -134,7 +138,7 @@ inline WorldResourceResult performWorldAction(const WorldToolCatalogAction& acti
     if (action.operation != GRIM_RESOURCE_INSPECT) return {{}, unavailable};
     if (action.liveTools) {
         const auto tool = std::find_if(action.liveTools->begin(), action.liveTools->end(), [&](const auto& item) {
-            return item.tool_id == action.toolId && item.isWorldVerb();
+            return item.tool_id == action.toolId && worldVerbForMode(item, action.mode);
         });
         if (tool == action.liveTools->end()) return {{}, unavailable};
         return inspectWorldTool(*tool);

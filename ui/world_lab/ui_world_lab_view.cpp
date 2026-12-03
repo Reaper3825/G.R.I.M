@@ -62,13 +62,6 @@ UIWorldLabView::UIWorldLabView(std::filesystem::path recoveryPath, std::filesyst
             });
             auto view = std::make_unique<UILiveWorldView>(std::move(updates.initial), gamesDirectory_ / "live_navigation.json");
             view->onExit = [this] { liveWorld_->hide(); liveWorldVisible_ = false; };
-            view->onSandbox = [this] { act([this] {
-                session_->setToolExecutionMode(GRIM::MMO::ToolExecutionMode::Sandbox);
-                session_->setChallenge(false);
-                liveWorld_->hide();
-                liveWorldVisible_ = false;
-                sessionVisible_ = true;
-            }); };
             liveWorld_ = std::move(view);
             liveProviderUpdates_ = std::move(updates.subscription);
         }

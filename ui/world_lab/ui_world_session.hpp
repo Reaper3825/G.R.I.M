@@ -25,7 +25,6 @@ public:
     int conceptBlockIndex() const { return blockIndex_; }
     void importLegacyGoal();
     void setChallenge(bool value);
-    void setToolExecutionMode(GRIM::MMO::ToolExecutionMode mode);
     void update(const InputState&,float,const PanelRect&);
     void draw(OverlayRenderer&,const PanelRect&);
     void hide();
@@ -54,6 +53,7 @@ public:
     std::function<void(const std::string&)> onErrorEntity;
     std::function<void(const nlohmann::json&)> onState;
 private:
+    void setToolExecutionMode(GRIM::MMO::ToolExecutionMode mode);
     void layout(const PanelRect&);
     void request(const std::string& operation);
     void receive();

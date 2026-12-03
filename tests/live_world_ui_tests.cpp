@@ -157,6 +157,18 @@ void runLiveWorldUITests() {
     frame({});
     check(renderedTestText.find("Live UI fixture  (59 resources)") != std::string::npos, "Grid missed resource removal");
     const auto identity = view.session().observation().at("session_id");
+    const auto location = view.session().location();
+    click(790, 20);
+    check(view.session().toolExecutionMode() == ToolExecutionMode::Sandbox &&
+          view.session().document().json() == topology && view.session().location() == location &&
+          view.session().observation().at("session_id") == identity &&
+          renderedTestText.find("Live UI fixture  (0 resources)") != std::string::npos,
+          "Live Sandbox replaced the provider room or kept its Production resources");
+    click(790, 20);
+    check(view.session().toolExecutionMode() == ToolExecutionMode::Production &&
+          view.session().location() == location &&
+          renderedTestText.find("Live UI fixture  (59 resources)") != std::string::npos,
+          "Live mode switch lost the current room or its Production resources");
     const auto history = view.session().history().size();
     view.hide();
     registry.retire(provider.name, provider.instance);

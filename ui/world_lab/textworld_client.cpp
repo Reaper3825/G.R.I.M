@@ -1,4 +1,5 @@
 #include "textworld_client.hpp"
+#include "sandbox_profile.hpp"
 #include "world_observation.hpp"
 #include "world_tool_dispatch.hpp"
 #include <algorithm>
@@ -33,43 +34,6 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 namespace {
 nlohmann::json failure(const std::string& message) { return {{"ok",false},{"error",message},{"transport_error",true}}; }
-
-fs::path sandboxProfile() {
-#ifdef _WIN32
-    wchar_t* path = nullptr;
-    _wdupenv_s(&path, nullptr, L"GRIM_SANDBOX_PROFILE");
-    const std::unique_ptr<wchar_t, decltype(&std::free)> configured(path, std::free);
-    if (configured && *configured.get()) return fs::path(configured.get());
-    return fs::path(L"D:/GRIM-Sandbox-PCs/win_computer_000007");
-#else
-    if (const auto path = std::getenv("GRIM_SANDBOX_PROFILE"); path && *path) return fs::path(path);
-    throw std::runtime_error("Set GRIM_SANDBOX_PROFILE to an extracted PC profile directory");
-#endif
-}
-
-void copyProfile(const fs::path& destination) {
-    const auto source = fs::canonical(sandboxProfile());
-    for (auto parent = fs::canonical(destination.parent_path()); ; parent = parent.parent_path()) {
-        if (fs::equivalent(parent, source))
-            throw std::runtime_error("Sandbox session directory must be outside the source profile");
-        if (parent == parent.root_path()) break;
-    }
-    if (!fs::is_directory(source / "drives") || !fs::is_regular_file(source / "file_list.json"))
-        throw std::runtime_error("Sandbox profile needs drives/ and file_list.json");
-    fs::create_directory(destination);
-    for (const auto& entry : fs::recursive_directory_iterator(source)) {
-#ifdef _WIN32
-        const auto attributes = GetFileAttributesW(entry.path().c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-            throw std::runtime_error("Sandbox profiles must contain regular directories and files");
-#endif
-        const auto target = destination / entry.path().lexically_relative(source);
-        const auto status = entry.symlink_status();
-        if (fs::is_directory(status)) fs::create_directory(target);
-        else if (fs::is_regular_file(status)) fs::copy_file(entry.path(), target);
-        else throw std::runtime_error("Sandbox profiles must contain regular directories and files");
-    }
-}
 
 std::optional<nlohmann::json> readPublishedResponse(const fs::path& path) {
     if (!fs::exists(path)) return {};
@@ -301,7 +265,7 @@ struct TextWorldClient::Impl {
         directory=fs::temp_directory_path()/container;
         if(!fs::create_directory(directory))throw std::runtime_error("Cannot create TextWorld session directory");
         directoryOwned=true;
-        if (mode == MMO::ToolExecutionMode::Sandbox) copyProfile(directory / "profile");
+        if (mode == MMO::ToolExecutionMode::Sandbox) copySandboxProfile(directory / "profile");
         // --mount CSV syntax cannot represent an unescaped comma in these paths.
         if(source.wstring().find(L',')!=std::wstring::npos || directory.wstring().find(L',')!=std::wstring::npos)
             throw std::runtime_error("TextWorld mount paths cannot contain commas");
@@ -321,7 +285,7 @@ struct TextWorldClient::Impl {
         directory=fs::temp_directory_path()/container;
         if(!fs::create_directory(directory))throw std::runtime_error("Cannot create TextWorld session directory");
         directoryOwned=true;
-        if (mode == MMO::ToolExecutionMode::Sandbox) copyProfile(directory / "profile");
+        if (mode == MMO::ToolExecutionMode::Sandbox) copySandboxProfile(directory / "profile");
         if(source.string().find(',')!=std::string::npos || directory.string().find(',')!=std::string::npos)
             throw std::runtime_error("TextWorld mount paths cannot contain commas");
         const pid_t probe=launch(docker,{"info","--format","{{.ServerVersion}}"},directory/"worker.log");

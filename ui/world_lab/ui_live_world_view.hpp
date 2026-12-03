@@ -53,16 +53,15 @@ public:
         mode_ = std::make_unique<UIButton>("Production mode", [this] {
             using GRIM::MMO::ToolExecutionMode;
             const bool useSandbox = session_.toolExecutionMode() == ToolExecutionMode::Production;
-            if (useSandbox && onSandbox) {
-                onSandbox();
-                return;
-            }
-            session_.setToolExecutionMode(useSandbox ? ToolExecutionMode::Sandbox : ToolExecutionMode::Production);
-            mode_->setText(useSandbox ? "Sandbox mode" : "Production mode");
+            run([&] {
+                session_.setToolExecutionMode(useSandbox ? ToolExecutionMode::Sandbox : ToolExecutionMode::Production);
+                mode_->setText(useSandbox ? "Sandbox mode" : "Production mode");
+                showRoom(gridRoom_);
+            });
         });
         refresh();
     }
-    std::function<void()> onExit, onSandbox;
+    std::function<void()> onExit;
     const GRIM::WorldLab::LiveWorldSession& session() const { return session_; }
     void applyProviderUpdates(std::vector<GRIM::MMO::ProviderUpdate> updates) {
         const auto* provider = session_.providerInRoom(gridRoom_);
@@ -109,7 +108,7 @@ public:
         commands_->drawOverlay(renderer, {});
         renderer.drawText({area.origin.x + 10, area.origin.y + 50},
             std::to_string(session_.document().paths.size() - 1) + " providers - " +
-            std::to_string(session_.resourceCount()) + " live resources", UITheme::Colors::TextMuted, 13);
+            std::to_string(session_.resourceCount()) + " resources", UITheme::Colors::TextMuted, 13);
         renderer.drawText({area.origin.x + 10, area.origin.y + area.size.y - 22}, status_, UITheme::Colors::TextMuted, 12);
         if (!session_.navigationPersistenceError().empty())
             renderer.drawText({area.origin.x + 10, area.origin.y + 66},
@@ -138,9 +137,8 @@ private:
         const bool moved = id != gridRoom_;
         gridRoom_ = id;
         std::vector<const GRIM::MMO::ResourceDescriptor*> resources;
-        if (const auto* group = session_.providerInRoom(id))
-            for (const auto& resource : group->resources)
-                if (resource.parent_id.empty()) resources.push_back(&resource);
+        for (const auto& resource : session_.resourcesInRoom(id))
+            if (resource.parent_id.empty()) resources.push_back(&resource);
         std::sort(resources.begin(), resources.end(), [](const auto* a, const auto* b) {
             return std::tie(a->name, a->resource_id) < std::tie(b->name, b->resource_id);
         });
@@ -154,7 +152,7 @@ private:
             grid_->addWidget(std::make_shared<ResourceTile>(resource->name, [this, key = resource->resource_id] {
                 const auto* group = session_.providerInRoom(gridRoom_);
                 if (!group) return;
-                for (const auto& item : group->resources) {
+                for (const auto& item : session_.resourcesInRoom(gridRoom_)) {
                     if (item.resource_id != key) continue;
                     if (item.kind == GRIM::WorldLab::applicationCatalogKind)
                         run([&] { session_.command("inspect-resource " + item.resource_id); });

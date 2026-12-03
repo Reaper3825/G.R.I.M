@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "api_version": 1900544,
+  "provider": "Terminal Plugin",
+  "tool_namespace": "terminal",
+  "version": "2.0.0",
+  "tools": [
+    {
+      "tool_id": "exec",
+      "world_argument_type": "value",
+      "argument_format": "raw_text",
+      "category": "terminal",
+      "description": "Run a POSIX shell command inside the current Docker Sandbox, starting in /profile. Drives are directories such as /profile/C and /profile/D.",
+      "short_description": "Run a command inside the Sandbox terminal",
+      "usage": "exec <shell command>",
+      "is_informational": false,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "parameters": [
+        { "name": "command", "type": "string", "description": "One POSIX shell command", "required": true }
+      ]
+    }
+  ]
+}

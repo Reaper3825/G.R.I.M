@@ -183,12 +183,10 @@ void testWorldVerbArguments() {
     const auto usageBeforeSandbox = registry.getTool("fixture.bare")->usage_count;
     live.setToolExecutionMode(ToolExecutionMode::Sandbox);
     live.command("fixture.bare");
-    live.setToolExecutionMode(ToolExecutionMode::Production);
-    waitForAction();
-    const auto& sandbox = live.history().back().state.at("host_action");
-    check(sandbox.at("status") == "failed" && sandbox.at("message") == "Sandbox tool execution requires an active profile session" &&
+    check(!live.actionPending() && live.history().back().feedback.starts_with("Action rejected: ") &&
           registry.getTool("fixture.bare")->usage_count == usageBeforeSandbox,
-          "Live Sandbox action did not keep its selected mode or ran the production handler");
+          "Live Sandbox dispatched a tool without a scoped handler");
+    live.setToolExecutionMode(ToolExecutionMode::Production);
     live.command("fixture.bare");
     waitForAction();
     check(live.history().back().state.at("host_action").at("status") == "completed" &&
@@ -244,7 +242,7 @@ void testQualifiedTools() {
 }
 
 void runPluginBatchTests(const std::filesystem::path&, const std::filesystem::path&);
-void runFilesystemPluginTests(const std::filesystem::path&);
+void runTerminalPluginTests(const std::filesystem::path&);
 void runApplicationPluginTests(const std::filesystem::path&);
 void runToolInspectionPluginTests(const std::filesystem::path&);
 void runSystemInfoPluginTests(const std::filesystem::path&);
@@ -508,7 +506,7 @@ int main(int argc, char** argv) try {
     check(GRIM::MMO::ToolRegistry::instance().toolCount() == count, "Rejected DLL left registrations");
     PluginManager::shutdownBatch();
     runPluginBatchTests(argv[3], argc > 4 ? argv[4] : "");
-    if (argc > 5 && *argv[5]) runFilesystemPluginTests(argv[5]);
+    if (argc > 5 && *argv[5]) runTerminalPluginTests(argv[5]);
     if (argc > 6 && *argv[6]) runApplicationPluginTests(argv[6]);
     if (argc > 7 && *argv[7]) runToolInspectionPluginTests(argv[7]);
     if (argc > 8 && *argv[8]) runSystemInfoPluginTests(argv[8]);

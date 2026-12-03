@@ -48,8 +48,7 @@ registry coverage; legacy commands that bypass the registry are not added or
 inferred. It does not edit registrations, dispatch commands, or populate World
 Lab objects. The World Lab TextWorld Actions catalog remains separate.
 
-Filesystem commands (`pwd`, `cd`, `ls`, `mkdir`,
-and `rm`) are supplied by the separately deployed **Filesystem Plugin**.
+The separately deployed **Terminal Plugin** supplies `terminal.exec` in Sandbox.
 `open` and `search` come from the **Application Plugin**
 using the host's API v3.1 error catalog and OS opener.
 `list_tools`, `tool_info`, and `tool_stats` come from the **Tool Inspection Plugin**

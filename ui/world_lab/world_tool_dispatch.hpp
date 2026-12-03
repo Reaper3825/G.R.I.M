@@ -23,8 +23,7 @@ public:
         const std::string id(worldVerbId(command));
         output["tool_id"] = id;
         const auto tool = registry.getTool(id);
-        const bool scoped = mode == MMO::ToolExecutionMode::Sandbox && !sandboxRoot.empty();
-        if (!tool || tool->tool_id != id || (scoped ? !tool->worldArgumentType() : !tool->isWorldVerb()) ||
+        if (!tool || tool->tool_id != id || !worldVerbForMode(*tool, mode) ||
             (!providerInstance.empty() && tool->provider.instance != providerInstance)) {
             output["message"] = "The registered world verb is unavailable.";
             return output;
@@ -55,7 +54,7 @@ public:
                 }
                 break;
             case MMO::WorldArgumentType::Entity: {
-                const auto* target = resolveWorldActionTarget(*tool, entities, argument);
+                const auto* target = resolveWorldActionTarget(*tool, entities, argument, mode);
                 if (!target) return reject("Target is unavailable or ambiguous. Choose an available action on a visible resource.");
                 arguments = worldActionArguments(*tool->resource_binding, *target).dump();
                 break;

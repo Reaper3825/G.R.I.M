@@ -75,40 +75,25 @@ focused verification.
 Deployment regression checks: `python -m unittest discover -s tests -p test_plugin_deployment.py -v`.
 They build a tiny synthetic plugin/host dependency fixture, never the GRIM application.
 
-## Filesystem plugin
+## Terminal provider
 
-`filesystem_plugin` supplies `pwd`, `cd`, `ls`, `mkdir`, and `rm`. These commands
-are no longer registered by the host.
-The plugin uses the API header, C++ standard library, and existing nlohmann JSON
-headers for copied resource publication. It does not call host filesystem services.
+Terminal Plugin replaces the Filesystem commands with Docker-backed
+`terminal.exec` in Sandbox. The build pins Coffer v0.9.8 and its stb header
+and compiles them with MSVC.
 
-Build only this plugin with the existing toolchain:
+Build the Windows plugin with the existing toolchain:
 
-    cmake -S plugins/filesystem_plugin -B .codex-build/filesystem-plugin -G "Visual Studio 17 2022" -A x64
-    cmake --build .codex-build/filesystem-plugin --config Release --target filesystem_plugin --parallel 2
+    cmake -S plugins/terminal_plugin -B .codex-build/terminal-plugin -G "Visual Studio 17 2022" -A x64 -DGRIM_DEPLOY_PLUGINS=ON
+    cmake --build .codex-build/terminal-plugin --config Release --target deploy_terminal_plugin
 
-Validate the real DLL through the loader/API/registry in a temporary directory:
+For the temporary fixture, Docker and TextWorld integration tests:
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_plugin_shutdown.ps1 -FilesystemPluginDirectory .codex-build/filesystem-plugin/plugins
+    powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_plugin_shutdown.ps1 -TestSandboxTextWorld
 
-Deploy the completed library and manifest to `deployed_plugins/filesystem_plugin/`
-with a host and plugins built for the same ABI.
-The loader discovers all five tools and the working-directory resource. Older
-API versions are rejected before initialization.
-
-The plugin starts in the process working directory each time it loads. `cd`
-changes only its private working directory, shared by its five tools, and reload
-resets that directory. Its `filesystem.directory` resource exposes a copied UTF-8
-path under resource ID `working_directory`. Unload removes the resource. For isolated DLL lifecycle tests, run
-`tests/run_plugin_shutdown.ps1 -BuildFilesystemFixture`.
-
-Paths may be absolute or relative, may contain spaces,
-and may have enclosing double quotes. No shell expansion is performed. `ls`
-lists the private working directory; it ignores arguments, as before. `mkdir`
-creates one directory, and `rm` removes one file, symlink, or empty directory.
-Deletion is never recursive. `cd` rejects regular files. Filesystem errors are
-returned as failed tool results. Policy flags are metadata; direct invocation
-does not enforce confirmation or sandbox native filesystem access.
+PluginManager discovers `terminal_plugin.dll` and `terminal_plugin.tools.json`
+in `deployed_plugins/terminal_plugin/` at startup. For an upgrade, move the
+old `deployed_plugins/filesystem_plugin/` bundle outside `deployed_plugins`
+before launching GRIM. The provider uses the existing plugin ABI.
 
 ## Application plugin
 

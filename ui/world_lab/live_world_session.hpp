@@ -5,6 +5,7 @@
 #include "MMO/Core/Registries/ProviderRegistrySnapshot.hpp"
 #include "MMO/Core/Descriptors/ToolDescriptorJson.hpp"
 #include "resource_inspection.hpp"
+#include "sandbox_profile.hpp"
 #include "world_resource_actions.hpp"
 #include "world_tool_dispatch.hpp"
 #include <algorithm>
@@ -59,7 +60,14 @@ public:
     const std::string& navigationPersistenceError() const { return navigationPersistenceError_; }
     bool actionPending() const { return pendingAction_.has_value(); }
     MMO::ToolExecutionMode toolExecutionMode() const { return toolExecutionMode_; }
-    void setToolExecutionMode(MMO::ToolExecutionMode mode) { toolExecutionMode_ = mode; }
+    void setToolExecutionMode(MMO::ToolExecutionMode mode) {
+        if (mode == toolExecutionMode_) return;
+        sandboxProfile_ = mode == MMO::ToolExecutionMode::Sandbox ? std::make_shared<LiveSandboxProfile>() : nullptr;
+        toolExecutionMode_ = mode;
+        resourceInspection_ = nullptr;
+        openResourceCatalog_ = nullptr;
+        record(inSandbox() ? "Sandbox mode" : "Production mode", describeRoomObjects());
+    }
 
     bool pollAction() {
         if (!pendingAction_ || pendingAction_->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -86,12 +94,27 @@ public:
         const auto found = providerIdsByRoom_.find(room);
         return found == providerIdsByRoom_.end() ? nullptr : &providers_.at(found->second).contents;
     }
+    const std::vector<MMO::ResourceDescriptor>& resourcesInRoom(const std::string& room) const {
+        static const std::vector<MMO::ResourceDescriptor> empty;
+        const auto* group = providerInRoom(room);
+        if (!group) return empty;
+        if (!inSandbox()) return group->resources;
+
+        // Keep the provider room and substitute its published working directory data.
+        static const std::vector<MMO::ResourceDescriptor> directory = {{
+            "working_directory", "filesystem.directory", "Working directory", {}, 1,
+            {{"format", "grim-filesystem-directory"}, {"version", 1}, {"path", "/profile"}, {"scope", "sandbox"}}
+        }};
+        return std::any_of(group->resources.begin(), group->resources.end(), [](const auto& resource) {
+            return resource.resource_id == "working_directory" && resource.kind == "filesystem.directory";
+        }) ? directory : empty;
+    }
     std::string providerPath(const std::string& providerId) const {
         return document_.roomPath(providers_.at(providerId).roomId);
     }
     std::size_t resourceCount() const {
         std::size_t count = 0;
-        for (const auto& [id, provider] : providers_) count += provider.contents.resources.size();
+        for (const auto& [id, provider] : providers_) count += resourcesInRoom(provider.roomId).size();
         return count;
     }
     LiveNavigationSnapshot navigation() const {
@@ -117,7 +140,7 @@ public:
                 contents.tools = std::move(*update.tools);
             }
             if (update.resources) {
-                if (provider->second.roomId == location_) {
+                if (!inSandbox() && provider->second.roomId == location_) {
                     if (openResourceCatalog_.is_object() &&
                         std::none_of(update.resources->begin(), update.resources->end(), [&](const auto& resource) {
                             return resource.kind == applicationCatalogKind &&
@@ -182,7 +205,8 @@ public:
                         selected = &resource;
                     }
                 const auto tool = performWorldAction(WorldToolCatalogAction{
-                    .operation = GRIM_RESOURCE_INSPECT, .liveTools = std::span{tools}, .toolId = id});
+                    .operation = GRIM_RESOURCE_INSPECT, .liveTools = std::span{tools}, .toolId = id,
+                    .mode = toolExecutionMode_});
                 if (selected && tool.data.is_object())
                     throw std::runtime_error("Object/tool name collision; use inspect-resource <resource_id> for the object");
                 if (selected) { inspectResource(command, *selected); return; }
@@ -229,7 +253,7 @@ public:
             if (!collision) commands.push_back("inspect " + r.resource_id);
         }
         const auto verbs = worldVerbs();
-        auto resourceActions = worldActionCommands(verbs, entities);
+        auto resourceActions = worldActionCommands(verbs, entities, {}, toolExecutionMode_);
         if (!pendingAction_) for (const auto& action : resourceActions) commands.push_back(action);
         auto state = nlohmann::json{{"room_id", location_}, {"location_path", document_.roomPath(location_)},
             {"session_id", document_.environmentId}, {"moves", moves_}, {"resources", resources},
@@ -244,13 +268,14 @@ public:
         }
         if (catalogVisible) state["resource_catalog"] = openResourceCatalog_;
         state["resource_actions"] = std::move(resourceActions);
-        const auto templates = pendingAction_ ? std::vector<std::string>{} : worldValueActionUsages(verbs);
+        const auto templates = pendingAction_ ? std::vector<std::string>{} : worldValueActionUsages(verbs, toolExecutionMode_);
         if (!templates.empty()) state["world_action_templates"] = templates;
         state["resource_entities"] = std::move(entities);
         if (!resourceInspection_.is_null()) state["resource_inspection"] = resourceInspection_;
         return state;
     }
 private:
+    bool inSandbox() const { return toolExecutionMode_ == MMO::ToolExecutionMode::Sandbox; }
     std::string describeRoomObjects() const {
         std::string objects;
         for (const auto& resource : resourcesHere()) {
@@ -336,12 +361,19 @@ private:
     std::vector<MMO::ToolDescriptor> toolsHere() const {
         std::vector<MMO::ToolDescriptor> result;
         if (const auto* group = providerInRoom(location_)) {
-            for (const auto& tool : group->tools)
-                if (tool.isWorldVerb()) result.push_back(tool);
+            for (const auto& tool : worldVerbs())
+                if (tool.provider.instance == group->provider.instance) result.push_back(tool);
         }
         return result;
     }
-    std::vector<MMO::RegisteredTool> worldVerbs() const {
+    std::vector<MMO::RegisteredTool> worldVerbs(uint64_t* revision = nullptr) const {
+        const auto& registry = MMO::ToolRegistry::instance();
+        if (inSandbox()) {
+            auto verbs = registry.getRegisteredTools(revision, toolExecutionMode_);
+            std::erase_if(verbs, [&](const auto& tool) { return !providers_.contains(tool.provider.instance); });
+            return verbs;
+        }
+        if (revision) *revision = registry.version();
         std::vector<MMO::RegisteredTool> verbs;
         for (const auto& [_, room] : providers_) {
             for (const auto& tool : room.contents.tools)
@@ -355,14 +387,14 @@ private:
     bool catalogPageVisible() const {
         const auto* group = providerInRoom(location_);
         // Keep the displayed page while a provider action may hold its catalog lock.
-        return group && openResourceCatalog_.is_object() &&
+        return !inSandbox() && group && openResourceCatalog_.is_object() &&
             (pendingAction_ || catalogPageCurrent(openResourceCatalog_, group->provider.name));
     }
 
     std::vector<MMO::RegisteredResource> visibleResources(bool includeCatalog) const {
         std::vector<MMO::RegisteredResource> entities;
         if (const auto* group = providerInRoom(location_)) {
-            for (const auto& resource : group->resources)
+            for (const auto& resource : resourcesHere())
                 if (resource.parent_id.empty()) entities.push_back({resource, group->provider});
             if (includeCatalog) appendCatalogEntities(entities, openResourceCatalog_, group->provider);
         }
@@ -371,15 +403,16 @@ private:
 
     bool startResourceAction(const std::string& command) {
         const auto id = worldVerbId(command);
-        const auto verbs = worldVerbs();
+        uint64_t revision = 0;
+        const auto verbs = worldVerbs(&revision);
         const auto verb = std::find_if(verbs.begin(), verbs.end(), [&](const auto& item) { return item.tool_id == id; });
         if (verb == verbs.end()) return false;
 
-        const auto revision = MMO::ToolRegistry::instance().version();
         std::packaged_task<nlohmann::json()> dispatch([command, actionId = ++nextActionId_, revision,
             provider = verb->provider.instance, entities = visibleResources(openResourceCatalog_.is_object()),
-            mode = toolExecutionMode_] {
-            return WorldToolDispatch::execute(command, actionId, revision, entities, provider, mode);
+            mode = toolExecutionMode_, profile = sandboxProfile_] {
+            const auto root = profile ? profile->drivesRoot() : std::string{};
+            return WorldToolDispatch::execute(command, actionId, revision, entities, provider, mode, root);
         });
         // The worker owns its inputs. Closing Live never blocks the UI thread on a panel request.
         PendingAction pending{command, dispatch.get_future()};
@@ -392,15 +425,13 @@ private:
                            std::string_view resourceId = {}) const {
         auto verbs = worldVerbs();
         std::erase_if(verbs, [](const auto& verb) { return verb.worldArgumentType() != MMO::WorldArgumentType::Entity; });
-        const auto actions = worldActionCommands(verbs, entities, resourceId);
+        const auto actions = worldActionCommands(verbs, entities, resourceId, toolExecutionMode_);
         if (actions.empty()) return;
         feedback += "\n\nAvailable resource actions";
         for (const auto& action : actions) feedback += '\n' + action;
     }
     const std::vector<MMO::ResourceDescriptor>& resourcesHere() const {
-        static const std::vector<MMO::ResourceDescriptor> empty;
-        const auto* group = providerInRoom(location_);
-        return group ? group->resources : empty;
+        return resourcesInRoom(location_);
     }
 
     std::string describeResourceChanges(const std::vector<MMO::ResourceDescriptor>& before,
@@ -514,16 +545,13 @@ private:
     }
     std::vector<MMO::ToolDescriptor> catalogModelTools() const {
         std::vector<MMO::ToolDescriptor> result;
-        for (const auto& [id, provider] : providers_)
-            for (const auto& tool : provider.contents.tools)
-                if (tool.isWorldVerb()) result.push_back(tool);
-        std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.tool_id < b.tool_id; });
+        for (const auto& tool : worldVerbs()) result.push_back(tool);
         return result;
     }
     WorldResourceResult readToolCatalog() const {
         const auto tools = catalogModelTools();
         auto result = performWorldAction(WorldToolCatalogAction{
-            .operation = GRIM_RESOURCE_OPEN, .liveTools = std::span{tools}});
+            .operation = GRIM_RESOURCE_OPEN, .liveTools = std::span{tools}, .mode = toolExecutionMode_});
         result.feedback += "Use inspect <tool_id> for its contract.\n";
         return result;
     }
@@ -531,7 +559,8 @@ private:
         const auto tools = toolsHere();
         return performWorldAction(WorldToolCatalogAction{
             .operation = GRIM_RESOURCE_OPEN, .liveTools = std::span{tools},
-            .heading = "Model tools in this room"}).feedback;
+            .heading = inSandbox() ? "Sandbox tools in this room" : "Model tools in this room",
+            .mode = toolExecutionMode_}).feedback;
     }
     void record(const std::string& action, const std::string& feedback) {
         history_.push_back({action, feedback, observation()});
@@ -544,6 +573,7 @@ private:
     uint64_t moves_ = 0;
     uint64_t nextActionId_ = 0;
     MMO::ToolExecutionMode toolExecutionMode_ = MMO::ToolExecutionMode::Production;
+    std::shared_ptr<LiveSandboxProfile> sandboxProfile_;
     struct PendingAction {
         std::string command;
         std::future<nlohmann::json> result;

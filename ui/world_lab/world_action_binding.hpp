@@ -1,6 +1,7 @@
 #pragma once
 #include "MMO/Core/Descriptors/RegisteredResource.hpp"
 #include "MMO/Core/Descriptors/RegisteredTool.hpp"
+#include "MMO/Core/ToolExecutionMode.hpp"
 #include <cctype>
 #include <map>
 #include <set>
@@ -27,9 +28,14 @@ struct BoundWorldAction {
     std::string target;
 };
 
+// Sandbox callers obtain their verbs from the registry's scoped roster.
+inline bool worldVerbForMode(const MMO::ToolDescriptor& tool, MMO::ToolExecutionMode mode) {
+    return mode == MMO::ToolExecutionMode::Sandbox ? tool.worldArgumentType().has_value() : tool.isWorldVerb();
+}
+
 inline std::vector<BoundWorldAction> bindWorldActions(const MMO::RegisteredTool& verb,
-    std::span<const MMO::RegisteredResource> entities) {
-    if (!verb.isWorldVerb() || verb.worldArgumentType() != MMO::WorldArgumentType::Entity) return {};
+    std::span<const MMO::RegisteredResource> entities, MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production) {
+    if (!worldVerbForMode(verb, mode) || verb.worldArgumentType() != MMO::WorldArgumentType::Entity) return {};
 
     std::vector<BoundWorldAction> actions;
     const auto& binding = *verb.resource_binding;
@@ -63,8 +69,9 @@ inline nlohmann::json worldActionArguments(const MMO::ToolResourceBinding& bindi
 }
 
 inline const MMO::RegisteredResource* resolveWorldActionTarget(const MMO::RegisteredTool& verb,
-    std::span<const MMO::RegisteredResource> entities, std::string_view target) {
-    const auto actions = bindWorldActions(verb, entities);
+    std::span<const MMO::RegisteredResource> entities, std::string_view target,
+    MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production) {
+    const auto actions = bindWorldActions(verb, entities, mode);
     const auto folded = foldResourceName(std::string(target));
     for (const auto& action : actions)
         if (foldResourceName(action.target) == folded ||
@@ -74,13 +81,14 @@ inline const MMO::RegisteredResource* resolveWorldActionTarget(const MMO::Regist
 }
 
 inline std::vector<std::string> worldActionCommands(std::span<const MMO::RegisteredTool> verbs,
-    std::span<const MMO::RegisteredResource> entities, std::string_view resourceId = {}) {
+    std::span<const MMO::RegisteredResource> entities, std::string_view resourceId = {},
+    MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production) {
     std::vector<std::string> commands;
     for (const auto& verb : verbs) {
-        if (resourceId.empty() && verb.isWorldVerb() &&
+        if (resourceId.empty() && worldVerbForMode(verb, mode) &&
             (verb.worldArgumentType() == MMO::WorldArgumentType::None || verb.world_value_optional) &&
             verb.tool_id.size() <= 512) commands.push_back(verb.tool_id);
-        for (const auto& action : bindWorldActions(verb, entities)) {
+        for (const auto& action : bindWorldActions(verb, entities, mode)) {
             if (!resourceId.empty() && action.entity->resource_id != resourceId) continue;
             auto command = verb.tool_id + ' ' + action.target;
             if (command.size() <= 512) commands.push_back(std::move(command));
@@ -89,10 +97,11 @@ inline std::vector<std::string> worldActionCommands(std::span<const MMO::Registe
     return commands;
 }
 
-inline std::vector<std::string> worldValueActionUsages(std::span<const MMO::RegisteredTool> verbs) {
+inline std::vector<std::string> worldValueActionUsages(std::span<const MMO::RegisteredTool> verbs,
+    MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production) {
     std::vector<std::string> usages;
     for (const auto& verb : verbs) {
-        if (verb.isWorldVerb() && verb.worldArgumentType() == MMO::WorldArgumentType::Value)
+        if (worldVerbForMode(verb, mode) && verb.worldArgumentType() == MMO::WorldArgumentType::Value)
             usages.push_back(verb.usage);
     }
     return usages;

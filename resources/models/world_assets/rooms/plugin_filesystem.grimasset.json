@@ -1,18 +1,18 @@
 {
   "format": "grim-world-asset",
   "version": 1,
-  "name": "Plugin - Filesystem Plugin",
+  "name": "Plugin - Terminal Plugin",
   "root": "plugin_filesystem",
   "entities": [
     {
       "id": "plugin_filesystem",
-      "name": "Filesystem room",
+      "name": "Terminal room",
       "kind": "room",
       "parent": "",
-      "description": "Working directory and filesystem resources exposed by the filesystem plugin.",
+      "description": "Terminal room for running commands against the Docker Sandbox profile.",
       "state": "open",
       "plugin_binding": {
-        "provider_name": "Filesystem Plugin",
+        "provider_name": "Terminal Plugin",
         "contract": "grim-plugin-room",
         "version": 1
       },
