@@ -15,6 +15,11 @@ void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(mes
 }
 void runLiveWorldUITests() {
     using namespace GRIM::MMO;
+    const auto captureDirectory = std::filesystem::temp_directory_path() / GRIM::WorldLab::makeEnvironmentId();
+    struct CaptureCleanup {
+        std::filesystem::path directory;
+        ~CaptureCleanup() { std::error_code ec; std::filesystem::remove_all(directory, ec); }
+    } captureCleanup{captureDirectory};
     auto& registry = ProviderRegistry::instance();
     const ProviderDescriptor provider{ToolProviderType::Plugin, "Live UI fixture", "first", "fixture.dll"};
     check(registry.publishResourceFixture(provider), "UI fixture registration failed");
@@ -22,7 +27,7 @@ void runLiveWorldUITests() {
     auto feed = registry.subscribeProviderUpdates({provider}, [&](auto updates) {
         live->applyProviderUpdates(std::move(updates));
     });
-    UILiveWorldView view(std::move(feed.initial));
+    UILiveWorldView view(std::move(feed.initial), {}, captureDirectory);
     live = &view;
     auto& router = GRIM::UI::InputRouter::get();
     OverlayRenderer renderer;
@@ -180,6 +185,24 @@ void runLiveWorldUITests() {
           "Resource grid was stale after a hidden update");
     check(view.session().history().size() > history && view.session().observation().at("session_id") == identity,
         "Live view lost session/history after hiding");
+
+    const auto& entries = view.session().history();
+    const auto captureSize = entries.size();
+    click(930, 56);
+    click(930, 56);
+    check(renderedTestText.find("Capture saved to") != std::string::npos, "Live capture did not report its destination");
+    check(entries.size() == captureSize, "Saving a capture changed live history");
+    auto expected = nlohmann::json::array();
+    for (const auto& entry : entries)
+        expected.push_back({{"action", entry.action}, {"feedback", entry.feedback}, {"state", entry.state}});
+    std::size_t captureCount = 0;
+    for (const auto& capture : std::filesystem::directory_iterator(captureDirectory)) {
+        check(capture.path().filename().string().starts_with("capture-") && capture.path().extension() == ".json",
+              "Live capture did not use a JSON capture filename");
+        check(GRIM::WorldLab::loadJsonFile(capture.path()) == expected, "Live capture lost or reordered history");
+        ++captureCount;
+    }
+    check(captureCount == 2, "Saving twice did not keep both capture files");
     view.hide();
 
     // Stop must complete even when its response is not polled immediately. No

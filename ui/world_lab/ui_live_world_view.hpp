@@ -12,13 +12,16 @@
 #include "ui/primitives/ui_grid.hpp"
 #include "ui/primitives/ui_scrollbox.hpp"
 #include "ui/primitives/ui_split_pane.hpp"
+#include <chrono>
+#include <format>
 
 // Separate live view keeps the authored document independent of live topology.
 class UILiveWorldView {
 public:
-    explicit UILiveWorldView(std::vector<GRIM::MMO::ProviderSnapshot> providers,
-                             const std::filesystem::path& navigationPath = {})
-        : session_(std::move(providers), navigationPath) {
+    UILiveWorldView(std::vector<GRIM::MMO::ProviderSnapshot> providers,
+                    const std::filesystem::path& navigationPath,
+                    std::filesystem::path capturesDirectory)
+        : session_(std::move(providers), navigationPath), capturesDirectory_(std::move(capturesDirectory)) {
         editor_.reset(session_.document());
         canvas_.selectionOnly = true;
         canvas_.radialPaths = true;
@@ -59,6 +62,7 @@ public:
                 showRoom(gridRoom_);
             });
         });
+        saveCapture_ = std::make_unique<UIButton>("Save capture", [this] { saveCapture(); });
         refresh();
     }
     std::function<void()> onExit;
@@ -104,12 +108,13 @@ public:
             gridTitle_, UITheme::Colors::TextPrimary, 14);
         scroll_.drawOverlay(renderer, {});
         command_.drawOverlay(renderer, {});
-        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get()}) b->drawOverlay(renderer, {});
+        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get()}) b->drawOverlay(renderer, {});
         commands_->drawOverlay(renderer, {});
         renderer.drawText({area.origin.x + 10, area.origin.y + 50},
             std::to_string(session_.document().paths.size() - 1) + " providers - " +
             std::to_string(session_.resourceCount()) + " resources", UITheme::Colors::TextMuted, 13);
-        renderer.drawText({area.origin.x + 10, area.origin.y + area.size.y - 22}, status_, UITheme::Colors::TextMuted, 12);
+        const auto& visibleStatus = captureStatus_.empty() || session_.actionPending() ? status_ : captureStatus_;
+        renderer.drawText({area.origin.x + 10, area.origin.y + area.size.y - 22}, visibleStatus, UITheme::Colors::TextMuted, 12);
         if (!session_.navigationPersistenceError().empty())
             renderer.drawText({area.origin.x + 10, area.origin.y + 66},
                 "Navigation snapshot: " + session_.navigationPersistenceError(), UITheme::Colors::Warning, 11);
@@ -175,7 +180,27 @@ private:
     }
     template<class F> void run(F operation) {
         try { operation(); refresh(); }
-        catch (const std::exception& error) { status_ = error.what(); }
+        catch (const std::exception& error) { captureStatus_.clear(); status_ = error.what(); }
+    }
+    void saveCapture() {
+        if (session_.actionPending()) return;
+        try {
+            const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+            const auto stem = std::format("capture-{:%Y%m%dT%H%M%S}Z-{}", now, session_.document().environmentId);
+            std::filesystem::create_directories(capturesDirectory_);
+            auto path = capturesDirectory_ / (stem + ".json");
+            for (unsigned suffix = 2; std::filesystem::exists(path); ++suffix)
+                path = capturesDirectory_ / (stem + "-" + std::to_string(suffix) + ".json");
+
+            auto history = nlohmann::json::array();
+            for (const auto& entry : session_.history())
+                history.push_back({{"action", entry.action}, {"feedback", entry.feedback}, {"state", entry.state}});
+            GRIM::WorldLab::saveJsonFile(path, history);
+            const auto displayPath = path.u8string();
+            captureStatus_ = "Capture saved to " + std::string(displayPath.begin(), displayPath.end());
+        } catch (const std::exception& error) {
+            captureStatus_ = std::string("Capture failed: ") + error.what();
+        }
     }
     void refresh() {
         if (lastLocation_ != session_.location()) {
@@ -204,7 +229,7 @@ private:
         status_ = session_.actionPending() ? "Running world action..." : "Session active. Tools and resources update live.";
     }
     std::vector<Widget*> widgets() {
-        return {commands_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(),
+        return {commands_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(),
                 &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
     }
     static void place(Widget& w, float x, float y, float width, float height = 28) {
@@ -214,6 +239,7 @@ private:
         const float x = a.origin.x + 10, y = a.origin.y, w = a.size.x - 20;
         place(*exit_, x + w - 120, y + 6, 120);
         place(*mode_, x + w - 270, y + 6, 140);
+        place(*saveCapture_, x + w - 120, y + 42, 120);
         place(*commands_, x, y + 80, w - 65); place(*fit_, x + w - 55, y + 80, 55);
         place(command_, x, y + 116, w - 75); place(*send_, x + w - 65, y + 116, 65);
         const float height = std::max(0.f, a.size.y - 180);
@@ -238,6 +264,7 @@ private:
         scroll_.setContentHeight(content);
     }
     GRIM::WorldLab::LiveWorldSession session_;
+    std::filesystem::path capturesDirectory_;
     GRIM::WorldLab::Editor editor_;
     UIWorldCanvas canvas_{editor_};
     UISplitPane previewSplit_{UISplitPane::Axis::Horizontal};
@@ -249,10 +276,10 @@ private:
     std::string gridRoom_, gridTitle_, lastLocation_;
     std::vector<std::pair<std::string, std::string>> gridTiles_;
     std::unique_ptr<UIDropdown> commands_;
-    std::unique_ptr<UIButton> send_, exit_, fit_, mode_;
+    std::unique_ptr<UIButton> send_, exit_, fit_, mode_, saveCapture_;
     std::vector<std::string> actions_;
     size_t executableActionCount_ = 0;
     size_t historySize_ = 0;
     bool fitPending_ = true;
-    std::string status_;
+    std::string status_, captureStatus_;
 };

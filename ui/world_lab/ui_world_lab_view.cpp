@@ -60,7 +60,8 @@ UIWorldLabView::UIWorldLabView(std::filesystem::path recoveryPath, std::filesyst
             auto updates = registry.subscribeProviderUpdates(registry.startupProviders(), [this](auto batch) {
                 liveWorld_->applyProviderUpdates(std::move(batch));
             });
-            auto view = std::make_unique<UILiveWorldView>(std::move(updates.initial), gamesDirectory_ / "live_navigation.json");
+            auto view = std::make_unique<UILiveWorldView>(std::move(updates.initial),
+                gamesDirectory_ / "live_navigation.json", recoveryPath_.parent_path() / "captures");
             view->onExit = [this] { liveWorld_->hide(); liveWorldVisible_ = false; };
             liveWorld_ = std::move(view);
             liveProviderUpdates_ = std::move(updates.subscription);
