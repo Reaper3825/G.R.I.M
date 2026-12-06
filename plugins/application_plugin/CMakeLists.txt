@@ -7,7 +7,7 @@ endif()
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(FlatBuffers CONFIG REQUIRED)
 add_library(application_plugin SHARED application_plugin.cpp application_tools.cpp
-    application_catalog.cpp application_backends.cpp user_aliases.cpp portable_applications.cpp shell_open.cpp)
+    application_catalog.cpp application_sandbox.cpp application_backends.cpp user_aliases.cpp portable_applications.cpp shell_open.cpp)
 if(WIN32)
     target_sources(application_plugin PRIVATE application_backend_windows.cpp)
     target_link_libraries(application_plugin PRIVATE shell32 ole32 uuid)

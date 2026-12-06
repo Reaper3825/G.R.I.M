@@ -1,4 +1,5 @@
 #include "application_catalog.hpp"
+#include <atomic>
 #include <iomanip>
 #include <iterator>
 #include <sstream>
@@ -10,6 +11,7 @@ namespace {
 constexpr auto catalogId = "application_catalog";
 constexpr auto catalogKind = "application.catalog";
 constexpr auto applicationKind = "application";
+std::atomic_uint64_t nextRuntime{1};
 
 bool valid(const std::string& s, size_t limit) {
     return !s.empty() && s.size() <= limit && s.find_first_of("\r\n\0", 0, 3) == std::string::npos;
@@ -25,21 +27,40 @@ std::string resourceId(const Application& a) {
     return out.str();
 }
 }
-Catalog::Catalog(std::vector<Backend> backends, Launcher launcher)
-    : backends_(std::move(backends)), launcher_(std::move(launcher)) {
+Catalog::Catalog(std::vector<Backend> backends, Launcher launcher, StatusProbe probe)
+    : backends_(std::move(backends)), launcher_(std::move(launcher)), probe_(std::move(probe)) {
     if (backends_.size() > 8 || !launcher_) throw std::invalid_argument("Invalid application catalog configuration");
     std::set<std::string> names;
     for (const auto& b : backends_)
         if (!valid(b.name, 256) || !b.discover || !names.insert(b.name).second)
             throw std::invalid_argument("Invalid or duplicate application backend");
 }
-MMO::ResourceDescriptor Catalog::resource(const std::string& id, const Entry& e) const {
+ApplicationStatus Catalog::inspectStatus(const Entry& entry) const {
+    if (!entry.app.available) return {Availability::Unavailable, RunningState::NotRunning};
+    return probe_ ? probe_(entry.app) : ApplicationStatus{};
+}
+MMO::ResourceDescriptor Catalog::resource(const std::string& id, const Entry& e, bool inspect) const {
+    const auto status = inspect ? inspectStatus(e) : ApplicationStatus{
+        e.app.available ? Availability::Available : Availability::Unavailable};
     MMO::ResourceDescriptor r;
     r.resource_id = id; r.kind = applicationKind; r.name = e.app.name; r.runtime_id = e.runtime;
     r.state = {{"identity_namespace", e.app.identityNamespace}, {"native_id", e.app.nativeId},
         {"launch_kind", e.app.launchKind}, {"launch_target", e.app.launchTarget},
-        {"icon", e.app.icon}, {"sources", e.sources}, {"running_state", "unknown"}};
+        {"icon", e.app.icon}, {"sources", e.sources},
+        {"availability", status.availability == Availability::Available ? "available" :
+            status.availability == Availability::Unavailable ? "unavailable" : "unknown"},
+        {"launch_outcome", e.launch == LaunchOutcome::Requested ? "requested" :
+            e.launch == LaunchOutcome::Failed ? "failed" : "not_requested"},
+        {"running_state", status.running == RunningState::Running ? "running" :
+            status.running == RunningState::NotRunning ? "not_running" : "unknown"}};
     return r;
+}
+std::string applicationStatusFeedback(const nlohmann::json& application) {
+    const auto& state = application.at("state");
+    return application.at("name").get<std::string>() +
+        "\nAvailability: " + state.at("availability").get<std::string>() +
+        "\nLaunch outcome: " + state.at("launch_outcome").get<std::string>() +
+        "\nRunning status: " + state.at("running_state").get<std::string>();
 }
 nlohmann::json Catalog::refresh() {
     std::lock_guard refreshLock(refreshMutex_);
@@ -83,14 +104,17 @@ nlohmann::json Catalog::refresh() {
     }
     if (next.size() > 9000) throw std::runtime_error("Application catalog limit exceeded");
     std::lock_guard lock(mutex_);
-    auto generation = nextRuntime_;
     for (auto& [id, e] : next) {
         const auto old = entries_.find(id);
-        e.runtime = old != entries_.end() && old->second.app == e.app && old->second.sources == e.sources
-            ? old->second.runtime : generation++;
+        if (old != entries_.end() && old->second.app == e.app && old->second.sources == e.sources) {
+            e.runtime = old->second.runtime;
+            e.launch = old->second.launch;
+        } else {
+            e.runtime = nextRuntime.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     backendSnapshots_ = std::move(snapshots); entries_ = std::move(next);
-    nextRuntime_ = generation; errors_ = std::move(errors);
+    errors_ = std::move(errors);
     return snapshot();
 }
 nlohmann::json Catalog::snapshot(size_t offset, size_t limit) const {
@@ -135,9 +159,10 @@ nlohmann::json Catalog::resources(const GrimResourceQuery& query) {
         std::string_view(query.parent_id) != catalogId || !query.runtime_id) return nullptr;
     const auto found = entries_.find(std::string(id));
     if (found == entries_.end() || found->second.runtime != query.runtime_id) return nullptr;
-    auto descriptor = resource(found->first, found->second);
+    auto descriptor = resource(found->first, found->second, true);
     descriptor.parent_id = catalogId;
-    return {{"resource", std::move(descriptor)}};
+    nlohmann::json application = std::move(descriptor);
+    return {{"resource", application}, {"model_feedback", applicationStatusFeedback(application)}};
 }
 
 nlohmann::json Catalog::request(const std::string& operation, const nlohmann::json& args) {
@@ -165,7 +190,18 @@ nlohmann::json Catalog::request(const std::string& operation, const nlohmann::js
     if (found == entries_.end()) throw std::invalid_argument("Unknown application resource; refresh discovery");
     if (guarded && (!args.at("runtime_id").is_number_unsigned() || args.at("runtime_id") != found->second.runtime))
         throw std::invalid_argument("Stale application identity; inspect the current resource");
-    if (operation == "launch") launcher_(found->second.app);
-    return {{"application", resource(id, found->second)}, {"launch_requested", operation == "launch"}};
+    auto& entry = found->second;
+    if (operation == "launch") {
+        try {
+            if (inspectStatus(entry).availability == Availability::Unavailable)
+                throw std::runtime_error("Application is unavailable");
+            launcher_(entry.app);
+            entry.launch = LaunchOutcome::Requested;
+        } catch (...) {
+            entry.launch = LaunchOutcome::Failed;
+            throw;
+        }
+    }
+    return {{"application", resource(id, entry, true)}, {"launch_requested", operation == "launch"}};
 }
 }

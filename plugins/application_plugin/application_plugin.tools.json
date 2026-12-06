@@ -7,6 +7,7 @@
   "tools": [
     {
       "tool_id": "open",
+      "sandbox_usage": "",
       "world_argument_type": "value",
       "description": "Open an application or file",
       "short_description": "Open an application or file through the platform",
@@ -29,6 +30,7 @@
     },
     {
       "tool_id": "search",
+      "sandbox_usage": "",
       "world_argument_type": "value",
       "description": "Open a web search for the supplied query in the default browser",
       "short_description": "Open a web search in the default browser",
@@ -77,6 +79,7 @@
     },
     {
       "tool_id": "refresh",
+      "sandbox_usage": "",
       "description": "Refresh application discovery and live resources",
       "category": "application",
       "is_informational": true,
@@ -92,6 +95,7 @@
     },
     {
       "tool_id": "inspect",
+      "sandbox_usage": "inspect {\"resource_id\":\"<id>\"}",
       "description": "Inspect an application resource and its launch identity",
       "category": "application",
       "is_informational": true,
@@ -121,6 +125,7 @@
     },
     {
       "tool_id": "launch",
+      "sandbox_usage": "launch {\"resource_id\":\"<id>\",\"runtime_id\":<runtime>}",
       "description": "Request the launch of a discovered application. The result reports whether the launch was requested. If the identity is stale, inspect the application again.",
       "short_description": "Launch an application using its current identity",
       "resource_binding": {

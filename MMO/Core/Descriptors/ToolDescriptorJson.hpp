@@ -19,6 +19,7 @@ inline void to_json(nlohmann::json& j, const ToolDescriptor& t) {
     if (t.resource_binding) j["resource_binding"] = *t.resource_binding;
     if (const auto type = t.worldArgumentType()) j["world_argument_type"] = worldArgumentTypeName(*type);
     if (t.world_value_optional) j["world_value_optional"] = true;
+    if (t.sandbox_usage) j["sandbox_usage"] = *t.sandbox_usage;
     // Older version-1 readers require this key.
     j["examples"] = nlohmann::json::array();
     j["category"] = t.category;
@@ -69,6 +70,8 @@ inline void readToolDescriptorMetadata(const nlohmann::json& j, ToolDescriptor& 
         else throw std::invalid_argument("Unknown world argument type");
     }
     t.world_value_optional = j.value("world_value_optional", false);
+    t.sandbox_usage.reset();
+    if (j.contains("sandbox_usage")) t.sandbox_usage = j.at("sandbox_usage").get<std::string>();
     const auto type = t.worldArgumentType();
     if (type == WorldArgumentType::Value) t.usage = j.value("usage", t.tool_id + " <value>");
     if (!validWorldVerb(t)) throw std::invalid_argument("Invalid world verb argument metadata");

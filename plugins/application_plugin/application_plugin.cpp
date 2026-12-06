@@ -2,6 +2,7 @@
 #include "core/plugin_tool_result.hpp"
 #include "core/plugin_resource_reply.hpp"
 #include "application_tools.hpp"
+#include "application_sandbox.hpp"
 #include "shell_open.hpp"
 #include "user_aliases.hpp"
 #include <memory>
@@ -69,13 +70,29 @@ extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table,
     try {
         userAliases = std::make_shared<GRIM::Applications::UserAliases>(GRIM::Applications::UserAliases::defaultDirectory());
         auto backends = GRIM::Applications::systemBackends([store=userAliases] { return store->reload(); });
+        GRIM::Applications::StatusProbe probe;
+#ifdef _WIN32
+        probe = GRIM::Applications::inspectNative;
+#endif
         catalog = std::make_unique<GRIM::Applications::Catalog>(std::move(backends),
-            GRIM::Applications::launchNative);
+            GRIM::Applications::launchNative, std::move(probe));
         // Initial discovery prepares the catalog for the host's first read.
         catalog->request("refresh", nlohmann::json::object());
     } catch (...) { catalog.reset(); userAliases.reset(); return GRIM_ERROR_UNKNOWN; }
 
     return GRIM_OK;
+}
+
+extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_sandbox_tool(
+    const char* toolId, const GrimToolCall* call, const char* dataRoot) {
+    if (!toolId || !dataRoot || !*dataRoot) return {GRIM_ERROR_INVALID_PARAM};
+    const std::string_view id(toolId);
+    if (id != "list" && id != "inspect" && id != "launch")
+        return grim::toolReply(false, "Application action is unavailable in Sandbox", "ERR_APP_SANDBOX_UNAVAILABLE", "error");
+    try { return dispatchApplicationTool(id, call, *GRIM::Applications::sandboxCatalog(dataRoot), true); }
+    catch (const std::exception& error) {
+        return grim::toolReply(false, error.what(), "ERR_APP_SANDBOX_PROFILE", "error");
+    }
 }
 
 extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(
@@ -99,4 +116,7 @@ extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const Grim
     }
 }
 
-extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() { catalog.reset(); userAliases.reset(); host = {}; }
+extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() {
+    GRIM::Applications::clearSandboxCatalogs();
+    catalog.reset(); userAliases.reset(); host = {};
+}

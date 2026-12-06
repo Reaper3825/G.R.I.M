@@ -43,6 +43,12 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             fs::remove(folder / "application_plugin/application_plugin.tools.json", error);
             fs::remove(folder / "application_aliases.json", error);
             fs::remove(folder / "application_plugin", error);
+            for (const auto* session : {"sandbox-one", "sandbox-two"}) {
+                fs::remove(folder / session / "profile/applications.json", error);
+                fs::remove(folder / session / "profile/drives", error);
+                fs::remove(folder / session / "profile", error);
+                fs::remove(folder / session, error);
+            }
             fs::remove(folder, error);
         }
     } cleanup{folder};
@@ -68,6 +74,63 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     check(inspect.at("status") == "completed" &&
           inspect.at("payload").at("value").at("application").at("resource_id") == applicationId,
           "Application inspection did not return the selected descriptor");
+    const auto productionStatus = inspect.at("payload").at("value").at("application").at("state");
+    const auto sandboxMode = GRIM::MMO::ToolExecutionMode::Sandbox;
+    const auto stage = [&](const char* name) {
+        const auto profile = folder / name / "profile";
+        fs::create_directories(profile / "drives");
+        std::ofstream(profile / "applications.json") << R"({"version":1,"applications":[
+            {"id":"editor","name":"Sample editor"},{"id":"disabled","name":"Disabled app","available":false}]})";
+        const auto root = (profile / "drives").u8string();
+        return std::string(root.begin(), root.end());
+    };
+    const auto firstRoot = stage("sandbox-one");
+    const auto secondRoot = stage("sandbox-two");
+    check(!registry.getTool("applications.open", sandboxMode) && !registry.getTool("applications.search", sandboxMode) &&
+          !registry.getTool("applications.refresh", sandboxMode), "Sandbox advertised a native application action");
+    const auto sandboxRequest = [&](const std::string& command, const std::string& root) {
+        return GRIM::WorldLab::WorldToolDispatch::execute(command, 1, registry.version(), {}, {}, sandboxMode, root);
+    };
+    const auto sandboxValue = [](const nlohmann::json& receipt) {
+        return nlohmann::json::parse(receipt.at("feedback").get<std::string>()).at("value");
+    };
+    const auto sandboxIdentities = [&](const std::string& root) {
+        const auto list = sandboxRequest("applications.list", root);
+        const auto records = sandboxValue(list).at("applications");
+        std::map<std::string, std::string> identities;
+        for (const auto& item : records) {
+            const nlohmann::json args{{"resource_id", item.at("resource_id")}, {"runtime_id", item.at("runtime_id")}};
+            identities.emplace(item.at("name").get<std::string>(), args.dump());
+        }
+        check(identities.size() == 2 && list.at("model_feedback").get<std::string>().find(identities.at("Sample editor")) != std::string::npos,
+              "Sandbox did not list the profile's application identities");
+        return identities;
+    };
+    const auto firstApps = sandboxIdentities(firstRoot);
+    const auto secondApps = sandboxIdentities(secondRoot);
+    const auto inspectSandbox = [&](const std::string& args, const std::string& root) {
+        return sandboxRequest("applications.inspect " + args, root);
+    };
+    const auto editorArgs = firstApps.at("Sample editor");
+    const auto beforeLaunch = sandboxValue(inspectSandbox(editorArgs, firstRoot)).at("application").at("state");
+    check(productionStatus.at("availability") == "available" && productionStatus.at("launch_outcome") == "not_requested" &&
+          productionStatus.at("running_state") == "unknown" && beforeLaunch.at("availability") == "available" &&
+          beforeLaunch.at("launch_outcome") == "not_requested" && beforeLaunch.at("running_state") == "not_running",
+          "Production and Sandbox did not report the inspection fields");
+    check(sandboxRequest("applications.launch " + editorArgs, secondRoot).at("status") == "failed" &&
+          sandboxRequest("applications.launch " + editorArgs, firstRoot).at("status") == "completed",
+          "Sandbox lost the guarded launch identity");
+    const auto afterLaunch = inspectSandbox(editorArgs, firstRoot);
+    const auto launchedState = sandboxValue(afterLaunch).at("application").at("state");
+    check(launchedState.at("launch_outcome") == "requested" && launchedState.at("running_state") == "running" &&
+          afterLaunch.at("model_feedback").get<std::string>().find("Running status: running") != std::string::npos &&
+          sandboxValue(inspectSandbox(secondApps.at("Sample editor"), secondRoot)).at("application").at("state").at("running_state") == "not_running",
+          "Sandbox inspection failed to confirm its own launch or shared state across profiles");
+    const auto disabled = firstApps.at("Disabled app");
+    check(sandboxRequest("applications.launch " + disabled, firstRoot).at("status") == "failed", "Sandbox launched an unavailable app");
+    const auto disabledState = sandboxValue(inspectSandbox(disabled, firstRoot)).at("application").at("state");
+    check(disabledState.at("availability") == "unavailable" && disabledState.at("launch_outcome") == "failed" &&
+          disabledState.at("running_state") == "not_running", "Unavailable application inspection lost the failed launch");
     const auto launchArgs = nlohmann::json{{"resource_id", applicationId}, {"runtime_id", app.at("runtime_id")}};
     const auto legacyLaunchCommand = "applications.launch " + launchArgs.dump();
     const std::string launchCommand = "applications.launch Test editor";

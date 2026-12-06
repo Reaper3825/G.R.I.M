@@ -22,7 +22,7 @@ public:
 
         const std::string id(worldVerbId(command));
         output["tool_id"] = id;
-        const auto tool = registry.getTool(id);
+        const auto tool = registry.getTool(id, mode);
         if (!tool || tool->tool_id != id || !worldVerbForMode(*tool, mode) ||
             (!providerInstance.empty() && tool->provider.instance != providerInstance)) {
             output["message"] = "The registered world verb is unavailable.";
@@ -71,7 +71,9 @@ public:
         output["feedback"] = payload.empty() && output["message"] != ""
             ? MMO::formatToolResult(nlohmann::json{{"message", output["message"]}})
             : MMO::formatToolResult(payload);
-        if (auto modelFeedback = modelApplicationToolFeedback(payload))
+        if (const auto feedback = result.find("model_feedback"); feedback != result.end() && feedback->is_string())
+            output["model_feedback"] = *feedback;
+        else if (auto modelFeedback = modelApplicationToolFeedback(payload))
             output["model_feedback"] = std::move(*modelFeedback);
         return output;
     }

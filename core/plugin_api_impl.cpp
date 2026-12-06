@@ -105,9 +105,11 @@ static GRIM::MMO::ToolDescriptor decodeManifestTool(const nlohmann::json& entry,
         if (!validToolName(localId, true) || localId.starts_with(prefix))
             throw std::invalid_argument("Invalid local tool ID: " + localId);
         metadata["tool_id"] = prefix + localId;
-        if (const auto field = metadata.find("usage"); field != metadata.end() && field->is_string()) {
-            auto& usage = field->get_ref<std::string&>();
-            if (usage == localId || usage.starts_with(localId + ' ')) usage.insert(0, prefix);
+        for (const auto* key : {"usage", "sandbox_usage"}) {
+            if (const auto field = metadata.find(key); field != metadata.end() && field->is_string()) {
+                auto& usage = field->get_ref<std::string&>();
+                if (usage == localId || usage.starts_with(localId + ' ')) usage.insert(0, prefix);
+            }
         }
     }
     ToolDescriptor out;

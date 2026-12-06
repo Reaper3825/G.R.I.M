@@ -9,6 +9,7 @@ Backend portableBackend() { return {"portable-fixture", [] { return std::vector<
 void launchNative(const Application& app) {
     if (app.nativeId != "editor" || app.launchTarget != "editor") throw std::runtime_error("Wrong plugin launch target");
 }
+ApplicationStatus inspectNative(const Application&) { return {}; }
 }
 int64_t shellOpenTarget(const std::string& target) {
     if (target == "missing" || target == "https://www.google.com/search?q=query") return 32;

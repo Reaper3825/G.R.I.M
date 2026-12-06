@@ -135,7 +135,9 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
                 pages.insert_or_assign(entity, result.data);
                 state["resource_catalog"] = std::move(result.data);
             } else {
-                state["model_feedback"] = modelApplicationCatalogFeedback(result.data, {});
+                if (const auto feedback = result.data.find("model_feedback"); feedback != result.data.end() && feedback->is_string())
+                    state["model_feedback"] = *feedback;
+                else state["model_feedback"] = modelApplicationCatalogFeedback(result.data, {});
                 state["resource_inspection"] = std::move(result.data);
             }
         } else {

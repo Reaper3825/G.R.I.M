@@ -150,6 +150,13 @@ these checks when it selects the handler.
 world argument metadata, dispatches only to the scoped entry point, and keeps
 these calls out of production execution statistics.
 
+A tool sidecar can set `sandbox_usage` to an empty string to hide that tool
+from Sandbox. A nonempty `sandbox_usage` supplies a value-taking call template
+for the scoped handler, including for tools that bind to resources in Production.
+Omitting `sandbox_usage` keeps the tool's existing world argument contract.
+Handlers can supply an optional string `model_feedback` alongside `payload`
+in a tool result. World Lab forwards that provider-authored text to the model.
+
 ### Tool usage classification (v3.10)
 
 Each tool has a `ToolUsage usage_type` in the canonical descriptor. Plugin

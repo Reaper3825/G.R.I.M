@@ -48,7 +48,8 @@ public:
     bool isExecutable(const std::string& tool_id) const;
     std::vector<std::string> getExecutableNames(bool include_aliases = false) const;
 
-    std::optional<RegisteredTool> getTool(const std::string& tool_id) const;
+    std::optional<RegisteredTool> getTool(const std::string& tool_id,
+        ToolExecutionMode mode = ToolExecutionMode::Production) const;
     // Snapshots and their filtered subsets are ordered alphabetically by tool ID.
     std::vector<ToolDescriptor> getAllTools(uint64_t* revision = nullptr) const;
     std::vector<RegisteredTool> getRegisteredTools(uint64_t* revision = nullptr,

@@ -2,7 +2,16 @@
 #include "commands/command_result.hpp"
 #include <iostream>
 #include <set>
+#include <windows.h>
 int main() try {
+    using namespace GRIM::Applications;
+    wchar_t executable[32768];
+    const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
+    if (!length || length == std::size(executable)) throw std::runtime_error("Cannot resolve smoke test executable");
+    const auto target = std::filesystem::path(std::wstring_view(executable, length)).u8string();
+    const auto running = inspectNative({"test", "smoke", "Smoke test", "file", {target.begin(), target.end()}, ""});
+    if (running.availability != Availability::Available || running.running != RunningState::Running)
+        throw std::runtime_error("Native inspection did not confirm the smoke test process");
     const auto backend = GRIM::Applications::nativeBackend();
     const auto apps = backend.discover();
     std::set<std::string> identities;

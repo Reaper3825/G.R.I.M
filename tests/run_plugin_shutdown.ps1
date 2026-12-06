@@ -139,7 +139,7 @@ if ($BuildApplicationFixture) {
     New-Item -ItemType Directory -Force -Path $applicationFixture | Out-Null
     $ApplicationPluginDirectory = $applicationFixture
     $applicationArgs = $common + @('/LD', '/DGRIM_BUILD_PLUGIN', '/utf-8')
-    $applicationArgs += @('plugins/application_plugin/application_plugin.cpp', 'plugins/application_plugin/application_tools.cpp', 'plugins/application_plugin/application_catalog.cpp', 'plugins/application_plugin/application_backends.cpp', 'plugins/application_plugin/user_aliases.cpp', 'plugins/application_plugin/portable_applications.cpp', 'tests/fixtures/application_native_fixture.cpp') | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
+    $applicationArgs += @('plugins/application_plugin/application_plugin.cpp', 'plugins/application_plugin/application_tools.cpp', 'plugins/application_plugin/application_catalog.cpp', 'plugins/application_plugin/application_sandbox.cpp', 'plugins/application_plugin/application_backends.cpp', 'plugins/application_plugin/user_aliases.cpp', 'plugins/application_plugin/portable_applications.cpp', 'tests/fixtures/application_native_fixture.cpp') | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
     $applicationArgs += '/Fe:application-fixture/application_plugin.dll'
     Copy-Item -LiteralPath (Join-Path $workspace 'plugins/application_plugin/application_plugin.tools.json') -Destination $applicationFixture
     Set-Content -LiteralPath (Join-Path $output 'application-fixture.rsp') -Value $applicationArgs -Encoding ascii

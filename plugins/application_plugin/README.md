@@ -62,6 +62,27 @@ an automatic alias cache. Scans run at load and explicit catalog refresh, not in
 detached background threads. Native discovery failures retain last-good backend
 snapshots. Linux/macOS native discovery remains unchanged.
 
+## Application status in Production and Sandbox
+
+`applications.inspect` returns `state.availability`, `state.launch_outcome`,
+and `state.running_state`. A launch request can complete while running state is
+still `unknown`. On Windows, inspection can confirm a file-backed executable by
+its process image in the current Windows session. Shell registrations and other
+unverified targets report `unknown` for running state.
+
+Sandbox reads `applications.json` beside `drives/` in the staged PC profile. A
+minimal manifest declares an ID and display name.
+
+```json
+{"version":1,"applications":[{"id":"notepad","name":"Notepad"}]}
+```
+
+`available` defaults to `true`. Use the `resource_id` and `runtime_id` shown by
+`applications.list` to address a Sandbox application. Production uses its
+existing application catalog selections. Sandbox launch updates a provider-owned
+record for the staged profile, and inspection reads that record. Starting a new
+Goal in Live Sandbox stages a fresh profile on the next action.
+
 ## Isolated validation
 
 ```powershell

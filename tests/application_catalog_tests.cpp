@@ -23,10 +23,17 @@ int main() try {
     const auto id = selected.at("resource_id");
     const auto runtime = selected.at("runtime_id");
     Json launch{{"resource_id", id}, {"runtime_id", runtime}};
+    const auto before = catalog.request("inspect", launch).at("application").at("state");
+    check(before.at("availability") == "available" && before.at("launch_outcome") == "not_requested" &&
+          before.at("running_state") == "unknown", "Initial production application status is incorrect");
     const auto resource = catalog.resources({});
     catalog.request("refresh", Json::object());
     check(catalog.resources({}) == resource, "unchanged refresh churned resources");
     catalog.request("launch", launch); check(launches == 1, "launch not dispatched");
+    catalog.request("refresh", Json::object());
+    const auto after = catalog.request("inspect", launch).at("application").at("state");
+    check(after.at("launch_outcome") == "requested" && after.at("running_state") == "unknown",
+          "Refresh forgot the launch or treated the request as a running process");
     rejects([&] { catalog.request("launch", {{"resource_id", id}}); });
     primary[0].launchTarget = "changed";
     catalog.request("refresh", Json::object());

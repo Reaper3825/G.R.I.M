@@ -5,6 +5,20 @@
 #include <stdexcept>
 
 namespace GRIM::MMO {
+namespace {
+bool sandboxEnabled(const ToolDescriptor& tool) {
+    return tool.worldArgumentType().has_value() && (!tool.sandbox_usage || !tool.sandbox_usage->empty());
+}
+
+ToolDescriptor sandboxTool(ToolDescriptor tool) {
+    if (tool.sandbox_usage) {
+        tool.usage = *tool.sandbox_usage;
+        tool.world_argument_type = WorldArgumentType::Value;
+        tool.resource_binding.reset();
+    }
+    return tool;
+}
+}
 
 ToolRegistry& ToolRegistry::instance() {
     return ProviderRegistry::instance().tools();
@@ -112,8 +126,7 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
         owner = providers_.records_.at(indexed->provider->name);
         entry = owner->tools.at(id);
         if (sandbox) {
-            if (id != name || !owner->native || !owner->native->dispatchSandbox ||
-                !entry->descriptor.worldArgumentType())
+            if (id != name || !owner->native || !owner->native->dispatchSandbox || !sandboxEnabled(entry->descriptor))
                 return makeToolResult(false, "Tool is unavailable in this Sandbox", "ERR_TOOL_SANDBOX_UNAVAILABLE", "");
         } else if (options.require_canonical_model && (id != name || entry->descriptor.usage_type != ToolUsage::Model)) {
             return makeToolResult(false, "Canonical Model tool required", "ERR_TOOL_NOT_MODEL", "");
@@ -148,11 +161,17 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
     return result;
 }
 
-std::optional<RegisteredTool> ToolRegistry::getTool(const std::string& name) const {
+std::optional<RegisteredTool> ToolRegistry::getTool(const std::string& name, ToolExecutionMode mode) const {
     std::lock_guard<std::mutex> lock(providers_.mutex_);
     const auto id = resolveLocked(name);
     if (id.empty()) return std::nullopt;
     const auto& entry = *tool_index_.at(id);
+    if (mode == ToolExecutionMode::Sandbox) {
+        const auto& owner = providers_.records_.at(entry.provider->name);
+        if (id != name || !owner->native || !owner->native->dispatchSandbox || !sandboxEnabled(entry.descriptor))
+            return std::nullopt;
+        return RegisteredTool{sandboxTool(entry.descriptor), *entry.provider};
+    }
     return RegisteredTool{entry.descriptor, *entry.provider};
 }
 
@@ -174,9 +193,11 @@ std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(uint64_t* revision,
     for (const auto& [id, entry] : tool_index_) {
         if (mode == ToolExecutionMode::Sandbox) {
             const auto& owner = providers_.records_.at(entry->provider->name);
-            if (!owner->native || !owner->native->dispatchSandbox || !entry->descriptor.worldArgumentType()) continue;
+            if (!owner->native || !owner->native->dispatchSandbox || !sandboxEnabled(entry->descriptor)) continue;
+            result.push_back({sandboxTool(entry->descriptor), *entry->provider});
+        } else {
+            result.push_back({entry->descriptor, *entry->provider});
         }
-        result.push_back({entry->descriptor, *entry->provider});
     }
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
         return a.tool_id < b.tool_id;

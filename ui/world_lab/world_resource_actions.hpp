@@ -42,8 +42,9 @@ inline WorldResourceResult performWorldAction(const WorldResourceAction& action)
             (action.runtime && resource.runtime_id != action.runtime)) return {{}, unavailable};
         if (action.operation == GRIM_RESOURCE_OPEN) result["offset"] = action.offset;
 
+        const auto providerFeedback = result.value("model_feedback", std::string{});
         std::ostringstream feedback;
-        feedback << resource.name;
+        feedback << (providerFeedback.empty() ? resource.name : providerFeedback);
         if (resource.kind == applicationCatalogKind) {
             const auto total = resource.state.at("total").get<size_t>();
             feedback << "\nDiscovered applications: " << total;
@@ -72,7 +73,7 @@ inline WorldResourceResult performWorldAction(const WorldResourceAction& action)
                 feedback << "\nDiscovered by: " << sources.front();
                 for (size_t i = 1; i < sources.size(); ++i) feedback << ", " << sources[i];
             }
-            feedback << "\nRunning status: " << resource.state.value("running_state", "unknown");
+            if (providerFeedback.empty()) feedback << "\nRunning status: " << resource.state.value("running_state", "unknown");
         } else {
             feedback << '\n' << resource.state.dump(2);
         }

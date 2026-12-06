@@ -4,6 +4,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #include <wrl/client.h>
 #include <memory>
 
@@ -16,6 +17,10 @@ struct Apartment {
     ~Apartment() { if (SUCCEEDED(status)) CoUninitialize(); }
 };
 struct FreeTask { void operator()(void* p) const { CoTaskMemFree(p); } };
+struct CloseNativeHandle { void operator()(HANDLE handle) const { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); } };
+bool sameWindowsPath(std::wstring_view a, std::wstring_view b) {
+    return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
 std::string utf8(const wchar_t* value) {
     const auto n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
     if (!n) throw std::runtime_error("Invalid application Unicode metadata");
@@ -77,6 +82,40 @@ Backend portableBackend() {
         }
         return apps;
     }};
+}
+ApplicationStatus inspectNative(const Application& app) {
+    if (app.launchKind != "file") return {};
+    auto target = std::filesystem::path(wide(app.launchTarget)).lexically_normal();
+    target.make_preferred();
+    const auto attributes = GetFileAttributesW(target.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const auto error = GetLastError();
+        return {error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? Availability::Unavailable : Availability::Unknown};
+    }
+    if (attributes & FILE_ATTRIBUTE_DIRECTORY) return {Availability::Unavailable};
+    if (!sameWindowsPath(target.extension().native(), L".exe")) return {};
+
+    DWORD session = 0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return {};
+    const std::unique_ptr<void, CloseNativeHandle> processes(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (processes.get() == INVALID_HANDLE_VALUE) return {};
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (!Process32FirstW(processes.get(), &entry)) return {};
+    const auto name = target.filename().native();
+    bool incomplete = false;
+    do {
+        if (!sameWindowsPath(name, entry.szExeFile)) continue;
+        DWORD ownerSession = 0;
+        if (!ProcessIdToSessionId(entry.th32ProcessID, &ownerSession)) { incomplete = true; continue; }
+        if (ownerSession != session) continue;
+        const std::unique_ptr<void, CloseNativeHandle> process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
+        wchar_t image[32768];
+        DWORD length = static_cast<DWORD>(std::size(image));
+        if (!process || !QueryFullProcessImageNameW(process.get(), 0, image, &length)) { incomplete = true; continue; }
+        if (sameWindowsPath(target.native(), {image, length})) return {Availability::Available, RunningState::Running};
+    } while (Process32NextW(processes.get(), &entry));
+    return {Availability::Available, incomplete || GetLastError() != ERROR_NO_MORE_FILES ? RunningState::Unknown : RunningState::NotRunning};
 }
 void launchNative(const Application& app) {
     Apartment apartment;

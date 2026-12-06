@@ -83,6 +83,7 @@ struct ToolDescriptor {
     std::optional<ToolResourceBinding> resource_binding;
     std::optional<WorldArgumentType> world_argument_type;
     bool world_value_optional = false;
+    std::optional<std::string> sandbox_usage; // Empty disables the tool in Sandbox; a template supplies JSON/value arguments.
     std::string           category;         // "action", "information", "system", "ui"
 
     // Policy
@@ -121,6 +122,12 @@ struct ToolDescriptor {
 
 inline bool validWorldVerb(const ToolDescriptor& tool) {
     const auto type = tool.worldArgumentType();
+    if (tool.sandbox_usage && !tool.sandbox_usage->empty()) {
+        const auto& usage = *tool.sandbox_usage;
+        if (!type || !usage.starts_with(tool.tool_id + ' ') || usage.size() > 512 ||
+            usage.find_first_not_of(" \t", tool.tool_id.size() + 1) == std::string::npos ||
+            usage.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
+    }
     if (tool.world_value_optional && type != WorldArgumentType::Value) return false;
     if (!type) return true;
     if (tool.tool_id.empty() || tool.tool_id.find_first_of(" \t\r\n\v\f") != std::string::npos ||

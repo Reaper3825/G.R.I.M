@@ -62,6 +62,7 @@ public:
     bool actionPending() const { return pendingAction_.has_value(); }
     void startGoal(const std::string& courseId, const nlohmann::json& selection) {
         if (actionPending()) throw std::runtime_error("Wait for the current action before starting a Goal");
+        auto profile = inSandbox() ? std::make_shared<LiveSandboxProfile>() : nullptr;
         const auto sourceId = selection.at("source_id").get<std::string>();
         auto prompt = selection.value("prompt", std::string{});
         auto goal = goalFromJson(selection.at("goal"));
@@ -81,6 +82,7 @@ public:
         }
 
         hubGoal_ = HubGoal{courseId, sourceId, std::move(prompt), std::move(description), goalToJson(goal)};
+        sandboxProfile_ = std::move(profile);
         location_ = document_.spawn;
         moves_ = 0;
         catalogOpen_ = false;
