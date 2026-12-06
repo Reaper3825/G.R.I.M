@@ -20,6 +20,15 @@ uses the provider instance as its update ID. Retirement clears that instance's
 tools and resources. Its room and the player's location stay in place. A provider
 loaded after startup has no room in the current session.
 
+## Start with a course Goal
+
+Choose a course and one of its Goals, then click **Start Goal**. Live returns
+to System Hub and starts a new history with the ConceptBlock's prompt followed
+by the Goal's target, success criteria, and constraints. Use `look` at the hub
+to read the briefing again. **Save capture** saves the current run's history,
+including the opening prompt and Goal. The briefing is for manual play and
+leaves Goal evaluation to the authored TextWorld flow.
+
 ## Navigation and inspection
 
 The room paths use readable provider names, with a trailing `Plugin` label

@@ -66,6 +66,7 @@ UIWorldLabView::UIWorldLabView(std::filesystem::path recoveryPath, std::filesyst
             liveWorld_ = std::move(view);
             liveProviderUpdates_ = std::move(updates.subscription);
         }
+        liveWorld_->loadCourses(liveGoalAccess_);
         liveWorldVisible_=true;
     });});
     button("New",[this]{if(!apply())return;editor_.newWorld();newGamePath();canvas_.cancelInput();canvas_.selected=editor_.document().spawn;refresh();canvas_.fitWorld();status_="New world. Undo restores the previous world.";});
@@ -147,6 +148,11 @@ std::vector<Widget*> UIWorldLabView::controls() {
     return result;
 }
 UIWorldLabView::~UIWorldLabView() { hide(); }
+void UIWorldLabView::setGoalAccess(GoalAccess access) {
+    session_->setGoalAccess(access);
+    liveGoalAccess_ = std::move(access);
+    if (liveWorld_) liveWorld_->loadCourses(liveGoalAccess_);
+}
 void UIWorldLabView::act(const std::function<void()>& action) {
     try {action();}catch(const std::exception& e){status_=e.what();}
 }

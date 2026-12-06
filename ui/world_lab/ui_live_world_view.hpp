@@ -1,5 +1,6 @@
 #pragma once
 #include "live_world_session.hpp"
+#include "world_goal.hpp"
 #include "ui_world_canvas.hpp"
 #include "ui/primitives/ui_button.hpp"
 #include "ui/primitives/ui_dropdown.hpp"
@@ -12,6 +13,7 @@
 #include "ui/primitives/ui_grid.hpp"
 #include "ui/primitives/ui_scrollbox.hpp"
 #include "ui/primitives/ui_split_pane.hpp"
+#include <array>
 #include <chrono>
 #include <format>
 
@@ -50,6 +52,14 @@ public:
                 commands_->setSelectedIndex(0);
             });
         commands_->setFullWidth(true); commands_->setMaxVisibleItems(8);
+        courses_ = std::make_unique<UIDropdown>("", std::vector<std::string>{"Select course"}, 0,
+            [this](int index, const auto&) {
+                run([&] { selectCourse(index); });
+                courses_->setSelectedIndex(courseIndex_);
+            });
+        goals_ = std::make_unique<UIDropdown>("", std::vector<std::string>{"Select a course first"}, 0, nullptr);
+        for (auto* dropdown : {courses_.get(), goals_.get()}) dropdown->setFullWidth(true);
+        startGoal_ = std::make_unique<UIButton>("Start Goal", [this] { run([this] { startGoal(); }); });
         send_ = std::make_unique<UIButton>("Send", [this] { submit(command_.getText()); });
         exit_ = std::make_unique<UIButton>("World editor", [this] { if (onExit) onExit(); });
         fit_ = std::make_unique<UIButton>("Fit", [this] { canvas_.fitWorld(); });
@@ -67,6 +77,21 @@ public:
     }
     std::function<void()> onExit;
     const GRIM::WorldLab::LiveWorldSession& session() const { return session_; }
+    void loadCourses(const GRIM::WorldLab::GoalAccess& access) {
+        findGoal_ = access.byId;
+        run([&] {
+            auto courses = access.registry && findGoal_ ? access.registry().at("courses") : nlohmann::json::array();
+            if (!courses.is_array()) throw std::runtime_error("Invalid course registry");
+            std::vector<std::string> labels{courses.empty() ? "No courses available" : "Select course"};
+            for (const auto& course : courses) labels.push_back(course.at("name").get<std::string>());
+            if (courses != courseChoices_) {
+                selectCourse(0);
+                courseChoices_ = std::move(courses);
+            }
+            courses_->setItems(labels);
+            courses_->setSelectedIndex(courseIndex_);
+        });
+    }
     void applyProviderUpdates(std::vector<GRIM::MMO::ProviderUpdate> updates) {
         const auto* provider = session_.providerInRoom(gridRoom_);
         const bool refreshGrid = provider && std::any_of(updates.begin(), updates.end(), [&](const auto& update) {
@@ -86,15 +111,18 @@ public:
         for (auto* w : widgets()) w->setPanelID(panel);
         grid_->setPanelID(panel);
         // Dropdowns own popup input before controls beneath them.
-        auto* expanded = commands_->isExpanded() ? commands_.get() : nullptr;
+        const auto menus = dropdowns();
+        const auto open = std::find_if(menus.begin(), menus.end(), [](auto* menu) { return menu->isExpanded(); });
+        auto* expanded = open == menus.end() ? nullptr : *open;
         if (expanded) expanded->update(clipped, dt);
-        if (commands_.get() != expanded) commands_->update(clipped, dt);
+        for (auto* menu : menus) if (menu != expanded) menu->update(clipped, dt);
         resourceSplit_.update(clipped, dt);
         layout(area);
         previewSplit_.update(clipped, dt);
         layout(area);
         for (auto* w : widgets())
-            if (w != commands_.get() && w != &previewSplit_ && w != &resourceSplit_) w->update(clipped, dt);
+            if (std::find(menus.begin(), menus.end(), w) == menus.end() && w != &previewSplit_ && w != &resourceSplit_)
+                w->update(clipped, dt);
     }
     void draw(OverlayRenderer& renderer, const PanelRect& area) {
         layout(area);
@@ -108,8 +136,9 @@ public:
             gridTitle_, UITheme::Colors::TextPrimary, 14);
         scroll_.drawOverlay(renderer, {});
         command_.drawOverlay(renderer, {});
-        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get()}) b->drawOverlay(renderer, {});
-        commands_->drawOverlay(renderer, {});
+        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(), startGoal_.get()})
+            b->drawOverlay(renderer, {});
+        for (auto* dropdown : dropdowns()) dropdown->drawOverlay(renderer, {});
         renderer.drawText({area.origin.x + 10, area.origin.y + 50},
             std::to_string(session_.document().paths.size() - 1) + " providers - " +
             std::to_string(session_.resourceCount()) + " resources", UITheme::Colors::TextMuted, 13);
@@ -120,13 +149,13 @@ public:
                 "Navigation snapshot: " + session_.navigationPersistenceError(), UITheme::Colors::Warning, 11);
         // Dropdown headers and popup lists have separate render passes. Draw
         // expanded options last so the canvas/transcript cannot cover them.
-        commands_->drawExpandedList(renderer, {});
+        for (auto* dropdown : dropdowns()) dropdown->drawExpandedList(renderer, {});
         renderer.popClipRect();
     }
     void hide() {
         for (auto* w : widgets()) w->cancelInput();
         grid_->cancelInput();
-        commands_->collapse();
+        for (auto* dropdown : dropdowns()) dropdown->collapse();
     }
 private:
     class ResourceTile : public UIButton {
@@ -182,6 +211,38 @@ private:
         try { operation(); refresh(); }
         catch (const std::exception& error) { captureStatus_.clear(); status_ = error.what(); }
     }
+    void selectCourse(int index) {
+        std::vector<nlohmann::json> choices;
+        std::vector<std::string> labels{"Select a course first"};
+        if (index > 0) {
+            labels.front() = "Select Goal";
+            for (const auto& block : courseChoices_.at(index - 1).at("concept_block_ids")) {
+                const auto id = block.get<std::string>();
+                auto selection = findGoal_(id);
+                if (selection.at("source_id") != id) throw std::runtime_error("ConceptBlock lookup returned a different ID");
+                if (selection.at("goal").is_null()) continue;
+                const auto name = selection.value("name", id);
+                labels.push_back(name.empty() ? id : name);
+                choices.push_back(std::move(selection));
+            }
+            if (choices.empty()) labels.front() = "No Goals in this course";
+        }
+        goals_->collapse();
+        goals_->setItems(labels);
+        goals_->setSelectedIndex(0);
+        goalChoices_ = std::move(choices);
+        courseIndex_ = index;
+    }
+    void startGoal() {
+        const int goalIndex = goals_->getSelectedIndex();
+        if (goalIndex <= 0) throw std::runtime_error("Select a course and Goal first");
+        const auto courseId = courseChoices_.at(courseIndex_ - 1).at("id").get<std::string>();
+        session_.startGoal(courseId, goalChoices_.at(goalIndex - 1));
+        command_.clear();
+        captureStatus_.clear();
+        lastLocation_.clear();
+        historySize_ = 0;
+    }
     void saveCapture() {
         if (session_.actionPending()) return;
         try {
@@ -228,8 +289,9 @@ private:
         }
         status_ = session_.actionPending() ? "Running world action..." : "Session active. Tools and resources update live.";
     }
+    std::array<UIDropdown*, 3> dropdowns() const { return {courses_.get(), goals_.get(), commands_.get()}; }
     std::vector<Widget*> widgets() {
-        return {commands_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(),
+        return {courses_.get(), goals_.get(), commands_.get(), startGoal_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(),
                 &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
     }
     static void place(Widget& w, float x, float y, float width, float height = 28) {
@@ -240,10 +302,14 @@ private:
         place(*exit_, x + w - 120, y + 6, 120);
         place(*mode_, x + w - 270, y + 6, 140);
         place(*saveCapture_, x + w - 120, y + 42, 120);
-        place(*commands_, x, y + 80, w - 65); place(*fit_, x + w - 55, y + 80, 55);
-        place(command_, x, y + 116, w - 75); place(*send_, x + w - 65, y + 116, 65);
-        const float height = std::max(0.f, a.size.y - 180);
-        resourceSplit_.setPosition(x, y + 154);
+        const float selectionWidth = (w - 120) / 2;
+        place(*courses_, x, y + 80, selectionWidth);
+        place(*goals_, x + selectionWidth + 10, y + 80, selectionWidth);
+        place(*startGoal_, x + w - 100, y + 80, 100);
+        place(*commands_, x, y + 116, w - 65); place(*fit_, x + w - 55, y + 116, 55);
+        place(command_, x, y + 152, w - 75); place(*send_, x + w - 65, y + 152, 65);
+        const float height = std::max(0.f, a.size.y - 216);
+        resourceSplit_.setPosition(x, y + 190);
         resourceSplit_.setSize(std::max(0.f, w), height);
         resourceSplit_.setMinimumSizes(140, 100);
         resourceSplit_.setDefaultSecondSize(height * .40f);
@@ -275,8 +341,12 @@ private:
     std::shared_ptr<UIGrid> grid_ = std::make_shared<UIGrid>();
     std::string gridRoom_, gridTitle_, lastLocation_;
     std::vector<std::pair<std::string, std::string>> gridTiles_;
-    std::unique_ptr<UIDropdown> commands_;
-    std::unique_ptr<UIButton> send_, exit_, fit_, mode_, saveCapture_;
+    std::unique_ptr<UIDropdown> courses_, goals_, commands_;
+    std::unique_ptr<UIButton> startGoal_, send_, exit_, fit_, mode_, saveCapture_;
+    std::function<nlohmann::json(const std::string&)> findGoal_;
+    nlohmann::json courseChoices_ = nlohmann::json::array();
+    std::vector<nlohmann::json> goalChoices_;
+    int courseIndex_ = 0;
     std::vector<std::string> actions_;
     size_t executableActionCount_ = 0;
     size_t historySize_ = 0;

@@ -2,6 +2,7 @@
 #include "live_world_navigation.hpp"
 #include "world_card_layout.hpp"
 #include "world_document.hpp"
+#include "resources/models/GRIM-text/Shared/Goal/GoalContract.hpp"
 #include "MMO/Core/Registries/ProviderRegistrySnapshot.hpp"
 #include "MMO/Core/Descriptors/ToolDescriptorJson.hpp"
 #include "resource_inspection.hpp"
@@ -59,6 +60,35 @@ public:
     const std::vector<Entry>& history() const { return history_; }
     const std::string& navigationPersistenceError() const { return navigationPersistenceError_; }
     bool actionPending() const { return pendingAction_.has_value(); }
+    void startGoal(const std::string& courseId, const nlohmann::json& selection) {
+        if (actionPending()) throw std::runtime_error("Wait for the current action before starting a Goal");
+        const auto sourceId = selection.at("source_id").get<std::string>();
+        auto prompt = selection.value("prompt", std::string{});
+        auto goal = goalFromJson(selection.at("goal"));
+        auto description = selection.value("name", sourceId);
+        if (description.empty()) description = sourceId;
+        if (!prompt.empty()) description = "Prompt\n" + prompt + "\n\nGoal\n" + description;
+        if (!goal.target_state.empty()) description += "\n" + goal.target_state;
+        if (!goal.success_criteria.empty()) description += "\n\nSuccess criteria";
+        for (auto& criterion : goal.success_criteria) {
+            description += "\n- " + criterion.criterion;
+            criterion.evidence.reset();
+        }
+        if (!goal.constraints.empty()) description += "\n\nConstraints";
+        for (auto& constraint : goal.constraints) {
+            description += "\n- " + constraint.constraint;
+            constraint.evidence.reset();
+        }
+
+        hubGoal_ = HubGoal{courseId, sourceId, std::move(prompt), std::move(description), goalToJson(goal)};
+        location_ = document_.spawn;
+        moves_ = 0;
+        catalogOpen_ = false;
+        resourceInspection_ = nullptr;
+        openResourceCatalog_ = nullptr;
+        history_.clear();
+        record("Start", describeRoomObjects());
+    }
     MMO::ToolExecutionMode toolExecutionMode() const { return toolExecutionMode_; }
     void setToolExecutionMode(MMO::ToolExecutionMode mode) {
         if (mode == toolExecutionMode_) return;
@@ -258,6 +288,12 @@ public:
         auto state = nlohmann::json{{"room_id", location_}, {"location_path", document_.roomPath(location_)},
             {"session_id", document_.environmentId}, {"moves", moves_}, {"resources", resources},
             {"facts", nlohmann::json::array()}, {"tools", tools}, {"admissible_commands", commands}};
+        if (hubGoal_ && location_ == document_.spawn) {
+            state["course_id"] = hubGoal_->courseId;
+            state["goal_source_id"] = hubGoal_->sourceId;
+            state["goal"] = hubGoal_->goal;
+            if (!hubGoal_->prompt.empty()) state["prompt"] = hubGoal_->prompt;
+        }
         state["inventory"] = nlohmann::json::array({{
             {"entity_id", "tool_catalog"}, {"name", "Tool catalog"}, {"kind", "container"},
             {"state", catalogOpen_ ? "open" : "closed"}, {"open_provider", "tool_catalog"}}});
@@ -275,8 +311,13 @@ public:
         return state;
     }
 private:
+    struct HubGoal {
+        std::string courseId, sourceId, prompt, description;
+        nlohmann::json goal;
+    };
     bool inSandbox() const { return toolExecutionMode_ == MMO::ToolExecutionMode::Sandbox; }
     std::string describeRoomObjects() const {
+        if (hubGoal_ && location_ == document_.spawn) return hubGoal_->description;
         std::string objects;
         for (const auto& resource : resourcesHere()) {
             if (!resource.parent_id.empty()) continue;
@@ -582,6 +623,7 @@ private:
     bool catalogOpen_ = false;
     nlohmann::json resourceInspection_ = nullptr;
     nlohmann::json openResourceCatalog_ = nullptr;
+    std::optional<HubGoal> hubGoal_;
     std::vector<Entry> history_;
 };
 }

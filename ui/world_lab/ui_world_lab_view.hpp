@@ -23,7 +23,7 @@ public:
     GRIM_HOST_API void update(const InputState&, float dt, const PanelRect&, uint64_t panel);
     GRIM_HOST_API void draw(OverlayRenderer&, const PanelRect&);
     GRIM_HOST_API void hide();
-    void setGoalAccess(GRIM::WorldLab::GoalAccess access) { session_->setGoalAccess(std::move(access)); }
+    GRIM_HOST_API void setGoalAccess(GRIM::WorldLab::GoalAccess access);
     GRIM_HOST_API void insertAsset(const GRIM::WorldLab::Asset&);
     void saveEnvironment(const std::filesystem::path&, bool independentCopy = false);
     void openEnvironment(const std::string& id);
@@ -53,6 +53,7 @@ private:
     std::unique_ptr<UIDropdown> doorState_, doorKey_;
     std::vector<std::string> doorKeys_;
     std::unique_ptr<UIWorldSession> session_;
+    GRIM::WorldLab::GoalAccess liveGoalAccess_;
     std::unique_ptr<UILiveWorldView> liveWorld_;
     std::shared_ptr<GRIM::MMO::ProviderRegistry::UpdateSubscription> liveProviderUpdates_;
     std::unique_ptr<UIButton> liveButton_;

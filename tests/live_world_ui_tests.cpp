@@ -28,6 +28,22 @@ void runLiveWorldUITests() {
         live->applyProviderUpdates(std::move(updates));
     });
     UILiveWorldView view(std::move(feed.initial), {}, captureDirectory);
+    GRIM::WorldLab::GoalAccess access;
+    access.registry = [] {
+        return nlohmann::json{{"courses", nlohmann::json::array({
+            {{"id", "navigation"}, {"name", "Navigation course"}, {"concept_block_ids", {"plain", "first", "arrival"}}},
+            {{"id", "empty"}, {"name", "Empty course"}, {"concept_block_ids", nlohmann::json::array()}}
+        })}};
+    };
+    access.byId = [](const std::string& id) {
+        auto goal = id == "plain" ? nlohmann::json(nullptr) : GRIM::goalToJson({
+            "Reach the fixture room.", {{"Arrive in the fixture room.", GRIM::EvidenceCondition{"at", "private-player", "private-room"}}},
+            {{"Return through System Hub.", std::nullopt}}
+        });
+        return nlohmann::json{{"source_id", id}, {"name", "Block " + id},
+            {"prompt", "Use the Live map for " + id + ".\nRead the room labels."}, {"goal", std::move(goal)}};
+    };
+    view.loadCourses(access);
     live = &view;
     auto& router = GRIM::UI::InputRouter::get();
     OverlayRenderer renderer;
@@ -57,7 +73,7 @@ void runLiveWorldUITests() {
     check(view.session().toolExecutionMode() == ToolExecutionMode::Production &&
           renderedTestText.find("Production mode") != std::string::npos, "Live toggle did not restore Production");
     const auto beforeTyping = view.session().history().size();
-    click(20, 130);
+    click(20, 166);
     InputState typing;
     typing.textInput = "lo";
     frame(typing);
@@ -72,11 +88,11 @@ void runLiveWorldUITests() {
     typing = {};
     typing.textInput = "  inventory  ";
     frame(typing);
-    click(955, 130);
+    click(955, 166);
     check(view.session().history().size() == beforeTyping + 2 &&
           view.session().history().back().action == "inventory",
           "Submitting a Live command lost keyboard focus, or Send failed to submit the next command");
-    click(955, 130);
+    click(955, 166);
     check(view.session().history().size() == beforeTyping + 2, "Send submitted an empty Live command");
 
     const auto originalLabel = liveFixtureRoomLabel;
@@ -85,12 +101,12 @@ void runLiveWorldUITests() {
     resize.mousePos = {dividerX, 220}; resize.mousePressed[0] = resize.mouseDown[0] = true; frame(resize);
     resize.mousePressed[0] = false; resize.mousePos.x += 80; frame(resize);
     resize.mouseDown[0] = false; resize.mouseReleased[0] = true; frame(resize);
-    click(950, 94); // Refit to the enlarged map viewport.
+    click(950, 130); // Refit to the enlarged map viewport.
     check(std::abs(liveFixtureRoomLabel.x - originalLabel.x) > 1,
           "Live preview divider did not resize the map beside the viewer");
     InputState resetSplit;
     resetSplit.mousePos = {dividerX + 80, 220}; resetSplit.mousePressed[1] = resetSplit.mouseDown[1] = true; frame(resetSplit);
-    frame({}); click(950, 94);
+    frame({}); click(950, 130);
     check(std::abs(liveFixtureRoomLabel.x - originalLabel.x) < 1,
           "Live preview divider right-click did not restore its default split");
     ResourceDescriptor item, firstApp;
@@ -109,7 +125,7 @@ void runLiveWorldUITests() {
           renderedTestText.find("Live UI fixture  (60 resources)") != std::string::npos &&
           renderedTestText.find("Fixture app 0") != std::string::npos, "Room click failed to preview its resource grid");
     const auto originalTile = liveFixtureTileLabel;
-    const float resourceDividerY = 154 + (area.size.y - 180) * .60f - 6;
+    const float resourceDividerY = 190 + (area.size.y - 216) * .60f - 6;
     InputState resizeResources;
     resizeResources.mousePos = {700, resourceDividerY};
     resizeResources.mousePressed[0] = resizeResources.mouseDown[0] = true; frame(resizeResources);
@@ -152,10 +168,10 @@ void runLiveWorldUITests() {
     const auto actions = view.session().observation().at("admissible_commands").get<std::vector<std::string>>();
     const auto actionIndex = std::find(actions.begin(), actions.end(), "go " + path) - actions.begin();
     check(actionIndex < 7, "Navigation option outside visible test dropdown");
-    click(100, 93);
+    click(100, 129);
     check(renderedTestText.find("go /Live-UI-fixture") != std::string::npos,
         "Expanded action menu did not draw navigation options");
-    click(100, 108 + static_cast<float>(actionIndex + 1) * 25 + 12);
+    click(100, 144 + static_cast<float>(actionIndex + 1) * 25 + 12);
     check(view.session().location() != "system_hub", "Available action did not enter provider room");
     check(renderedTestText.find("Live UI fixture  (60 resources)") != std::string::npos, "Entered room grid missing");
     registry.resources().removeResource(provider.instance, item);
@@ -186,7 +202,46 @@ void runLiveWorldUITests() {
     check(view.session().history().size() > history && view.session().observation().at("session_id") == identity,
         "Live view lost session/history after hiding");
 
+    click(100, 93);
+    check(renderedTestText.find("Navigation course") != std::string::npos, "Live course list did not load from the registry");
+    click(100, 170);
+    check(renderedTestText.find("No Goals in this course") != std::string::npos, "Empty course did not show its Goal status");
+    click(100, 93);
+    click(100, 145);
+    click(460, 93);
+    check(renderedTestText.find("Block first") != std::string::npos && renderedTestText.find("Block arrival") != std::string::npos &&
+          renderedTestText.find("Block plain") == std::string::npos, "Goal list did not filter the selected course's ConceptBlocks");
+    click(460, 170);
+    check(view.session().location() == location && !view.session().observation().contains("goal"),
+          "Browsing Goals changed the current session");
+    click(940, 93);
     const auto& entries = view.session().history();
+    check(entries.size() == 1 && entries.front().action == "Start" && view.session().location() == "system_hub" &&
+          entries.front().state.at("moves") == 0 && entries.front().state.at("course_id") == "navigation" &&
+          entries.front().state.at("goal_source_id") == "arrival", "Starting the selected Goal did not seed a new run at the hub");
+    check(renderedTestText.find("Reach the fixture room.") != std::string::npos &&
+          renderedTestText.find("Arrive in the fixture room.") != std::string::npos &&
+          renderedTestText.find("Return through System Hub.") != std::string::npos &&
+          entries.front().state.at("goal").dump().find("private-player") == std::string::npos,
+          "The Goal briefing lost visible requirements or captured private evidence");
+    const std::string prompt = "Use the Live map for arrival.\nRead the room labels.";
+    check(entries.front().state.at("prompt") == prompt &&
+          renderedTestText.find("Use the Live map for arrival.") < renderedTestText.find("Reach the fixture room."),
+          "The selected ConceptBlock prompt did not appear before the Goal briefing");
+    auto sendCommand = [&](const std::string& command) {
+        click(20, 166);
+        InputState input;
+        input.textInput = command;
+        input.keyPressed[VK_RETURN] = true;
+        frame(input);
+    };
+    sendCommand("go " + path);
+    const auto providerState = view.session().observation();
+    check(!providerState.contains("goal") && !providerState.contains("prompt"), "The hub briefing leaked into a provider room");
+    sendCommand("back");
+    check(entries.back().state.at("goal_source_id") == "arrival" &&
+          entries.back().state.at("prompt") == prompt &&
+          entries.back().feedback.find("Reach the fixture room.") != std::string::npos, "Returning to the hub lost the selected Goal");
     const auto captureSize = entries.size();
     click(930, 56);
     click(930, 56);
