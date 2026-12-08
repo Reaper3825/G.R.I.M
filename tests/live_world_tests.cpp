@@ -138,6 +138,9 @@ int main() try {
         const auto commands = session.observation().at("admissible_commands").get<std::vector<std::string>>();
         check(std::find(commands.begin(), commands.end(), "inspect cpu") != commands.end(),
               "Resource inspect action missing");
+        check(std::find(commands.begin(), commands.end(), "look") != commands.end() &&
+              std::find(commands.begin(), commands.end(), "resources") == commands.end(),
+              "Live did not replace the resources alias with look");
         session.command("inspect-resource cpu");
         check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current", "legacy inspection format differs");
         resource.state["stale"] = true;
@@ -161,6 +164,9 @@ int main() try {
               "Unavailable CPU inspection fabricated a core count");
         session.command("look");
         check(!session.observation().contains("resource_inspection"), "Unrelated action retained inspection result");
+        check(session.history().back().feedback == "CPU (cpu)", "Look did not describe the room resources");
+        session.command("resources");
+        check(session.history().back().feedback.starts_with("Action rejected:"), "Live accepted the removed resources alias");
         resource.state["component"] = "memory"; resource.state["data"] = {{"ram_total_mb", 32768}};
         check(resourceInspectionFeedback({resource, provider}).find("Total RAM: 32768 MB") != std::string::npos, "Memory formatting lost units");
         resource.state["component"] = "system";
@@ -206,11 +212,22 @@ int main() try {
         const auto path = session.providerPath(ui.instance);
         check(path != session.providerPath(collision.instance), "Normalized startup paths collided");
         const auto topology = session.document().json();
+        session.command("inventory");
+        const auto& inventory = session.history().back();
+        const auto& commands = inventory.state.at("admissible_commands");
+        check(inventory.feedback.find("test_tool - Original tool description") != std::string::npos &&
+              inventory.state.at("tool_catalog").at("tools").size() == 1 && !session.actionPending(),
+              "Inventory did not show the world verb catalog as a native action");
+        check(std::find(commands.begin(), commands.end(), "inventory") != commands.end() &&
+              std::find(commands.begin(), commands.end(), "tools") == commands.end() &&
+              std::find(commands.begin(), commands.end(), "open tool_catalog") == commands.end() &&
+              std::find(commands.begin(), commands.end(), "close tool_catalog") == commands.end(),
+              "Live did not replace catalog controls with inventory");
+        session.command("inspect test_tool");
+        check(session.history().back().feedback.find("Original tool description") != std::string::npos,
+              "Live could not inspect a listed tool from the hub");
         session.command("go " + path);
         check(session.document().find(session.location())->name == "UI", "Provider room name not shortened");
-        session.command("open tool_catalog");
-        check(session.observation().at("tool_catalog").at("tools").size() == 1,
-              "Live catalog exposed a tool without a resource binding");
         auto updated = tool;
         updated.description = "Updated tool description";
         auto other = tool;
@@ -218,6 +235,9 @@ int main() try {
         session.applyUpdates({{collision.instance, std::vector{other}}, {"unknown-provider", std::vector{updated}}});
         check(session.observation().at("tools").at(0).at("description") == tool.description,
               "A tool update affected the wrong room");
+        check(session.history().back().action == "Tools changed" &&
+              session.history().back().feedback.find("other_tool") != std::string::npos,
+              "Tool update feedback did not include the updated catalog");
         session.applyUpdates({{ui.instance, std::vector{updated}}});
         check(session.observation().at("tools").at(0).at("description") == updated.description,
               "Provider tool change did not reach the current room");

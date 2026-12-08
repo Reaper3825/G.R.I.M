@@ -172,7 +172,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(openedFile.at("status") == "completed", "Live did not dispatch the platform opener");
         check(submitLive("applications.search Mixed Case & stuff").at("status") == "completed", "Live did not dispatch the web search");
         live.command("go " + live.providerPath(originalTool->provider.instance));
-        live.command("open tool_catalog");
+        live.command("inventory");
         check(submitLive(launchCommand).at("status") == "failed",
               "The tool catalog allowed launch without a visible application");
         live.command("inspect applications.launch");

@@ -85,7 +85,6 @@ public:
         sandboxProfile_ = std::move(profile);
         location_ = document_.spawn;
         moves_ = 0;
-        catalogOpen_ = false;
         resourceInspection_ = nullptr;
         openResourceCatalog_ = nullptr;
         history_.clear();
@@ -193,7 +192,7 @@ public:
         if (previousCatalog) {
             const auto catalog = readToolCatalog();
             if (*previousCatalog != catalog.data)
-                record("Tools changed", catalogOpen_ ? catalog.feedback : describeRoomTools());
+                record("Tools changed", catalog.feedback);
         }
         if (!resourceChanges.empty()) record("Resources changed", resourceChanges);
     }
@@ -205,14 +204,8 @@ public:
         resourceInspection_ = nullptr;
         try {
             if (!catalogPageVisible()) openResourceCatalog_ = nullptr;
-            if (command == "look" || command == "resources") record(command, describeRoomObjects());
-            else if (command == "tools") record(command, describeRoomTools());
-            else if (command == "inventory") record(command, "You are carrying: Tool catalog (tool_catalog). Use open tool_catalog to read it.");
-            else if (command == "open tool_catalog") {
-                catalogOpen_ = true; record(command, readToolCatalog().feedback);
-            } else if (command == "close tool_catalog") {
-                catalogOpen_ = false; record(command, "Tool catalog closed.");
-            }
+            if (command == "look") record(command, describeRoomObjects());
+            else if (command == inventoryCommand) record(command, readToolCatalog().feedback);
             else if (command == "back" || command.starts_with("go ")) {
                 move(command == "back" ? "/" : command.substr(3));
                 openResourceCatalog_ = nullptr;
@@ -228,7 +221,7 @@ public:
             } else if (command.starts_with("inspect ")) {
                 const auto id = command.substr(8);
                 const auto& resources = resourcesHere();
-                const auto tools = inspectableTools();
+                const auto tools = catalogModelTools();
                 const MMO::ResourceDescriptor* selected = nullptr;
                 for (const auto& resource : resources)
                     if (resource.parent_id.empty() &&
@@ -245,15 +238,14 @@ public:
                 if (tool.data.is_object()) {
                     record(command, tool.feedback); return;
                 }
-                throw std::runtime_error("Object or tool unavailable here; open tool_catalog to inspect tools across providers");
+                throw std::runtime_error("Object or tool unavailable. Use inventory to list registered verbs.");
             } else if (!startResourceAction(command)) {
-                throw std::runtime_error("Choose an available action or open tool_catalog to browse registered verbs");
+                throw std::runtime_error("Choose an available action or use inventory to browse registered verbs.");
             }
         } catch (const std::exception& error) { record(command, std::string("Action rejected: ") + error.what()); }
     }
     nlohmann::json observation() const {
-        auto commands = nlohmann::json::array({"look", "tools", "resources", "inventory", "open tool_catalog"});
-        if (catalogOpen_) commands.push_back("close tool_catalog");
+        auto commands = nlohmann::json::array({"look", inventoryCommand});
         if (location_ != "system_hub") commands.push_back("back");
         else for (const auto& room : navigation().rooms)
             if (!room.parentId.empty()) commands.push_back("go " + room.path);
@@ -261,7 +253,7 @@ public:
         for (const auto& t : toolsHere()) {
             tools.push_back(t);
         }
-        const auto inspectable = inspectableTools();
+        const auto inspectable = catalogModelTools();
         for (const auto& t : inspectable) commands.push_back("inspect " + t.tool_id);
         const auto* group = providerInRoom(location_);
         auto resources = nlohmann::json::array();
@@ -298,12 +290,10 @@ public:
         }
         state["inventory"] = nlohmann::json::array({{
             {"entity_id", "tool_catalog"}, {"name", "Tool catalog"}, {"kind", "container"},
-            {"state", catalogOpen_ ? "open" : "closed"}, {"open_provider", "tool_catalog"}}});
-        if (catalogOpen_) {
-            auto catalog = readToolCatalog().data;
-            catalog["entity_id"] = "tool_catalog";
-            state["tool_catalog"] = std::move(catalog);
-        }
+            {"state", "open"}, {"open_provider", "tool_catalog"}}});
+        auto catalog = readToolCatalog(inspectable).data;
+        catalog["entity_id"] = "tool_catalog";
+        state["tool_catalog"] = std::move(catalog);
         if (catalogVisible) state["resource_catalog"] = openResourceCatalog_;
         state["resource_actions"] = std::move(resourceActions);
         const auto templates = pendingAction_ ? std::vector<std::string>{} : worldValueActionUsages(verbs, toolExecutionMode_);
@@ -313,6 +303,7 @@ public:
         return state;
     }
 private:
+    static constexpr char inventoryCommand[] = "inventory";
     struct HubGoal {
         std::string courseId, sourceId, prompt, description;
         nlohmann::json goal;
@@ -583,9 +574,6 @@ private:
         appendResourceActions(feedback, entities, resource.resource_id);
         record(command, feedback);
     }
-    std::vector<MMO::ToolDescriptor> inspectableTools() const {
-        return catalogOpen_ ? catalogModelTools() : toolsHere();
-    }
     std::vector<MMO::ToolDescriptor> catalogModelTools() const {
         std::vector<MMO::ToolDescriptor> result;
         for (const auto& tool : worldVerbs()) result.push_back(tool);
@@ -593,17 +581,13 @@ private:
     }
     WorldResourceResult readToolCatalog() const {
         const auto tools = catalogModelTools();
+        return readToolCatalog(tools);
+    }
+    WorldResourceResult readToolCatalog(std::span<const MMO::ToolDescriptor> tools) const {
         auto result = performWorldAction(WorldToolCatalogAction{
-            .operation = GRIM_RESOURCE_OPEN, .liveTools = std::span{tools}, .mode = toolExecutionMode_});
+            .operation = GRIM_RESOURCE_OPEN, .liveTools = tools, .mode = toolExecutionMode_});
         result.feedback += "Use inspect <tool_id> for its contract.\n";
         return result;
-    }
-    std::string describeRoomTools() const {
-        const auto tools = toolsHere();
-        return performWorldAction(WorldToolCatalogAction{
-            .operation = GRIM_RESOURCE_OPEN, .liveTools = std::span{tools},
-            .heading = inSandbox() ? "Sandbox tools in this room" : "Model tools in this room",
-            .mode = toolExecutionMode_}).feedback;
     }
     void record(const std::string& action, const std::string& feedback) {
         history_.push_back({action, feedback, observation()});
@@ -622,7 +606,6 @@ private:
         std::future<nlohmann::json> result;
     };
     std::optional<PendingAction> pendingAction_;
-    bool catalogOpen_ = false;
     nlohmann::json resourceInspection_ = nullptr;
     nlohmann::json openResourceCatalog_ = nullptr;
     std::optional<HubGoal> hubGoal_;

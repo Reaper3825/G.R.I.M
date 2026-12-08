@@ -717,7 +717,7 @@ without a published resource remains a native world object. The panel owner
 controls its lifecycle, and UI Plugin reload updates the registered verbs.
 
 ### Live inventory tool catalog
-The live session carries a Tool catalog (tool_catalog) in its inventory from startup. Use inventory, open tool_catalog, and close tool_catalog from any room. An open catalog lists the registered model-facing world verbs across providers and enables inspect <tool_id> for their contracts. Its contents refresh with registry changes; navigation and provider unload do not remove the carried catalog. Room-local tools remain separate. Catalog inspection does not execute tools. This inventory belongs to the live session, independently of authored TextWorld episodes.
+Use `inventory` in any Live room to display the Tool Catalog and its registered world verbs across providers. Use `inspect <tool_id>` to read a verb contract. The catalog follows registry updates and is available throughout the Live session.
 
 ### Application provider resources
 

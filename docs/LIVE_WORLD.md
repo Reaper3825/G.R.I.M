@@ -38,8 +38,8 @@ room previews its resources. **Available actions** lists navigation, inspection,
 and resource commands for the current location. Type a command in the field
 below it and press **Enter** or click **Send**.
 
-Use `tools` to list the room provider’s world verbs, `open tool_catalog` to
-browse verbs across providers, and `inspect <tool_id>` to read a verb contract.
+Use `inventory` to browse verbs across providers and `inspect <tool_id>` to
+read a verb contract.
 Verbs that take a value or no argument are available from the hub and any
 provider room. Selecting a value command such as `calculator.calculate <expression>`
 fills in its editable template.

@@ -15,7 +15,7 @@ The native `open` command handles doors and containers in World Lab.
 The Utility plugin and its `utility.clean` and `utility.help` tools were removed
 along with the `clean` and `help` aliases. The former returned a console-clear
 acknowledgement, and the latter returned a static command list. Current tools
-are discoverable through `tool_inspection.list_tools` or `open tool_catalog`.
+are discoverable through `tool_inspection.list_tools` or the Live `inventory` command.
 On an existing deployment, remove the old `deployed_plugins/utility_plugin`
 bundle before restarting GRIM so it is no longer loaded at startup.
 
