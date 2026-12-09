@@ -279,6 +279,9 @@ cache/geospatial/*.sqlite-wal
 !/plugins/terminal_plugin/terminal_process.hpp
 !/plugins/terminal_plugin/coffer_compat.h
 !/plugins/terminal_plugin/terminal_notices.hpp
+!/plugins/text_editor_plugin/
+!/plugins/text_editor_plugin/CMakeLists.txt
+!/plugins/text_editor_plugin/text_editor_plugin.cpp
 !/plugins/calculator_plugin/
 /plugins/calculator_plugin/*
 !/plugins/calculator_plugin/CMakeLists.txt

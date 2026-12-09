@@ -131,7 +131,7 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
             if (action.operation == GRIM_RESOURCE_OPEN) {
                 const auto& name = visible.at(entity).get_ref<const std::string&>();
                 state["model_feedback"] = modelApplicationCatalogFeedback(result.data, name);
-                appendCatalogPageGuidance(result, name, "examine");
+                appendCatalogPageGuidance(result, name);
                 pages.insert_or_assign(entity, result.data);
                 state["resource_catalog"] = std::move(result.data);
             } else {
@@ -170,7 +170,7 @@ inline void projectResourceCatalogActions(nlohmann::json& state, const nlohmann:
     auto& commands = state.at("admissible_commands");
     for (const auto& [entity, page] : pages) {
         const auto name = visible.at(entity).get<std::string>();
-        appendCatalogCommands(commands, page, name, "examine");
+        appendCatalogCommands(commands, page, name);
     }
     auto actions = state.value("done", false) ? std::vector<std::string>{} : worldActionCommands(verbs, entities);
     for (const auto& action : actions) commands.push_back(action);
@@ -184,7 +184,9 @@ inline void projectResourceCatalogActions(nlohmann::json& state, const nlohmann:
 }
 
 // Adapt the existing TextWorld catalog messages to the host actions.
-inline void resolveToolCatalogObservation(nlohmann::json& state) {
+inline void resolveToolCatalogObservation(nlohmann::json& state,
+    std::optional<std::span<const MMO::ToolDescriptor>> tools = std::nullopt,
+    MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production) {
     if (!state.contains("observation_request")) return;
     const auto request = state.at("observation_request");
     state.erase("observation_request");
@@ -198,7 +200,8 @@ inline void resolveToolCatalogObservation(nlohmann::json& state) {
 
     const auto toolId = inspect ? request.at("tool_id").get<std::string>() : std::string{};
     auto result = performWorldAction(WorldToolCatalogAction{
-        .operation = inspect ? GRIM_RESOURCE_INSPECT : GRIM_RESOURCE_OPEN, .toolId = toolId});
+        .operation = inspect ? GRIM_RESOURCE_INSPECT : GRIM_RESOURCE_OPEN, .liveTools = tools,
+        .toolId = toolId, .mode = mode});
     if (result.data.is_object()) {
         result.data["entity_id"] = request.at("entity_id");
         state[inspect ? "tool_details" : "tool_catalog"] = std::move(result.data);

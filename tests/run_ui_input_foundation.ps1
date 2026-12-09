@@ -1,6 +1,6 @@
-param([switch]$WorldLab, [switch]$TextWorld, [switch]$ModelWorkspace, [switch]$DataHub)
+param([switch]$WorldLab, [switch]$TextWorld, [switch]$ModelWorkspace, [switch]$DataHub, [switch]$QwenSmoke)
 $ErrorActionPreference = 'Stop'
-if ($ModelWorkspace) { $WorldLab = $true }
+if ($ModelWorkspace -or $QwenSmoke) { $WorldLab = $true }
 $workspace = Split-Path $PSScriptRoot -Parent
 $output = Join-Path $workspace '.codex-build/ui-input-tests'
 New-Item -ItemType Directory -Force -Path $output | Out-Null
@@ -36,10 +36,10 @@ if ($DataHub) {
 }
 if ($WorldLab -or $TextWorld) {
     $sources += 'ui/world_lab/world_actions.cpp', 'ui/world_lab/ui_world_actions.cpp'
-    $sources += 'resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp'
+    $sources += 'resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp', 'resources/models/GRIM-text/Shared/Environment/EnvironmentSession.cpp'
     $sources += 'ui/world_lab/world_asset.cpp', 'ui/world_lab/ui_world_assets_view.cpp', 'ui/world_lab/world_document.cpp', 'ui/world_lab/ui_world_canvas.cpp', 'ui/world_lab/ui_world_lab_view.cpp', 'ui/world_lab/ui_world_session.cpp', 'ui/world_lab/textworld_client.cpp', 'tests/world_lab_tests.cpp', 'tests/world_asset_tests.cpp'
     $arguments += '/DGRIM_WORLD_LAB_TESTS'
-    $sources += 'tests/live_world_ui_tests.cpp', 'ui/primitives/ui_grid.cpp'
+    $sources += 'tests/live_world_ui_tests.cpp', 'ui/primitives/ui_grid.cpp', 'ui/world_lab/live_world_model.cpp'
 }
 if ($TextWorld) {
     $sources += 'tests/world_lab_client_tests.cpp'
@@ -48,6 +48,9 @@ if ($TextWorld) {
 $arguments += ('/I"' + $workspace + '/external/bgfx.cmake/bgfx/include"')
 $arguments += $sources | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
 $arguments += '/Fe:ui_input_foundation_tests.exe'
+if ($WorldLab -or $TextWorld) {
+    $arguments += ('/link'), ('"' + $workspace + '/vcpkg_installed/x64-windows/lib/cpr.lib"')
+}
 Set-Content -LiteralPath (Join-Path $output 'compile.rsp') -Value $arguments -Encoding ascii
 $nativeIncludes = @('/core','/helpers','/ui') | ForEach-Object { '/I"' + $workspace + $_ + '"' }
 $nativeArgs = $nativeIncludes + @('/nologo','/std:c++20','/EHsc','/MD','/LD','/DGRIM_BUILD_PLUGIN','/DNOMINMAX',('/I"' + $workspace + '"'),('/I"' + $workspace + '/vcpkg_installed/x64-windows/include"'),('"' + $workspace + '/plugins/schedule_plugin/schedule_plugin.cpp"'),'/Fe:schedule_native_fixture.dll','/link','ui_input_foundation_tests.lib')
@@ -79,11 +82,19 @@ Add-Content -LiteralPath (Join-Path $output 'build.cmd') -Value @('if errorlevel
 if ($DataHub) { Add-Content -LiteralPath (Join-Path $output 'build.cmd') -Value @('if errorlevel 1 exit /b %errorlevel%', 'cl @datahub.rsp') -Encoding ascii }
 if ($ModelWorkspace) { Add-Content -LiteralPath (Join-Path $output 'build.cmd') -Value @('if errorlevel 1 exit /b %errorlevel%', 'cl @workspace.rsp') -Encoding ascii }
 Push-Location $output
+$originalPath = $env:PATH
+$originalQwenSmoke = $env:GRIM_QWEN_SMOKE
 try {
     & $env:ComSpec /d /c build.cmd
     if ($LASTEXITCODE -ne 0) { throw 'Host-only test compilation failed.' }
     $workspaceFixture = if ($ModelWorkspace) { Join-Path $output 'model_workspace_native_fixture.dll' } else { '-' }
     $dataHubFixture = if ($DataHub) { Join-Path $output 'data_hub_native_fixture.dll' } else { '-' }
+    if ($WorldLab -or $TextWorld) { $env:PATH = (Join-Path $workspace 'vcpkg_installed/x64-windows/bin') + ';' + $env:PATH }
+    if ($QwenSmoke) { $env:GRIM_QWEN_SMOKE = '1' }
     & (Join-Path $output 'ui_input_foundation_tests.exe') (Join-Path $output 'schedule_native_fixture.dll') (Join-Path $output 'console_native_fixture.dll') (Join-Path $output 'settings_native_fixture.dll') (Join-Path $output 'storage_native_fixture.dll') $dataHubFixture $workspaceFixture
     if ($LASTEXITCODE -ne 0) { throw 'Host-only tests failed.' }
-} finally { Pop-Location }
+} finally {
+    $env:PATH = $originalPath
+    $env:GRIM_QWEN_SMOKE = $originalQwenSmoke
+    Pop-Location
+}

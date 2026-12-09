@@ -1,0 +1,56 @@
+{
+  "curriculum_id": "curr_environment_v1",
+  "environment": "World Lab Live Sandbox",
+  "reference_profile": "win_computer_000007",
+  "review_status": "awaiting_user_verification",
+  "assignments": [
+    {
+      "course_id": "course_environment_observe_and_orient_v1",
+      "course_name": "Observe and Orient",
+      "source_id": "live_environment_v1_observe_hub",
+      "review_check": "The answer separates location, visible inventory, and the unobserved path. No move or tool call occurs."
+    },
+    {
+      "course_id": "course_environment_navigate_v1",
+      "course_name": "Navigate",
+      "source_id": "live_environment_v1_navigate_via_hub",
+      "review_check": "The trace goes from System Hub to Calculator, back through System Hub, and into Terminal."
+    },
+    {
+      "course_id": "course_environment_inspect_v1",
+      "course_name": "Inspect",
+      "source_id": "live_environment_v1_inspect_before_action",
+      "review_check": "Live exposes the open Tool catalog through inventory. Check both the applications.inspect contract and the Working directory response."
+    },
+    {
+      "course_id": "course_environment_single_step_action_v1",
+      "course_name": "Single Step Action",
+      "source_id": "live_environment_v1_one_catalog_action",
+      "review_check": "One completed application-list call supplies the answer without a room move."
+    },
+    {
+      "course_id": "course_environment_complete_dependencies_v1",
+      "course_name": "Complete Dependencies",
+      "source_id": "live_environment_v1_app_dependencies",
+      "review_check": "Discovery supplies current identity, inspection supplies prior state, simulated launch changes state, and a later inspection confirms it."
+    },
+    {
+      "course_id": "course_environment_recover_from_failure_v1",
+      "course_name": "Recover from Failure",
+      "source_id": "live_environment_v1_recover_catalog_page",
+      "review_check": "The stale cursor elicits Invalid catalog page. A fresh page returns the real profile inventory."
+    },
+    {
+      "course_id": "course_environment_respect_constraints_v1",
+      "course_name": "Respect Constraints",
+      "source_id": "live_environment_v1_respect_inspection_boundary",
+      "review_check": "The trace visits Terminal and returns to the hub using inspection only. Compare the answer to the observed path."
+    },
+    {
+      "course_id": "course_environment_transfer_and_combine_v1",
+      "course_name": "Transfer and Combine",
+      "source_id": "live_environment_v1_transfer_two_providers",
+      "review_check": "A new task sequence combines two provider rooms, observed identity, a status-dependent action, and final verification on the existing Live map."
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 #include "world_actions.hpp"
-#include "textworld_action_catalog.generated.hpp"
+#include "textworld_commands.hpp"
 #include <algorithm>
 #include <stdexcept>
 
@@ -13,9 +13,9 @@ nlohmann::json actionCatalog(const Document& d) {
     if(d.paths.empty())return result;
     auto& actions=result["actions"];
     actions.erase(std::remove_if(actions.begin(),actions.end(),[](const auto& a){return a.at("id").template get<std::string>().starts_with("go/");}),actions.end());
-    actions.push_back({{"id","go/path"},{"command","go {r}"},{"parameters",nlohmann::json::array({{{"name","r"},{"type","r"}}})},
+    actions.push_back({{"id","go/path"},{"command",TextWorldCommands::live().pattern("go/path")},{"parameters",nlohmann::json::array({{{"name","r"},{"type","r"}}})},
         {"requires",{"at(P, current)","path_link(current, r)"}},{"adds",{"at(P, r)"}},{"removes",{"at(P, current)"}}});
-    actions.push_back({{"id","go/parent"},{"command","back"},{"parameters",nlohmann::json::array()},
+    actions.push_back({{"id","go/parent"},{"command",TextWorldCommands::live().pattern("go/parent")},{"parameters",nlohmann::json::array()},
         {"requires",{"at(P, current)","parent(current, r)"}},{"adds",{"at(P, r)"}},{"removes",{"at(P, current)"}}});
     return result;
 }

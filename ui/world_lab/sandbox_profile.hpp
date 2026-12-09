@@ -6,6 +6,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -28,9 +29,10 @@ inline std::filesystem::path configuredSandboxProfile() {
 #endif
 }
 
-inline void copySandboxProfile(const std::filesystem::path& destination) {
+inline void copySandboxProfile(const std::filesystem::path& destination,
+                               const std::filesystem::path& selectedProfile = {}) {
     namespace fs = std::filesystem;
-    const auto source = fs::canonical(configuredSandboxProfile());
+    const auto source = fs::canonical(selectedProfile.empty() ? configuredSandboxProfile() : selectedProfile);
     for (auto parent = fs::canonical(destination.parent_path()); ; parent = parent.parent_path()) {
         if (fs::equivalent(parent, source))
             throw std::runtime_error("Sandbox session directory must be outside the source profile");
@@ -58,7 +60,7 @@ inline void copySandboxProfile(const std::filesystem::path& destination) {
 // even if the user changes modes. The first action stages the copy off the UI thread.
 class LiveSandboxProfile {
 public:
-    LiveSandboxProfile() = default;
+    explicit LiveSandboxProfile(std::filesystem::path source = {}) : source_(std::move(source)) {}
     LiveSandboxProfile(const LiveSandboxProfile&) = delete;
     LiveSandboxProfile& operator=(const LiveSandboxProfile&) = delete;
     ~LiveSandboxProfile() { removeCopy(); }
@@ -74,7 +76,7 @@ public:
                 throw std::runtime_error("Cannot create Live Sandbox session directory");
             directory_ = directory;
             try {
-                copySandboxProfile(directory_ / "profile");
+                copySandboxProfile(directory_ / "profile", source_);
             } catch (...) {
                 removeCopy();
                 throw;
@@ -91,6 +93,6 @@ private:
         std::filesystem::remove_all(directory_, error);
         directory_.clear();
     }
-    std::filesystem::path directory_;
+    std::filesystem::path source_, directory_;
 };
 }

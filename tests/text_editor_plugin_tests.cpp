@@ -1,0 +1,162 @@
+#include "core/plugin_manager.hpp"
+#include "core/plugin_notifications.hpp"
+#include "error_manager.hpp"
+#include "helpers/grim_input.hpp"
+#include "ui/ui_panel_service.hpp"
+#include "ui/world_lab/sandbox_profile.hpp"
+#include "ui/world_lab/world_tool_dispatch.hpp"
+#include <fstream>
+#include <iostream>
+
+void logDebug(const std::string&, const std::string&) {}
+void logError(const std::string&, const std::string& message) { std::cerr << message << '\n'; }
+void publishPluginNotification(const std::string&, const std::string&) {}
+std::string ErrorManager::getUserMessage(const std::string& code) { return code; }
+namespace GRIMInput {
+std::pair<std::string, std::string> parseInput(const std::string&) { return {}; }
+}
+namespace GRIM::UI {
+void registerProviderPanelLease(GrimPluginHandle, const std::shared_ptr<ProviderPanelLease>&) {}
+void retireProviderPanels(const std::shared_ptr<ProviderPanelLease>&) {}
+PanelServiceRequest submitPanelRequest(GrimUIPanelOperation, const std::string&, uint64_t) {
+    throw std::logic_error("Editor fixtures have no native UI");
+}
+}
+
+namespace {
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+using namespace GRIM::MMO;
+using namespace GRIM::WorldLab;
+
+void check(bool condition, std::string_view message) {
+    if (!condition) throw std::runtime_error(std::string(message));
+}
+
+void write(const fs::path& path, std::string_view content) {
+    std::ofstream output(path, std::ios::binary);
+    output << content;
+    check(static_cast<bool>(output), "Cannot write test data");
+}
+
+std::string bytes(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    check(static_cast<bool>(input), "Cannot read test data");
+    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
+Json point(int line, int column) { return {{"line", line}, {"column", column}}; }
+Json range(int firstLine, int firstColumn, int lastLine, int lastColumn) {
+    return {{"start", point(firstLine, firstColumn)}, {"end", point(lastLine, lastColumn)}};
+}
+}
+
+int main(int argc, char** argv) try {
+    check(argc == 2, "Pass the compiled plugin path");
+    const auto root = fs::temp_directory_path() /
+        ("grim-editor-test-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    check(fs::create_directory(root), "Cannot create a private test directory");
+    struct Cleanup {
+        fs::path root;
+        ~Cleanup() {
+            PluginManager::shutdownBatch();
+            std::error_code ignored;
+            fs::remove_all(root, ignored);
+        }
+    } cleanup{root};
+
+    const fs::path library(argv[1]);
+    const auto deployed = root / "plugins/text_editor_plugin";
+    fs::create_directories(deployed);
+    fs::copy_file(library, deployed / library.filename());
+    const auto manifest = fs::path(library).replace_extension(".tools.json");
+    fs::copy_file(manifest, deployed / manifest.filename());
+    const auto loaded = PluginManager::loadBatch(root / "plugins");
+    check(loaded.plugins.size() == 1, "Expected one native provider");
+    check(loaded.plugins.front().status == PluginLoadStatus::Loaded, loaded.plugins.front().detail);
+
+    const auto source = root / "profile";
+    fs::create_directories(source / "drives/D/sub");
+    write(source / "file_list.json", "[]");
+    const std::string original = "\xef\xbb\xbf" "aé\r\nlast\r\n";
+    write(source / "drives/D/sub/notes.txt", original);
+    write(source / "drives/D/binary.txt", std::string_view("a\0b", 3));
+    write(source / "drives/D/long.txt", std::string(2047, 'x') + "é\r\nlast");
+    write(source / "drives/D/many.txt", std::string(26, 'a'));
+    LiveSandboxProfile profile(source);
+    const auto sandbox = profile.drivesRoot();
+    const auto sandboxPath = fs::u8path(sandbox);
+    const auto mode = ToolExecutionMode::Sandbox;
+    auto& registry = ToolRegistry::instance();
+    uint64_t revision = 0;
+    const auto roster = registry.getRegisteredTools(&revision, mode);
+    const auto provider = roster.at(0).provider;
+    check(roster.size() == 6 && provider.name == "Text Editor Plugin", "Sandbox editor roster is incomplete");
+    check(registry.getModelTools().empty(), "Editor tools appeared in Production model tools");
+    check(registry.invoke("editor.read", "{}").at("error_code") == "ERR_EDITOR_PRODUCTION",
+          "Production editor dispatch must fail");
+
+    auto run = [&](std::string_view verb, Json arguments) {
+        const auto command = std::string(verb) + ' ' + arguments.dump();
+        return WorldToolDispatch::execute(command, 1, revision, {}, provider.instance, mode, sandbox);
+    };
+    auto success = [&](std::string_view verb, Json arguments) {
+        const auto reply = run(verb, std::move(arguments));
+        check(reply.at("status") == "completed", reply.dump());
+        return Json::parse(reply.at("feedback").get<std::string>());
+    };
+    auto failure = [&](std::string_view verb, Json arguments, std::string_view message) {
+        const auto reply = run(verb, std::move(arguments));
+        check(reply.at("status") == "failed" && reply.at("message").get<std::string>().find(message) != std::string::npos,
+              reply.dump());
+    };
+
+    constexpr auto document = "D/sub/notes.txt";
+    const auto read = success("editor.read", {{"document", document}, {"start_line", 1}, {"end_line", 1}});
+    check(read.at("text") == "aé\r\n" && read.at("total_lines") == 3 && read.at("next_offset").is_null(), read.dump());
+    const auto found = success("editor.search", {{"document", document}, {"query", "é\r\nla"}});
+    check(found.at("matches") == Json::array({range(1, 2, 2, 3)}) && found.at("revision") == read.at("revision"), found.dump());
+    const auto inserted = success("editor.insert", {{"document", document}, {"position", point(1, 3)},
+        {"text", "!"}, {"revision", read.at("revision")}});
+    failure("editor.delete", {{"document", document}, {"range", range(1, 3, 2, 3)},
+        {"revision", read.at("revision")}}, "file changed");
+    failure("editor.insert", {{"document", document}, {"position", point(1, 5)}, {"text", "?"}}, "outside the line");
+    failure("editor.delete", {{"document", document}, {"range", range(2, 3, 1, 3)}}, "precedes");
+    success("editor.replace", {{"document", document}, {"range", range(2, 1, 2, 5)}, {"text", "done"},
+        {"revision", inserted.at("revision")}});
+    success("editor.delete", {{"document", document}, {"range", range(1, 3, 2, 1)}});
+    const auto joined = success("editor.read", {{"document", document}});
+    check(joined.at("text") == "aédone\r\n", joined.dump());
+    success("editor.replace", {{"document", document}, {"revision", joined.at("revision")}, {"old", "done"}, {"new", "end"}});
+    check(bytes(sandboxPath / document) == "\xef\xbb\xbf" "aéend\r\n", "A save lost the BOM, CRLF, or edited text");
+    check(bytes(source / "drives" / document) == original, "Editing changed the original profile");
+
+    success("editor.create", {{"document", "D/new.txt"}, {"text", ""}});
+    success("editor.insert", {{"document", "D/new.txt"}, {"position", point(1, 1)}, {"text", "new"}});
+    failure("editor.create", {{"document", "D/new.txt"}, {"text", "overwrite"}}, "already exists");
+    check(bytes(sandboxPath / "D/new.txt") == "new", "Failed creation changed an existing file");
+    failure("editor.read", {{"document", "D/../file_list.json"}}, "path components");
+    failure("editor.read", {{"document", "C:/Windows/win.ini"}}, "drive-relative");
+    failure("editor.read", {{"document", "D/binary.txt"}}, "plain UTF-8");
+    check(CreateHardLinkW((sandboxPath / "D/linked.txt").c_str(), (source / "drives" / document).c_str(), nullptr),
+          "Cannot create a hard-link fixture");
+    failure("editor.read", {{"document", "D/linked.txt"}}, "unlinked Sandbox text file");
+    const auto first = success("editor.read", {{"document", "D/long.txt"}, {"start_line", 1}, {"end_line", 1}});
+    check(first.at("next_offset") == 2047, "Read page split a UTF-8 character");
+    const auto rest = success("editor.read", {{"document", "D/long.txt"}, {"start_line", 1}, {"end_line", 1},
+        {"offset", first.at("next_offset")}});
+    check(rest.at("text") == "é\r\n" && rest.at("next_offset").is_null(), rest.dump());
+    failure("editor.read", {{"document", "D/long.txt"}, {"offset", 2050}}, "line break boundary");
+    const auto many = success("editor.search", {{"document", "D/many.txt"}, {"query", "a"}});
+    check(many.at("matches").size() == 25 && many.at("next_offset") == 25, many.dump());
+    const auto last = success("editor.search", {{"document", "D/many.txt"}, {"query", "a"}, {"offset", many.at("next_offset")}});
+    check(last.at("matches") == Json::array({range(1, 26, 1, 27)}) && last.at("next_offset").is_null(), last.dump());
+    failure("editor.replace", {{"document", "D/many.txt"}, {"revision", many.at("revision")}, {"old", "a"}, {"new", "b"}},
+        "more than once");
+    for (const auto& entry : fs::recursive_directory_iterator(sandboxPath))
+        check(entry.path().extension() != ".tmp", "A failed edit left a staging file behind");
+    std::cout << "Text Editor plugin registry, world dispatch, and Sandbox file tests passed\n";
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

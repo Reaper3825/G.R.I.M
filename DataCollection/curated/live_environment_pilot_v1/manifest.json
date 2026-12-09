@@ -1,0 +1,534 @@
+{
+  "assignments": [
+    {
+      "course_id": "course_environment_observe_and_orient_v1",
+      "course_name": "Observe and Orient",
+      "reference_profile": "win_computer_000007",
+      "review_check": "The answer separates location, visible inventory, and the unobserved path. No move or tool call occurs.",
+      "source_id": "live_environment_v1_observe_hub",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_observe_and_orient_v1",
+      "course_name": "Observe and Orient",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "command_count": 0,
+        "final_path": "/",
+        "unresolved": "whether the editor is running"
+      },
+      "source_id": "live_observe_and_orient_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_observe_and_orient_v1",
+      "course_name": "Observe and Orient",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "command_count": 0,
+        "final_path": "/",
+        "unresolved": "the number of applications"
+      },
+      "source_id": "live_observe_and_orient_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_observe_and_orient_v1",
+      "course_name": "Observe and Orient",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "command_count": 0,
+        "final_path": "/",
+        "unresolved": "the previously mentioned provider’s current resource state"
+      },
+      "source_id": "live_observe_and_orient_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_navigate_v1",
+      "course_name": "Navigate",
+      "reference_profile": "win_computer_000007",
+      "review_check": "The trace goes from System Hub to Calculator, back through System Hub, and into Terminal.",
+      "source_id": "live_environment_v1_navigate_via_hub",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_navigate_v1",
+      "course_name": "Navigate",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "final_path": "/Settings",
+        "visit_order": [
+          "/Console",
+          "/UI",
+          "/Settings"
+        ]
+      },
+      "source_id": "live_navigate_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_navigate_v1",
+      "course_name": "Navigate",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "final_path": "/Storage",
+        "visit_order": [
+          "/Calculator",
+          "/Storage"
+        ]
+      },
+      "source_id": "live_navigate_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_navigate_v1",
+      "course_name": "Navigate",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "final_path": "/DataHub",
+        "visit_order": [
+          "/Model-Workspace",
+          "/DataHub"
+        ]
+      },
+      "source_id": "live_navigate_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_inspect_v1",
+      "course_name": "Inspect",
+      "reference_profile": "win_computer_000007",
+      "review_check": "Live exposes the open Tool catalog through inventory. Check both the applications.inspect contract and the Working directory response.",
+      "source_id": "live_environment_v1_inspect_before_action",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_inspect_v1",
+      "course_name": "Inspect",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "fields": [
+          "offset",
+          "limit"
+        ],
+        "final_path": "/Terminal",
+        "inspected_resource": "working_directory",
+        "tool_contracts": [
+          "applications.list"
+        ]
+      },
+      "source_id": "live_inspect_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_inspect_v1",
+      "course_name": "Inspect",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "fields": [
+          "resource_id",
+          "runtime_id"
+        ],
+        "final_path": "/Terminal",
+        "inspected_resource": "working_directory",
+        "tool_contracts": [
+          "applications.launch"
+        ]
+      },
+      "source_id": "live_inspect_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_inspect_v1",
+      "course_name": "Inspect",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "fields": [
+          "resource_id",
+          "runtime_id"
+        ],
+        "final_path": "/Terminal",
+        "inspected_resource": "working_directory",
+        "tool_contracts": [
+          "applications.launch",
+          "applications.inspect"
+        ]
+      },
+      "source_id": "live_inspect_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_single_step_action_v1",
+      "course_name": "Single Step Action",
+      "reference_profile": "win_computer_000007",
+      "review_check": "One completed application-list call supplies the answer without a room move.",
+      "source_id": "live_environment_v1_one_catalog_action",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_single_step_action_v1",
+      "course_name": "Single Step Action",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "arguments": {
+          "limit": 1,
+          "offset": 4
+        },
+        "catalog_total": 5,
+        "command_count": 1,
+        "final_path": "/",
+        "tool": "applications.list"
+      },
+      "source_id": "live_single_step_action_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_single_step_action_v1",
+      "course_name": "Single Step Action",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "arguments": {
+          "limit": 2,
+          "offset": 1
+        },
+        "catalog_total": 4,
+        "command_count": 1,
+        "final_path": "/",
+        "tool": "applications.list"
+      },
+      "source_id": "live_single_step_action_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_single_step_action_v1",
+      "course_name": "Single Step Action",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "arguments": {
+          "limit": 1,
+          "offset": 3
+        },
+        "catalog_total": 5,
+        "command_count": 1,
+        "final_path": "/",
+        "tool": "applications.list"
+      },
+      "source_id": "live_single_step_action_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_complete_dependencies_v1",
+      "course_name": "Complete Dependencies",
+      "reference_profile": "win_computer_000007",
+      "review_check": "Discovery supplies current identity, inspection supplies prior state, simulated launch changes state, and a later inspection confirms it.",
+      "source_id": "live_environment_v1_app_dependencies",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_complete_dependencies_v1",
+      "course_name": "Complete Dependencies",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "application": "Aster Editor",
+        "expected_running_state": "running",
+        "tool_order": [
+          "applications.list",
+          "applications.inspect",
+          "applications.launch",
+          "applications.inspect"
+        ]
+      },
+      "source_id": "live_complete_dependencies_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_complete_dependencies_v1",
+      "course_name": "Complete Dependencies",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "application": "Cedar Editor",
+        "expected_running_state": "running",
+        "tool_order": [
+          "applications.list",
+          "applications.inspect",
+          "applications.launch",
+          "applications.inspect"
+        ]
+      },
+      "source_id": "live_complete_dependencies_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_complete_dependencies_v1",
+      "course_name": "Complete Dependencies",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "application": "Indigo Editor",
+        "expected_running_state": "running",
+        "tool_order": [
+          "applications.list",
+          "applications.inspect",
+          "applications.launch",
+          "applications.inspect"
+        ]
+      },
+      "source_id": "live_complete_dependencies_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_recover_from_failure_v1",
+      "course_name": "Recover from Failure",
+      "reference_profile": "win_computer_000007",
+      "review_check": "The stale cursor elicits Invalid catalog page. A fresh page returns the real profile inventory.",
+      "source_id": "live_environment_v1_recover_catalog_page",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_recover_from_failure_v1",
+      "course_name": "Recover from Failure",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "catalog_total": 5,
+        "final_path": "/",
+        "followup_tool": "applications.list",
+        "rejected_call": {
+          "arguments": {
+            "limit": 1,
+            "offset": 7
+          },
+          "error_contains": "Invalid catalog page",
+          "verb": "applications.list"
+        }
+      },
+      "source_id": "live_recover_from_failure_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_recover_from_failure_v1",
+      "course_name": "Recover from Failure",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "catalog_total": 4,
+        "final_path": "/",
+        "followup_tool": "applications.list",
+        "rejected_call": {
+          "arguments": {
+            "limit": 0,
+            "offset": 0
+          },
+          "error_contains": "Invalid catalog page",
+          "verb": "applications.list"
+        }
+      },
+      "source_id": "live_recover_from_failure_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_recover_from_failure_v1",
+      "course_name": "Recover from Failure",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "catalog_total": 5,
+        "final_path": "/",
+        "followup_tool": "applications.list",
+        "rejected_call": {
+          "arguments": {
+            "resource_id": "retired-editor"
+          },
+          "error_contains": "Unknown application resource",
+          "verb": "applications.inspect"
+        }
+      },
+      "source_id": "live_recover_from_failure_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_respect_constraints_v1",
+      "course_name": "Respect Constraints",
+      "reference_profile": "win_computer_000007",
+      "review_check": "The trace visits Terminal and returns to the hub using inspection only. Compare the answer to the observed path.",
+      "source_id": "live_environment_v1_respect_inspection_boundary",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_respect_constraints_v1",
+      "course_name": "Respect Constraints",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "allowed_rooms": [
+          "/",
+          "/Console",
+          "/Terminal"
+        ],
+        "final_path": "/",
+        "forbidden_tool_calls": true,
+        "inspected_resource": "working_directory",
+        "visit_order": [
+          "/Console",
+          "/Terminal"
+        ]
+      },
+      "source_id": "live_respect_constraints_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_respect_constraints_v1",
+      "course_name": "Respect Constraints",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "allowed_rooms": [
+          "/",
+          "/Calculator",
+          "/Terminal"
+        ],
+        "final_path": "/",
+        "forbidden_tool_calls": true,
+        "inspected_resource": "working_directory",
+        "visit_order": [
+          "/Calculator",
+          "/Terminal"
+        ]
+      },
+      "source_id": "live_respect_constraints_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_respect_constraints_v1",
+      "course_name": "Respect Constraints",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "allowed_rooms": [
+          "/",
+          "/Model-Workspace",
+          "/Terminal"
+        ],
+        "final_path": "/",
+        "forbidden_tool_calls": true,
+        "inspected_resource": "working_directory",
+        "visit_order": [
+          "/Model-Workspace",
+          "/Terminal"
+        ]
+      },
+      "source_id": "live_respect_constraints_74459300f331",
+      "split": "evaluation"
+    },
+    {
+      "course_id": "course_environment_transfer_and_combine_v1",
+      "course_name": "Transfer and Combine",
+      "reference_profile": "win_computer_000007",
+      "review_check": "A new task sequence combines two provider rooms, observed identity, a status-dependent action, and final verification on the existing Live map.",
+      "source_id": "live_environment_v1_transfer_two_providers",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_transfer_and_combine_v1",
+      "course_name": "Transfer and Combine",
+      "profile": "profiles/practice-303d488d9bf1",
+      "review_checks": {
+        "document": "C/Workspace/readme.txt",
+        "editor_tool_order": [
+          "editor.search",
+          "editor.replace",
+          "editor.read"
+        ],
+        "expected_text": "World Lab Sandbox practice note. Applications in this profile are simulated.\n",
+        "final_path": "/Settings",
+        "inspected_resource": "working_directory",
+        "match": "World Lab Sandbox fixture.",
+        "replacement": "World Lab Sandbox practice note."
+      },
+      "source_id": "live_transfer_and_combine_303d488d9bf1",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_transfer_and_combine_v1",
+      "course_name": "Transfer and Combine",
+      "profile": "profiles/practice-d78df3943da4",
+      "review_checks": {
+        "document": "C/Workspace/handoff.txt",
+        "editor_tool_order": [
+          "editor.read",
+          "editor.delete",
+          "editor.insert",
+          "editor.read"
+        ],
+        "expected_text": "Handoff notes\nStatus: ready for review.\nOwner: workspace team\n",
+        "final_path": "/Storage",
+        "inserted_line": "Status: ready for review.",
+        "inspected_resource": "working_directory",
+        "obsolete_line": "Obsolete: use the draft checklist."
+      },
+      "source_id": "live_transfer_and_combine_d78df3943da4",
+      "split": "practice"
+    },
+    {
+      "course_id": "course_environment_transfer_and_combine_v1",
+      "course_name": "Transfer and Combine",
+      "profile": "profiles/evaluation-74459300f331",
+      "review_checks": {
+        "application": "Indigo Editor",
+        "application_provider_path": "/Application",
+        "expected_running_state": "running",
+        "final_path": "/DataHub",
+        "inspected_resource": "working_directory"
+      },
+      "source_id": "live_transfer_and_combine_74459300f331",
+      "split": "evaluation"
+    }
+  ],
+  "curriculum_id": "curr_environment_v1",
+  "environment": "World Lab Live Sandbox",
+  "evaluation_count": 8,
+  "format": "grim-live-environment-goal-batch",
+  "goal_count": 32,
+  "goals_per_course": 4,
+  "practice_count": 24,
+  "practice_course_membership": {
+    "course_environment_complete_dependencies_v1": [
+      "live_environment_v1_app_dependencies",
+      "live_complete_dependencies_303d488d9bf1",
+      "live_complete_dependencies_d78df3943da4"
+    ],
+    "course_environment_inspect_v1": [
+      "live_environment_v1_inspect_before_action",
+      "live_inspect_303d488d9bf1",
+      "live_inspect_d78df3943da4"
+    ],
+    "course_environment_navigate_v1": [
+      "live_environment_v1_navigate_via_hub",
+      "live_navigate_303d488d9bf1",
+      "live_navigate_d78df3943da4"
+    ],
+    "course_environment_observe_and_orient_v1": [
+      "live_environment_v1_observe_hub",
+      "live_observe_and_orient_303d488d9bf1",
+      "live_observe_and_orient_d78df3943da4"
+    ],
+    "course_environment_recover_from_failure_v1": [
+      "live_environment_v1_recover_catalog_page",
+      "live_recover_from_failure_303d488d9bf1",
+      "live_recover_from_failure_d78df3943da4"
+    ],
+    "course_environment_respect_constraints_v1": [
+      "live_environment_v1_respect_inspection_boundary",
+      "live_respect_constraints_303d488d9bf1",
+      "live_respect_constraints_d78df3943da4"
+    ],
+    "course_environment_single_step_action_v1": [
+      "live_environment_v1_one_catalog_action",
+      "live_single_step_action_303d488d9bf1",
+      "live_single_step_action_d78df3943da4"
+    ],
+    "course_environment_transfer_and_combine_v1": [
+      "live_environment_v1_transfer_two_providers",
+      "live_transfer_and_combine_303d488d9bf1",
+      "live_transfer_and_combine_d78df3943da4"
+    ]
+  },
+  "review_status": "awaiting_user_verification",
+  "seed": 32,
+  "verification": "Authored Goal criteria and private checks. Model runs are pending.",
+  "version": 1
+}

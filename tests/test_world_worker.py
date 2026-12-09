@@ -42,6 +42,55 @@ SOLUTION = ["open toolbox", "take brass key from toolbox", "unlock oak door with
 
 
 class WorkerTests(unittest.TestCase):
+    def test_provider_sandbox_uses_live_rooms_and_separate_tool_contracts(self):
+        resource = {"resource_id": "working_directory", "state": {"path": "/profile"}}
+        world = {
+            "format": "grim-world", "version": 4, "spawn": "hub", "passages": [],
+            "entities": [
+                {"id": "hub", "name": "System Hub", "kind": "room"},
+                {"id": "terminal", "name": "Terminal", "kind": "room"},
+                {"id": "apps", "name": "Application", "kind": "room"},
+                {"id": "directory", "name": "Working directory", "kind": "supporter",
+                 "parent": "terminal", "description": "Path: /profile",
+                 "initial_state": {"working_directory": resource}},
+            ],
+            "navigation": {"mode": "path", "rooms": [
+                {"id": "hub", "parent": "", "segment": ""},
+                {"id": "terminal", "parent": "hub", "segment": "Terminal"},
+                {"id": "apps", "parent": "hub", "segment": "Application"},
+            ]},
+        }
+        catalog = {"catalog_tools": ["applications.list"], "host_action_tools": ["applications.list"]}
+        start = self.session.handle({
+            "op": "compile", "document": world, "source_id": "provider-goal",
+            "goal": {"target_state": "Find the directory and editor.",
+                     "success_criteria": [{"criterion": "Report observations"}]},
+            "tool_execution_mode": 1, "provider_sandbox": True, **catalog,
+        })["state"]
+
+        def step(command):
+            return self.session.handle({"op": "step", "command": command, **catalog})["state"]
+
+        self.assertEqual(start["location_path"], "/")
+        self.assertIn("enter Terminal", start["admissible_commands"])
+        self.assertIn("examine applications.list", start["admissible_commands"])
+        self.assertEqual(step("inventory")["observation_request"]["provider"], "tool_catalog")
+        details = step("examine applications.list")
+        self.assertEqual(details["observation_request"]["tool_id"], "applications.list")
+        self.assertEqual(details["moves"], start["moves"])
+        self.assertNotIn("host_action_request", details)
+        self.assertNotIn("resource_inspection", step("examine Working directory"))
+        self.assertEqual(step("enter Terminal")["location_path"], "/Terminal")
+        inspected = step("examine Working directory")
+        self.assertEqual(inspected["resource_inspection"], resource)
+        self.assertIn("/profile", inspected["feedback"])
+        self.assertNotIn("resource_inspection", step("back"))
+        self.assertEqual(step("enter Application")["location_path"], "/Application")
+        apps = step("applications.list")
+        self.assertEqual(apps["host_action_request"], {"command": "applications.list"})
+        self.assertNotIn("observation_request", apps)
+        self.assertEqual(apps["episode"]["coverage"], "unverified")
+
     def test_host_action_dispatch_is_explicit_state_preserving_and_not_replayed(self):
         self.session.handle(compile_request(puzzle()))
         before = self.session.handle({"op": "step", "command": "look"})["state"]

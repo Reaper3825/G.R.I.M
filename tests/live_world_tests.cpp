@@ -1,4 +1,5 @@
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
+#include "ui/world_lab/live_world_profile_assignments.hpp"
 #include "ui/world_lab/live_world_session.hpp"
 #include <iostream>
 
@@ -6,6 +7,54 @@ using namespace GRIM::MMO;
 using namespace GRIM::WorldLab;
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 int main() try {
+    {
+        namespace fs = std::filesystem;
+        const auto directory = fs::temp_directory_path() / makeEnvironmentId();
+        struct Cleanup {
+            fs::path directory;
+            ~Cleanup() { std::error_code error; fs::remove_all(directory, error); }
+        } cleanup{directory};
+        const auto fixture = directory / "profiles" / "practice-fixture";
+        fs::create_directories(fixture / "drives");
+        saveJsonFile(fixture / "file_list.json", nlohmann::json::array());
+        const nlohmann::json applications{{"version", 1},
+            {"applications", nlohmann::json::array({{{"id", "editor"}, {"name", "Fixture Editor"}}})}};
+        saveJsonFile(fixture / "applications.json", applications);
+        const auto manifest = directory / "manifest.json";
+        auto assignments = nlohmann::json::array({
+            {{"source_id", "fixture-goal"}, {"profile", "profiles/practice-fixture"}},
+            {{"source_id", "reference-goal"}, {"reference_profile", "reference"}}
+        });
+        const auto writeManifest = [&] {
+            saveJsonFile(manifest, {{"format", "grim-live-environment-goal-batch"}, {"version", 1},
+                                    {"assignments", assignments}});
+        };
+        writeManifest();
+        const auto profile = liveGoalSandboxProfile(manifest, "fixture-goal");
+        check(profile == fs::canonical(fixture) &&
+              liveGoalSandboxProfile(manifest, "reference-goal").empty() &&
+              liveGoalSandboxProfile(manifest, "ordinary-goal").empty(), "Goal profile lookup selected the wrong fixture");
+        LiveSandboxProfile copy(profile);
+        const auto staged = fs::path(copy.drivesRoot()).parent_path();
+        check(staged != profile && loadJsonFile(staged / "applications.json") == applications,
+              "Assigned Sandbox catalog was not staged from its own profile");
+        LiveWorldSession session({});
+        const auto selection = [](const char* id) {
+            return nlohmann::json{{"source_id", id}, {"goal", GRIM::goalToJson({"Report the editor state.", {}, {}})}};
+        };
+        session.startGoal("dependencies", selection("fixture-goal"), profile);
+        session.setToolExecutionMode(ToolExecutionMode::Sandbox);
+        check(session.observation().at("sandbox_profile") == "practice-fixture",
+              "Entering Sandbox lost the selected Goal profile");
+        session.startGoal("dependencies", selection("reference-goal"));
+        check(!session.observation().contains("sandbox_profile"), "A new reference Goal inherited the previous profile");
+        assignments[0]["profile"] = "profiles/../outside";
+        writeManifest();
+        bool rejected = false;
+        try { (void)liveGoalSandboxProfile(manifest, "fixture-goal"); }
+        catch (const std::exception&) { rejected = true; }
+        check(rejected, "Goal assignment accepted a profile outside its profiles directory");
+    }
     {
         const auto directory = std::filesystem::temp_directory_path() / makeEnvironmentId();
         std::filesystem::create_directories(directory);
@@ -93,11 +142,11 @@ int main() try {
         });
         LiveWorldSession session(std::move(feed.initial));
         live = &session;
-        session.command("inspect CPU");
+        session.command("examine CPU");
         check(session.history().back().feedback.starts_with("Action rejected") &&
               !session.observation().contains("resource_inspection"), "remote resource inspection bypassed room access");
         session.command("go " + session.providerPath(provider.instance));
-        session.command("inspect CPU");
+        session.command("examine CPU");
         check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current",
               "CPU inspection did not return the agreed readable format");
         check(session.history().back().state.at("resource_inspection") == nlohmann::json(RegisteredResource{resource, provider}),
@@ -136,19 +185,19 @@ int main() try {
               session.history().back().feedback == "Removed: Hardware fixture / Fixture panel (panel:fixture)\n",
               "Resource removal was missed or repeated the room snapshot");
         const auto commands = session.observation().at("admissible_commands").get<std::vector<std::string>>();
-        check(std::find(commands.begin(), commands.end(), "inspect cpu") != commands.end(),
+        check(std::find(commands.begin(), commands.end(), "examine cpu") != commands.end(),
               "Resource inspect action missing");
         check(std::find(commands.begin(), commands.end(), "look") != commands.end() &&
               std::find(commands.begin(), commands.end(), "resources") == commands.end(),
               "Live did not replace the resources alias with look");
-        session.command("inspect-resource cpu");
-        check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current", "legacy inspection format differs");
+        session.command("examine cpu by id");
+        check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current", "Explicit ID inspection format differs");
         resource.state["stale"] = true;
         resource.state["error"] = {{"kind", "exception"}, {"message", "Fixture capture failed"}};
         check(providers.resources().publishResource(provider.instance, resource), "publish stale CPU");
         providers.dispatchProviderUpdates();
         check(!session.observation().contains("resource_inspection"), "Refresh retained an outdated inspection");
-        session.command("inspect cpu");
+        session.command("examine cpu");
         check(session.history().back().feedback ==
               "CPU\nLogical cores: 12\nStatus: Stale - latest capture failed.\nCapture error: Fixture capture failed",
               "Stale inspection hid readings or capture failure");
@@ -158,7 +207,7 @@ int main() try {
         resource.state["data"] = nullptr; resource.state["capture_time_ns"] = nullptr;
         check(providers.resources().publishResource(provider.instance, resource), "publish unavailable CPU");
         providers.dispatchProviderUpdates();
-        session.command("inspect CPU");
+        session.command("examine CPU");
         check(session.history().back().feedback.find("CPU information unavailable") != std::string::npos &&
               session.history().back().feedback.find("Logical cores") == std::string::npos,
               "Unavailable CPU inspection fabricated a core count");
@@ -187,13 +236,13 @@ int main() try {
         auto duplicate = resource; duplicate.resource_id = "other";
         check(providers.resources().publishResource(provider.instance, duplicate), "publish ambiguous fixture");
         providers.dispatchProviderUpdates();
-        session.command("inspect CPU");
+        session.command("examine CPU");
         check(session.history().back().feedback.starts_with("Action rejected: Ambiguous"), "Ambiguous object name was guessed");
-        session.command("inspect-resource cpu");
+        session.command("examine cpu by id");
         check(session.observation().at("resource_inspection").at("resource_id") == "cpu", "Explicit object ID did not resolve ambiguity");
         providers.retire(provider.name, provider.instance);
         providers.dispatchProviderUpdates();
-        session.command("inspect cpu");
+        session.command("examine cpu");
         check(session.history().back().feedback.starts_with("Action rejected") &&
               !session.observation().contains("resource_inspection"), "Unloaded object remained inspectable");
     }
@@ -223,7 +272,12 @@ int main() try {
               std::find(commands.begin(), commands.end(), "open tool_catalog") == commands.end() &&
               std::find(commands.begin(), commands.end(), "close tool_catalog") == commands.end(),
               "Live did not replace catalog controls with inventory");
+        check(std::find(commands.begin(), commands.end(), "examine test_tool") != commands.end() &&
+              std::find(commands.begin(), commands.end(), "inspect test_tool") == commands.end(),
+              "Tool contract choices must use the TextWorld examine command");
         session.command("inspect test_tool");
+        check(session.history().back().feedback.starts_with("Action rejected:"), "Legacy inspect command was accepted");
+        session.command("examine test_tool");
         check(session.history().back().feedback.find("Original tool description") != std::string::npos,
               "Live could not inspect a listed tool from the hub");
         session.command("go " + path);

@@ -1,4 +1,5 @@
 #pragma once
+#include "textworld_commands.hpp"
 #include "world_action_binding.hpp"
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include <algorithm>
@@ -202,30 +203,30 @@ inline bool catalogPageCurrent(const nlohmann::json& page, const std::string& pr
     }
 }
 
-inline std::string catalogInspectCommand(const nlohmann::json& entry, const std::string& name,
-                                         std::string_view inspectVerb) {
-    return std::string(inspectVerb) + " " + entry.at("resource_id").get<std::string>() + " in " + name;
+inline std::string catalogInspectCommand(const nlohmann::json& entry, const std::string& name) {
+    const auto id = entry.at("resource_id").get<std::string>();
+    return TextWorldCommands::live().format("examine/catalog", {id, name});
 }
 
-inline void appendCatalogPageGuidance(WorldResourceResult& result, const std::string& name,
-                                      std::string_view inspectVerb) {
+inline void appendCatalogPageGuidance(WorldResourceResult& result, const std::string& name) {
     if (!result.data.is_object()) return;
     const auto& entries = result.data.at("entries");
     if (!entries.empty()) {
-        const auto command = catalogInspectCommand(entries.front(), name, inspectVerb);
+        const auto command = catalogInspectCommand(entries.front(), name);
         if (command.size() <= 512) result.feedback += "\n\nTo inspect an entry, use " + command;
     }
-    if (!result.data.at("next_offset").is_null()) result.feedback += "\nFor more applications, use next " + name;
+    if (!result.data.at("next_offset").is_null())
+        result.feedback += "\nFor more applications, use " + TextWorldCommands::live().format("next/catalog", {name});
 }
 
-inline void appendCatalogCommands(nlohmann::json& commands, const nlohmann::json& page,
-                                  const std::string& name, std::string_view inspectVerb) {
+inline void appendCatalogCommands(nlohmann::json& commands, const nlohmann::json& page, const std::string& name) {
     if (!page.is_object()) return;
     for (const auto& entry : page.at("entries")) {
-        auto command = catalogInspectCommand(entry, name, inspectVerb);
+        auto command = catalogInspectCommand(entry, name);
         if (command.size() <= 512) commands.push_back(std::move(command));
     }
-    if (!page.at("next_offset").is_null()) commands.push_back("next " + name);
+    if (!page.at("next_offset").is_null())
+        commands.push_back(TextWorldCommands::live().format("next/catalog", {name}));
 }
 
 } // namespace GRIM::WorldLab

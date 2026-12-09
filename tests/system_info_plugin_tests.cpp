@@ -146,7 +146,7 @@ void runSystemInfoPluginTests(const std::filesystem::path& pluginDirectory) {
     live.command("go " + live.providerPath(initialResource.provider.instance));
     const auto beforeInspection = detectionCalls();
     for (const auto& resource : initialResources) {
-        live.command("inspect-resource " + resource.resource_id);
+        live.command("examine " + resource.resource_id + " by id");
         check(live.history().back().state.at("resource_inspection").at("state") == resource.state &&
               live.history().back().feedback.find("Status: Current") != std::string::npos,
               "Live world did not expose organized resource state");

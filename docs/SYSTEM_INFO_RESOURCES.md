@@ -73,10 +73,10 @@ a matching rebuilt host and plugins. The resource and tool result schemas remain
 unchanged. Linux/macOS paths require native validation on those platforms.
 
 The live world projects registered objects into the System Information room
-automatically. `inspect CPU`, `inspect cpu`, and other exact object names or IDs
+automatically. `inspect CPU`, `examine cpu`, and other exact object names or IDs
 read published state without triggering detection. Names are ASCII case
 insensitive and must identify one resource in the current provider room.
-`inspect-resource cpu` remains the explicit object-ID route for ambiguous names
+`examine cpu by id` is the explicit object-ID route for ambiguous names
 or collisions with tool IDs. Tool catalog access does not grant remote resource
 access. Inspection reads the most recent provider update delivered to the session.
 

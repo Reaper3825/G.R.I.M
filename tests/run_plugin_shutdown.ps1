@@ -119,7 +119,10 @@ $apiArgs = $common + @('/DGRIM_BUILD_HOST', '/DGRIM_PLUGIN_BATCH_TESTS')
 if ($TestApplicationTextWorld -or $TestSandboxTextWorld) {
     $apiArgs += ('"' + (Join-Path $workspace 'ui/world_lab/textworld_client.cpp') + '"')
 }
-if ($TestApplicationTextWorld) { $apiArgs += '/DGRIM_APPLICATION_TEXTWORLD_TESTS' }
+if ($TestApplicationTextWorld) {
+    $apiArgs += '/DGRIM_APPLICATION_TEXTWORLD_TESTS'
+    $apiArgs += ('"' + (Join-Path $workspace 'resources/models/GRIM-text/Shared/Environment/EnvironmentSession.cpp') + '"')
+}
 if ($TestSandboxTextWorld) { $apiArgs += '/DGRIM_SANDBOX_TEXTWORLD_TESTS' }
 $apiArgs += @('tests/plugin_api_ownership_tests.cpp','tests/plugin_batch_tests.cpp','tests/terminal_plugin_tests.cpp','tests/application_plugin_tests.cpp','resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp','tests/tool_inspection_plugin_tests.cpp','tests/system_info_plugin_tests.cpp','ui/world_lab/world_document.cpp','tests/runtime_plugin_tests.cpp','tests/provider_scheduling_tests.cpp','tests/ui_plugin_tests.cpp','tests/input_plugin_tests.cpp','core/plugin_api_impl.cpp','core/plugin_manager.cpp','MMO/Core/Registries/ToolRegistry.cpp', 'MMO/Core/ToolResultJson.cpp','MMO/Core/Registries/ProviderRegistry.cpp', 'MMO/Core/Registries/ResourceRegistry.cpp','MMO/Core/SessionContextManager.cpp','console_history.cpp') | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
 if ($BuildSchedulingFixtures -or $SchedulePluginDirectory) {

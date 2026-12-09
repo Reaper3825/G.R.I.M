@@ -3,6 +3,7 @@
 #include "ui/world_lab/textworld_client.hpp"
 #include "ui/input/ui_input_router.hpp"
 #include "core/input_parser.hpp"
+#include <cstdlib>
 #include <thread>
 #include <iostream>
 #include <cmath>
@@ -15,6 +16,26 @@ void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(mes
 }
 void runLiveWorldUITests() {
     using namespace GRIM::MMO;
+    {
+        GRIM::WorldLab::OllamaTurnTrace turn;
+        turn.requestBody = " {\r\n\"messages\" : [] }\n";
+        turn.responseBody = "{\"message\":{\"content\":\"test\"}}\n";
+        turn.httpStatus = 200;
+        turn.resolvedCommand = turn.dispatchedCommand = "look";
+        auto row = nlohmann::json::parse(turn.toJson(2).dump());
+        check(row.at("turn") == 2 && row.at("request_body") == turn.requestBody &&
+              row.at("response_body") == turn.responseBody && row.at("http_status") == 200 &&
+              row.at("dispatched_command") == "look", "Ollama trace altered the HTTP payload or lost its command");
+
+        turn.responseBody.assign(1, static_cast<char>(0xff));
+        turn.httpStatus = 503;
+        turn.error = "Expected failure";
+        turn.ignored = true;
+        row = nlohmann::json::parse(turn.toJson(3).dump());
+        check(!row.contains("response_body") && row.at("response_body_bytes") == nlohmann::json::array({255}) &&
+              row.at("ignored_after_stop") == true && row.at("error") == "Expected failure",
+              "Ollama trace lost the malformed response or its failure status");
+    }
     const auto captureDirectory = std::filesystem::temp_directory_path() / GRIM::WorldLab::makeEnvironmentId();
     struct CaptureCleanup {
         std::filesystem::path directory;
@@ -258,6 +279,66 @@ void runLiveWorldUITests() {
         ++captureCount;
     }
     check(captureCount == 2, "Saving twice did not keep both capture files");
+
+    click(805, 56);
+    check(renderedTestText.find("Select Sandbox mode before running Qwen.") != std::string::npos &&
+          entries.size() == captureSize, "Qwen changed the session in Production mode");
+
+    if (std::getenv("GRIM_QWEN_SMOKE")) {
+        ResourceDescriptor directory;
+        directory.resource_id = "working_directory";
+        directory.kind = "filesystem.directory";
+        directory.name = "Working directory";
+        directory.runtime_id = 100;
+        view.applyProviderUpdates({{provider.instance, std::nullopt, std::vector{directory}}});
+        view.loadCourses({});
+        click(790, 20);
+        click(805, 56);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(90);
+        while (renderedTestText.find("Stop Qwen") != std::string::npos &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            frame({});
+        }
+        std::cout << "Qwen Live Sandbox transcript\n";
+        for (const auto& entry : entries) std::cout << entry.action << " -> " << entry.feedback << '\n';
+        const auto inspection = std::find_if(entries.begin(), entries.end(), [](const auto& entry) {
+            return entry.action.starts_with("examine ") && entry.feedback.find("/profile") != std::string::npos;
+        });
+        check(entries.size() >= 6 && entries.front().state.at("goal_source_id") == "live-qwen-sandbox-demo" &&
+              entries[1].action == "Model start" && inspection != entries.end() &&
+              entries.back().action == "Model answer" && entries.back().feedback.find("/profile") != std::string::npos &&
+              view.session().location() == "system_hub",
+              ("Qwen did not inspect the sandbox resource, return and report its path. UI: " + renderedTestText).c_str());
+        click(930, 56);
+        auto saved = false;
+        for (const auto& capture : std::filesystem::directory_iterator(captureDirectory)) {
+            const auto filename = capture.path().filename().string();
+            if (!filename.starts_with("capture-")) continue;
+            const auto data = GRIM::WorldLab::loadJsonFile(capture.path());
+            if (data.size() != entries.size() || data.back().at("action") != "Model answer") continue;
+            for (size_t i = 0; i < entries.size(); ++i) {
+                check(data[i].at("action") == entries[i].action && data[i].at("feedback") == entries[i].feedback &&
+                      data[i].at("state") == entries[i].state, "Qwen capture differed from the live transcript");
+            }
+            const auto trace = GRIM::WorldLab::loadJsonFile(captureDirectory / ("ollama-" + filename));
+            const auto& turns = trace.at("turns");
+            check(trace.at("capture") == filename && turns.size() == entries.size() - 2,
+                  "Ollama trace did not cover the corresponding run");
+            for (size_t i = 0; i < turns.size(); ++i) {
+                const auto& turn = turns.at(i);
+                const auto request = nlohmann::json::parse(turn.at("request_body").get<std::string>());
+                const auto response = nlohmann::json::parse(turn.at("response_body").get<std::string>());
+                check(turn.at("turn") == i + 1 && turn.at("http_status") == 200 &&
+                      request.contains("messages") && request.contains("format") && response.contains("message"),
+                      "Ollama trace lost the request or the raw reply");
+                if (i + 1 < turns.size())
+                    check(turn.at("dispatched_command") == entries.at(i + 2).action, "Ollama trace lost its World command");
+            }
+            saved = true;
+        }
+        check(saved, "Save capture did not save the Qwen run");
+    }
     view.hide();
 
     // Stop must complete even when its response is not polled immediately. No

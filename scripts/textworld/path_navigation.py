@@ -6,6 +6,11 @@ crosses one parent/child edge; absolute addresses never grant teleportation.
 import re
 
 
+GO_PATH = "go {r}"
+GO_PARENT = "back"
+ENTER_CHILD = "enter {r}"
+
+
 class PathNavigation:
     def __init__(self, document):
         navigation = document.get("navigation")
@@ -59,14 +64,15 @@ class PathNavigation:
 
     def resolve(self, current, command):
         """Return a neighboring room ID, or None for a non-navigation command."""
-        if command == "back":
+        verb, separator, argument = command.partition(" ")
+        if command == GO_PARENT:
             target = ".."
-        elif command.startswith("enter "):
-            target = command[6:].strip()
+        elif verb == ENTER_CHILD.split()[0] and separator:
+            target = argument.strip()
             if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", target):
                 raise ValueError("enter expects one child path segment")
-        elif command.startswith("go "):
-            target = command[3:].strip()
+        elif verb == GO_PATH.split()[0] and separator:
+            target = argument.strip()
         else:
             return None
         parts = [] if target.startswith("/") else self.paths[current].strip("/").split("/")

@@ -38,6 +38,7 @@ public:
     // incomplete failed attempt. Grading reads the frozen host response only.
     void finishAttempt(const GeneratedSequence& sequence, std::size_t prompt_tokens,
         Episodes::AttemptEndReason reason, std::optional<std::size_t> answer_close_begin = {});
+    void finishExternalAttempt(std::optional<std::string> answer);
     void invalidateAttempt() { episode_.state = Episodes::EpisodeState::InfrastructureInvalid; }
     // Advance in the loader's authored/configured example order, retaining course
     // identity. A new example starts at spawn; the compiled world is reused when
@@ -47,6 +48,10 @@ public:
     const std::vector<Episodes::TaskEpisode>& previousEpisodes() const { return previous_episodes_; }
 
 private:
+    Episodes::AttemptRecord beginAttemptRecord(Episodes::AttemptEndReason reason) const;
+    void commitAttempt(Episodes::AttemptRecord attempt, std::optional<GeneratedSequence> sequence = std::nullopt);
+    friend std::unique_ptr<EnvironmentSession> prepareProviderSandboxSession(
+        ScheduledGoal, WorldLab::Document, WorldLab::ProviderSandbox);
     friend std::unique_ptr<EnvironmentSession> prepareEnvironmentSession(
         std::vector<ScheduledGoal>, const std::filesystem::path&);
     std::vector<ScheduledGoal> schedule_;
@@ -55,6 +60,7 @@ private:
     std::filesystem::path path_;
     std::filesystem::path games_directory_;
     std::unique_ptr<WorldLab::TextWorldClient> client_;
+    MMO::ToolExecutionMode mode_ = MMO::ToolExecutionMode::Production;
     Episodes::TaskEpisode episode_;
     std::vector<Episodes::TaskEpisode> previous_episodes_;
     bool schedule_complete_ = false;
@@ -66,5 +72,9 @@ private:
 // Destruction of an unpublished candidate stops its worker on every failure.
 std::unique_ptr<EnvironmentSession> prepareEnvironmentSession(
     std::vector<ScheduledGoal> schedule, const std::filesystem::path& games_directory);
+
+// Prepare one isolated Goal using the Live provider-room document and selected profile.
+std::unique_ptr<EnvironmentSession> prepareProviderSandboxSession(
+    ScheduledGoal assignment, WorldLab::Document document, WorldLab::ProviderSandbox sandbox);
 
 } // namespace GRIM::Environment

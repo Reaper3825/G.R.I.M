@@ -10,9 +10,9 @@ import time
 import traceback
 from enum import IntEnum
 from pathlib import Path
-from action_catalog import action_catalog
+from action_catalog import NEXT_CATALOG, action_catalog
 from goal_evaluator import BoundGoal, Episode, GoalError, identity, SEMANTICS
-from path_navigation import PathNavigation, path_knowledge_base
+from path_navigation import ENTER_CHILD, GO_PARENT, PathNavigation, path_knowledge_base
 from sandbox_profile import profile_world
 
 TYPES = {"room": "r", "object": "o", "key": "k", "container": "c",
@@ -192,6 +192,8 @@ class Session:
         self.tool_details_enabled = False
         self.known_catalog_tools = set()
         self.live_catalog_tools = set()
+        self.provider_commands = {}
+        self.working_directories = {}
 
     @property
     def done(self):
@@ -225,6 +227,12 @@ class Session:
                 "facts": facts, "admissible_commands": state.get("admissible_commands", [])}
         if state.get("_host_observation_request"):
             result["observation_request"] = state["_host_observation_request"]
+        if self.provider_commands:
+            commands = list(result["admissible_commands"])
+            commands.append(self.provider_commands["inventory"])
+            examine = self.provider_commands["examine/resource"]
+            commands.extend(examine.format(target=tool) for tool in sorted(self.live_catalog_tools))
+            result["admissible_commands"] = commands
         if self.tool_details_enabled:
             commands = list(result["admissible_commands"])
             for ident in self.catalogs_in_scope(state, "tool_catalog"):
@@ -252,9 +260,9 @@ class Session:
             commands = [c for c in result["admissible_commands"] if not c.startswith("pathgo ")]
             # Advertise one short command per adjacent destination. Absolute
             # and relative go aliases remain valid for typed input/recordings.
-            commands += ["enter " + segment for parent, segment in nav.rooms.values() if parent == room]
+            commands += [ENTER_CHILD.format(r=segment) for parent, segment in nav.rooms.values() if parent == room]
             if nav.rooms[room][0]:
-                commands.append("back")
+                commands.append(GO_PARENT)
             result["admissible_commands"] = sorted(set(commands))
             result["feedback"] += "\nLOCATION: " + nav.paths[room]
         return result
@@ -326,7 +334,7 @@ class Session:
             return None
         for ident in self.catalogs_in_scope(state, "application_catalog"):
             name = self.entity_names[ident]
-            if command.casefold() == ("next " + name).casefold():
+            if command.casefold() == NEXT_CATALOG.format(catalog=name).casefold():
                 return ident, "next", ""
             match = re.fullmatch(r"(?:examine|x)\s+(.+)", command, re.IGNORECASE)
             suffix = " in " + name
@@ -388,7 +396,7 @@ class Session:
                     if resource_action and entity_id == resource_action[0] and opened:
                         observation_request.update(action=resource_action[1], entry=resource_action[2])
                         name = self.entity_names[entity_id]
-                        state["_world_command"] = (f"next {name}" if resource_action[1] == "next" else
+                        state["_world_command"] = (NEXT_CATALOG.format(catalog=name) if resource_action[1] == "next" else
                                                    f"examine {resource_action[2]} in {name}")
                     elif opened and (action.name == "open/c" or refresh == entity_id):
                         observation_request["action"] = "open"
@@ -414,6 +422,16 @@ class Session:
              "Enter one command (512 characters max)")
         return value.strip()
 
+    def provider_catalog_request(self, command):
+        if command.casefold() == self.provider_commands["inventory"].casefold():
+            return {"provider": "tool_catalog", "entity_id": "tool_catalog"}
+        prefix, _, _ = self.provider_commands["examine/resource"].partition("{")
+        if command.casefold().startswith(prefix.casefold()):
+            tool = self.canonical_tool_id(command[len(prefix):].strip())
+            if tool in self.live_catalog_tools:
+                return {"provider": "tool_details", "entity_id": "tool_catalog", "tool_id": tool}
+        return None
+
     def candidate_episode(self, game_file, bound, environment_id):
         candidate = self.open_game(game_file)
         try:
@@ -437,8 +455,11 @@ class Session:
              "Invalid host action tool roster")
         host_tools = set(host_tools)
         if op in ("compile", "validate"):
-            document = (profile_world(self.directory / "profile") if mode == ToolExecutionMode.Sandbox
-                        else request["document"])
+            provider_sandbox = request.get("provider_sandbox", False)
+            need(type(provider_sandbox) is bool and (not provider_sandbox or mode == ToolExecutionMode.Sandbox),
+                 "Provider-room worlds require Sandbox mode")
+            document = (profile_world(self.directory / "profile")
+                        if mode == ToolExecutionMode.Sandbox and not provider_sandbox else request["document"])
             open_providers = {e["id"]: e["open_provider"] for e in document.get("entities", [])
                                  if e.get("open_provider")}
             need(set(open_providers.values()).issubset(request.get("observation_providers", [])),
@@ -469,6 +490,13 @@ class Session:
             self.mapping = {(entity.id, entity.type): ident for ident, entity in mapping.items()}
             self.environment_id, self.episode, self.build_id = env_id, episode, next_build
             self.navigation = navigation
+            catalog = action_catalog()
+            self.provider_commands = {item["id"]: item["command"] for item in catalog["live_commands"]} if provider_sandbox else {}
+            self.working_directories = {
+                entity["id"]: entity["initial_state"]["working_directory"]
+                for entity in document["entities"]
+                if provider_sandbox and "working_directory" in entity.get("initial_state", {})
+            }
             self.open_providers = open_providers
             self.authored_resources = {e["id"] for e in document["entities"]
                                        if e.get("resource_binding") or e.get("open_provider") == "application_catalog"}
@@ -480,7 +508,7 @@ class Session:
             self.known_catalog_tools = set(roster)
             self.room_names = {e["id"]: e["name"] for e in document["entities"] if e["kind"] == "room"}
             return {"state": self.observation(state), "warnings": warnings,
-                    "action_catalog": action_catalog(), "build_id": self.build_id, "environment_id": env_id}
+                    "action_catalog": catalog, "build_id": self.build_id, "environment_id": env_id}
         need(self.env is not None and mode == self.tool_execution_mode,
              "Compile an environment for the selected execution mode first")
         self.live_catalog_tools = set(roster)
@@ -501,9 +529,22 @@ class Session:
                 # Echo the host's exact input before native trimming changes a resource name.
                 result["host_action_request"] = {"command": request["command"]}
                 return {"state": result}
+            if self.provider_commands:
+                request = self.provider_catalog_request(command)
+                if request:
+                    result = self.observation(self.env.state)
+                    result["observation_request"] = request
+                    return {"state": result}
+            previous_moves = self.env.state.get("moves", 0)
             state, score, engine_done = self.step(self.env, command)
             self.episode.advance(raw_facts(state), engine_done, command)
-            return {"state": self.observation(state, score, engine_done)}
+            result = self.observation(state, score, engine_done)
+            last = state.get("_last_action")
+            if state.get("moves", 0) > previous_moves and last and last.name.startswith("examine/"):
+                resource = self.working_directories.get(self.observation_entity(state, last))
+                if resource:
+                    result["resource_inspection"] = resource
+            return {"state": result}
         if op == "verify_solution":
             commands = request.get("commands", [])
             need(isinstance(commands, list) and len(commands) <= 1000, "A solution supports 0-1000 commands")

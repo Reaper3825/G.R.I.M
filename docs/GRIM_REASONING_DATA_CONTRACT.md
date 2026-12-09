@@ -1491,6 +1491,20 @@ environment ID stays empty; a live session ID is not a registered TextWorld
 environment. These assignments are not recurrent demonstrations or completed SFT
 examples and do not change existing training projection or curriculum loading.
 
+`python -B scripts/textworld/generate_live_environment_pilot.py` expands the
+eight Live Sandbox starter Goals into a review batch with 24 practice Goals and
+8 evaluation Goals. The two JSONL files hold Goal-only ConceptBlocks. The
+manifest maps each Goal to its existing course, runtime Sandbox profile, and
+private review checks. Live selects the assigned profile when starting a pilot
+Goal and records the profile name in Sandbox captures. The evaluation Goals reuse
+the Live room map with different provider routes and a separate synthetic
+profile. Increasing `--per-course` with the same seed preserves the evaluation
+cases. Live Qwen runs use the shared EnvironmentSession and TextWorld step
+transport with the provider-room document and a staged Sandbox profile. The
+external answer is stored as text on the attempt. Captures retain the frozen
+environment result and verdict without inventing native token offsets. Prose-only
+requirements remain unverified and cannot earn a passing verdict.
+
 `scripts/textworld/generate_internal_demonstrations.py` replays the verified GRIM
 internal witnesses into `DataCollection/curated/grim_internal_state_v1/demonstrations`.
 These standalone `grim-recurrent-authoring-example` version-1 JSONL records have

@@ -1,0 +1,30 @@
+{
+  "applications": [
+    {
+      "available": true,
+      "id": "303d488d9bf1.archive-1",
+      "name": "Archive Reader 1"
+    },
+    {
+      "available": true,
+      "id": "303d488d9bf1.viewer",
+      "name": "Aster Image Viewer"
+    },
+    {
+      "available": false,
+      "id": "303d488d9bf1.archive-2",
+      "name": "Archive Reader 2"
+    },
+    {
+      "available": true,
+      "id": "303d488d9bf1.editor",
+      "name": "Aster Editor"
+    },
+    {
+      "available": true,
+      "id": "303d488d9bf1.archive-3",
+      "name": "Archive Reader 3"
+    }
+  ],
+  "version": 1
+}

@@ -181,7 +181,8 @@ struct TextWorldClient::Impl {
     std::map<std::string, nlohmann::json> resourceCatalogPages;
     std::map<std::string, AuthoredResourceReference> authoredBindings;
     std::vector<MMO::RegisteredResource> observedEntities;
-    fs::path directory,docker;
+    fs::path directory,docker, stagedProfileName;
+    std::optional<ProviderSandbox> providerSandbox;
     MMO::ToolExecutionMode workerMode = MMO::ToolExecutionMode::Production;
     bool directoryOwned=false;
 #ifdef _WIN32
@@ -251,7 +252,17 @@ struct TextWorldClient::Impl {
             directory.clear();directoryOwned=false;
         }catch(...){/* Destruction/cancellation must not throw. */}
     }
+    void stageSandboxProfile() {
+        const auto selected = providerSandbox && !providerSandbox->profile.empty()
+            ? providerSandbox->profile : configuredSandboxProfile();
+        const auto profile = fs::canonical(selected);
+        copySandboxProfile(directory / "profile", profile);
+        stagedProfileName = profile.filename();
+    }
+
     void start(MMO::ToolExecutionMode mode) {
+        if (providerSandbox && mode != MMO::ToolExecutionMode::Sandbox)
+            throw std::logic_error("A provider-room session requires Sandbox execution");
         if (mode != workerMode) shutdown();
         workerMode = mode;
 #ifdef _WIN32
@@ -265,7 +276,7 @@ struct TextWorldClient::Impl {
         directory=fs::temp_directory_path()/container;
         if(!fs::create_directory(directory))throw std::runtime_error("Cannot create TextWorld session directory");
         directoryOwned=true;
-        if (mode == MMO::ToolExecutionMode::Sandbox) copySandboxProfile(directory / "profile");
+        if (mode == MMO::ToolExecutionMode::Sandbox) stageSandboxProfile();
         // --mount CSV syntax cannot represent an unescaped comma in these paths.
         if(source.wstring().find(L',')!=std::wstring::npos || directory.wstring().find(L',')!=std::wstring::npos)
             throw std::runtime_error("TextWorld mount paths cannot contain commas");
@@ -285,7 +296,7 @@ struct TextWorldClient::Impl {
         directory=fs::temp_directory_path()/container;
         if(!fs::create_directory(directory))throw std::runtime_error("Cannot create TextWorld session directory");
         directoryOwned=true;
-        if (mode == MMO::ToolExecutionMode::Sandbox) copySandboxProfile(directory / "profile");
+        if (mode == MMO::ToolExecutionMode::Sandbox) stageSandboxProfile();
         if(source.string().find(',')!=std::string::npos || directory.string().find(',')!=std::string::npos)
             throw std::runtime_error("TextWorld mount paths cannot contain commas");
         const pid_t probe=launch(docker,{"info","--format","{{.ServerVersion}}"},directory/"worker.log");
@@ -315,11 +326,18 @@ struct TextWorldClient::Impl {
             request["id"]=requestId;request["protocol"]=2;
             uint64_t toolRevision = 0;
             auto toolIds = nlohmann::json::array();
-            const auto verbs = MMO::ToolRegistry::instance().getRegisteredTools(&toolRevision, mode);
+            auto verbs = MMO::ToolRegistry::instance().getRegisteredTools(&toolRevision, mode);
+            if (providerSandbox) {
+                std::erase_if(verbs, [&](const auto& tool) {
+                    const auto& providers = providerSandbox->providers;
+                    return std::find(providers.begin(), providers.end(), tool.provider.instance) == providers.end();
+                });
+                request["provider_sandbox"] = true;
+            }
             for (const auto& tool : verbs)
                 if (sandbox || tool.isWorldVerb()) toolIds.push_back(tool.tool_id);
             request["host_action_tools"] = toolIds;
-            request["catalog_tools"] = sandbox ? nlohmann::json::array() : toolIds;
+            request["catalog_tools"] = sandbox && !providerSandbox ? nlohmann::json::array() : toolIds;
             if(request.value("op",std::string{})=="step" && request.contains("command") && request["command"].is_string()) {
                 auto command=request.at("command").get<std::string>();
                 const auto first=command.find_first_not_of(" \t");
@@ -328,6 +346,7 @@ struct TextWorldClient::Impl {
             }
             request["observation_providers"] = sandbox ? nlohmann::json::array()
                 : nlohmann::json::array({"tool_catalog","tool_details",applicationCatalogId});
+            if (providerSandbox) request["observation_providers"] = {"tool_catalog", "tool_details"};
             const auto body=request.dump();if(body.size()>16*1024*1024)throw std::runtime_error("World request exceeds 16 MB");
             {std::ofstream out(directory/"request.tmp",std::ios::binary);out<<body;out.close();if(!out)throw std::runtime_error("Cannot write TextWorld request");}
             fs::rename(directory/"request.tmp",directory/"request.json");
@@ -347,15 +366,29 @@ struct TextWorldClient::Impl {
                             if (state.contains("host_action_request")) {
                                 const auto command = state.at("host_action_request").at("command").get<std::string>();
                                 state.erase("host_action_request");
-                                if (op != "step" || request.at("command") != command ||
-                                    std::none_of(verbs.begin(), verbs.end(), [&](const auto& tool) {
-                                        return tool.tool_id == worldVerbId(command);
-                                    }))
+                                const auto verb = std::find_if(verbs.begin(), verbs.end(), [&](const auto& tool) {
+                                    return tool.tool_id == worldVerbId(command);
+                                });
+                                if (op != "step" || request.at("command") != command || verb == verbs.end())
                                     throw std::runtime_error("Unsolicited Sandbox action request");
                                 if (cancelled) throw std::runtime_error("TextWorld request cancelled");
                                 const auto root = (directory / "profile" / "drives").u8string();
                                 applyHostActionObservation(state, WorldToolDispatch::execute(command, requestId,
-                                    toolRevision, {}, {}, mode, std::string(root.begin(), root.end())));
+                                    toolRevision, {}, verb->provider.instance, mode, std::string(root.begin(), root.end())));
+                            }
+                            if (providerSandbox) {
+                                std::vector<MMO::ToolDescriptor> catalog(verbs.begin(), verbs.end());
+                                resolveToolCatalogObservation(state, std::span<const MMO::ToolDescriptor>{catalog}, mode);
+                                const auto profile = stagedProfileName.u8string();
+                                state["sandbox_profile"] = std::string(profile.begin(), profile.end());
+                                state["sandbox_instance_id"] = directory.filename().string();
+                                if (!state.at("done").get<bool>()) {
+                                    const auto actions = worldActionCommands(verbs, {}, {}, mode);
+                                    auto& commands = state.at("admissible_commands");
+                                    for (const auto& action : actions) commands.push_back(action);
+                                    state["world_action_templates"] = worldValueActionUsages(verbs, mode);
+                                }
+                                return result;
                             }
                             auto templates = nlohmann::json::array();
                             for (const auto& tool : verbs) {
@@ -419,6 +452,9 @@ struct TextWorldClient::Impl {
     }
 };
 TextWorldClient::TextWorldClient():impl_(std::make_unique<Impl>()){}
+TextWorldClient::TextWorldClient(ProviderSandbox sandbox) : TextWorldClient() {
+    impl_->providerSandbox = std::move(sandbox);
+}
 TextWorldClient::~TextWorldClient(){impl_->cancelled=true;if(impl_->pending.valid())impl_->pending.wait();impl_->shutdown();}
 bool TextWorldClient::busy() const{return impl_->pending.valid();}
 bool TextWorldClient::begin(nlohmann::json request, MMO::ToolExecutionMode mode) {

@@ -1,0 +1,25 @@
+{
+  "applications": [
+    {
+      "available": true,
+      "id": "d78df3943da4.archive-1",
+      "name": "Archive Reader 1"
+    },
+    {
+      "available": true,
+      "id": "d78df3943da4.viewer",
+      "name": "Cedar Image Viewer"
+    },
+    {
+      "available": false,
+      "id": "d78df3943da4.archive-2",
+      "name": "Archive Reader 2"
+    },
+    {
+      "available": true,
+      "id": "d78df3943da4.editor",
+      "name": "Cedar Editor"
+    }
+  ],
+  "version": 1
+}

@@ -705,7 +705,7 @@ up or down to adjust its height, or right-click to restore the default height.
 The live viewer reads panel resources from their owning providers. Panel
 references use the `panel:` prefix, such as `panel:calendar`. Hidden panels
 remain discoverable. Enter the owning provider's room and use
-`inspect-resource panel:calendar` to see its current state and available panel
+`examine panel:calendar by id` to see its current state and available panel
 verbs.
 
 Resource revisions and room observations update as the actual panel changes.
@@ -717,7 +717,7 @@ without a published resource remains a native world object. The panel owner
 controls its lifecycle, and UI Plugin reload updates the registered verbs.
 
 ### Live inventory tool catalog
-Use `inventory` in any Live room to display the Tool Catalog and its registered world verbs across providers. Use `inspect <tool_id>` to read a verb contract. The catalog follows registry updates and is available throughout the Live session.
+Use `inventory` in any Live room to display the Tool Catalog and its registered world verbs across providers. Use `examine <tool_id>` to read a verb contract. The catalog follows registry updates and is available throughout the Live session.
 
 ### Application provider resources
 

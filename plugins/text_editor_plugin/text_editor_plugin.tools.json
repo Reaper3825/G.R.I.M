@@ -1,0 +1,342 @@
+{
+  "schema_version": 2,
+  "api_version": 1900544,
+  "provider": "Text Editor Plugin",
+  "tool_namespace": "editor",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "tool_id": "read",
+      "short_description": "Read selected lines of a Sandbox document",
+      "description": "Read UTF-8 text from a Sandbox document. Start and end lines are one-based and inclusive. Omit either bound to read from the beginning or through the end, respectively. Returns up to 2048 bytes, the revision, and next_offset for continuation. Line endings are preserved.",
+      "usage": "read {\"document\":\"<drive/path>\",\"start_line\":<first>,\"end_line\":<last>}",
+      "world_argument_type": "value",
+      "argument_format": "json",
+      "category": "text editing",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "Drive-relative document path, for example D/notes.txt."
+          },
+          "start_line": {"type": "integer", "minimum": 1},
+          "end_line": {"type": "integer", "minimum": 1},
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Byte offset from next_offset to continue the same request."
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "tool_id": "search",
+      "short_description": "Find literal text in a Sandbox document",
+      "description": "Find case-sensitive literal text. Returns up to 25 non-overlapping matches as editor ranges, the revision, and next_offset for continuation. Use exact line breaks for multiline matches.",
+      "usage": "search {\"document\":\"<drive/path>\",\"query\":\"<term>\"}",
+      "world_argument_type": "value",
+      "argument_format": "json",
+      "category": "text editing",
+      "is_informational": true,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "Drive-relative document path, for example D/notes.txt."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Byte offset from next_offset to continue the same request."
+          }
+        },
+        "required": [
+          "document",
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "tool_id": "create",
+      "short_description": "Create and save a new Sandbox document",
+      "description": "Create and save a new UTF-8 document under an existing Sandbox folder. An existing path is protected.",
+      "usage": "create {\"document\":\"<drive/path>\",\"text\":\"<text>\"}",
+      "world_argument_type": "value",
+      "argument_format": "json",
+      "category": "text editing",
+      "is_informational": false,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "Drive-relative document path, for example D/notes.txt."
+          },
+          "text": {
+            "type": "string",
+            "description": "Literal UTF-8 text. Escape line breaks in JSON."
+          }
+        },
+        "required": [
+          "document",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "tool_id": "insert",
+      "short_description": "Insert text at a Sandbox document position",
+      "description": "Insert text before the specified one-based line and column, then save. A position at the end of a line inserts before its line break. An empty document starts at line 1, column 1.",
+      "usage": "insert {\"document\":\"<drive/path>\",\"position\":{\"line\":<line>,\"column\":<column>},\"text\":\"<text>\"}",
+      "world_argument_type": "value",
+      "argument_format": "json",
+      "category": "text editing",
+      "is_informational": false,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "Drive-relative document path, for example D/notes.txt."
+          },
+          "position": {
+            "type": "object",
+            "description": "One-based line and Unicode code-point column. A line's last valid column is after its final character.",
+            "properties": {
+              "line": {"type": "integer", "minimum": 1},
+              "column": {"type": "integer", "minimum": 1}
+            },
+            "required": [
+              "line",
+              "column"
+            ],
+            "additionalProperties": false
+          },
+          "text": {
+            "type": "string",
+            "description": "Literal UTF-8 text. Escape line breaks in JSON."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision from editor.read or editor.search. Supply it to reject a stale edit."
+          }
+        },
+        "required": [
+          "document",
+          "position",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "tool_id": "replace",
+      "short_description": "Replace text within a Sandbox document range",
+      "description": "Replace an end-exclusive range and save, or pass revision, old, and new for a unique literal match. A replacement can be empty. Positions count lines and Unicode code points from one.",
+      "usage": "replace {\"document\":\"<drive/path>\",\"range\":{\"start\":{\"line\":<line>,\"column\":<column>},\"end\":{\"line\":<line>,\"column\":<column>}},\"text\":\"<text>\"}",
+      "world_argument_type": "value",
+      "argument_format": "json",
+      "category": "text editing",
+      "is_informational": false,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "Drive-relative document path, for example D/notes.txt."
+          },
+          "range": {
+            "type": "object",
+            "description": "Start-inclusive and end-exclusive document range.",
+            "properties": {
+              "start": {
+                "type": "object",
+                "description": "One-based line and Unicode code-point column. A line's last valid column is after its final character.",
+                "properties": {
+                  "line": {"type": "integer", "minimum": 1},
+                  "column": {"type": "integer", "minimum": 1}
+                },
+                "required": [
+                  "line",
+                  "column"
+                ],
+                "additionalProperties": false
+              },
+              "end": {
+                "type": "object",
+                "description": "One-based line and Unicode code-point column. A line's last valid column is after its final character.",
+                "properties": {
+                  "line": {"type": "integer", "minimum": 1},
+                  "column": {"type": "integer", "minimum": 1}
+                },
+                "required": [
+                  "line",
+                  "column"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "text": {
+            "type": "string",
+            "description": "Literal UTF-8 text. Escape line breaks in JSON."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision from editor.read or editor.search. Supply it to reject a stale edit."
+          },
+          "old": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new": {
+            "type": "string",
+            "description": "Literal UTF-8 text. Escape line breaks in JSON."
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "range",
+              "text"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "old"
+                  ]
+                },
+                {
+                  "required": [
+                    "new"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "revision",
+              "old",
+              "new"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "range"
+                  ]
+                },
+                {
+                  "required": [
+                    "text"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "tool_id": "delete",
+      "short_description": "Delete a range from a Sandbox document",
+      "description": "Delete an end-exclusive range and save. Positions count lines and Unicode code points from one.",
+      "usage": "delete {\"document\":\"<drive/path>\",\"range\":{\"start\":{\"line\":<line>,\"column\":<column>},\"end\":{\"line\":<line>,\"column\":<column>}}}",
+      "world_argument_type": "value",
+      "argument_format": "json",
+      "category": "text editing",
+      "is_informational": false,
+      "needs_confirmation": false,
+      "usage_type": 2,
+      "argument_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "Drive-relative document path, for example D/notes.txt."
+          },
+          "range": {
+            "type": "object",
+            "description": "Start-inclusive and end-exclusive document range.",
+            "properties": {
+              "start": {
+                "type": "object",
+                "description": "One-based line and Unicode code-point column. A line's last valid column is after its final character.",
+                "properties": {
+                  "line": {"type": "integer", "minimum": 1},
+                  "column": {"type": "integer", "minimum": 1}
+                },
+                "required": [
+                  "line",
+                  "column"
+                ],
+                "additionalProperties": false
+              },
+              "end": {
+                "type": "object",
+                "description": "One-based line and Unicode code-point column. A line's last valid column is after its final character.",
+                "properties": {
+                  "line": {"type": "integer", "minimum": 1},
+                  "column": {"type": "integer", "minimum": 1}
+                },
+                "required": [
+                  "line",
+                  "column"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "revision": {
+            "type": "string",
+            "description": "Revision from editor.read or editor.search. Supply it to reject a stale edit."
+          }
+        },
+        "required": [
+          "document",
+          "range"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

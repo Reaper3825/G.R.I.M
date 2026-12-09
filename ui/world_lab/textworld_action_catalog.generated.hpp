@@ -537,6 +537,48 @@ inline constexpr char kTextWorldActionCatalog[] = R"catalog({
       ]
     }
   ],
+  "live_commands": [
+    {
+      "command": "look",
+      "id": "look"
+    },
+    {
+      "command": "inventory",
+      "id": "inventory"
+    },
+    {
+      "command": "go {r}",
+      "id": "go/path"
+    },
+    {
+      "command": "back",
+      "id": "go/parent"
+    },
+    {
+      "command": "open {c}",
+      "id": "open/catalog"
+    },
+    {
+      "command": "close {c}",
+      "id": "close/catalog"
+    },
+    {
+      "command": "next {catalog}",
+      "id": "next/catalog"
+    },
+    {
+      "command": "examine {target} in {catalog}",
+      "id": "examine/catalog"
+    },
+    {
+      "command": "examine {target} by id",
+      "id": "examine/resource-id"
+    },
+    {
+      "command": "examine {target}",
+      "id": "examine/resource"
+    }
+  ],
   "textworld_version": "1.7.0",
   "version": 1
 })catalog";

@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <thread>
 #ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
+#include "resources/models/GRIM-text/Shared/Environment/EnvironmentSession.hpp"
 #include "ui/world_lab/textworld_client.hpp"
 #endif
 
@@ -79,6 +80,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     const auto stage = [&](const char* name) {
         const auto profile = folder / name / "profile";
         fs::create_directories(profile / "drives");
+        std::ofstream(profile / "file_list.json") << "[]";
         std::ofstream(profile / "applications.json") << R"({"version":1,"applications":[
             {"id":"editor","name":"Sample editor"},{"id":"disabled","name":"Disabled app","available":false}]})";
         const auto root = (profile / "drives").u8string();
@@ -175,15 +177,15 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         live.command("inventory");
         check(submitLive(launchCommand).at("status") == "failed",
               "The tool catalog allowed launch without a visible application");
-        live.command("inspect applications.launch");
+        live.command("examine applications.launch");
         expectLaunchDetails(live.history().back().feedback);
-        live.command("inspect-resource application_catalog");
+        live.command("examine application_catalog");
         check(live.history().back().feedback.find("Discovered applications: 1") != std::string::npos,
               "Live catalog inspection did not summarize discovery");
         check(live.observation().at("resource_actions") == json::array({"applications.list", "applications.refresh Application Catalog"}),
               "Closed Live catalog exposed an application-entry action");
         live.command("open application_catalog");
-        const auto liveInspect = "inspect " + applicationId.get<std::string>() + " in application_catalog";
+        const auto liveInspect = "examine " + applicationId.get<std::string>() + " in application_catalog";
         check(live.history().back().feedback.find(liveInspect) != std::string::npos,
               "Live catalog did not describe how to inspect an entry");
         check(live.observation().at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand,
@@ -371,6 +373,62 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(step("close software shelf").at("resource_actions") == json::array({"applications.list", "applications.refresh software shelf"}) &&
               step(legacyLaunchCommand).at("host_action").at("status") == "failed", "Closing the catalog retained launch access");
         std::cout << "TextWorld application verb passed through the real worker and fixture provider\n";
+    }
+    {
+        using namespace GRIM::WorldLab;
+        using nlohmann::json;
+        auto providers = GRIM::MMO::ProviderRegistry::instance().snapshot().providers;
+        GRIM::MMO::ProviderSnapshot terminal{{GRIM::MMO::ToolProviderType::Plugin,
+            "Terminal Plugin", "terminal-room-fixture", ""}};
+        terminal.resources.push_back({"working_directory", "filesystem.directory", "Working directory",
+            {}, 1, {{"path", "C:/host-directory"}}});
+        providers.push_back(std::move(terminal));
+        LiveWorldSession live(std::move(providers));
+        live.setToolExecutionMode(sandboxMode);
+        const auto profile = folder / "sandbox-one" / "profile";
+        live.startGoal("live-fixture",
+            {{"source_id", "live-editor"}, {"goal", {{"target_state", "Find and start the editor"},
+                {"success_criteria", json::array({{{"criterion", "Report directory and running status"}}})}}}}, profile);
+        auto run = live.modelEnvironment();
+        GRIM::ScheduledGoal assignment{run.courseId, run.document.environmentId, run.sourceId, run.goal};
+        auto episode = GRIM::Environment::prepareProviderSandboxSession(
+            std::move(assignment), std::move(run.document), std::move(run.sandbox));
+        std::size_t boundary = 0;
+        const auto step = [&](const std::string& command) {
+            return episode->submitCommand(++boundary, command).at("result").at("state");
+        };
+        const auto initial = episode->initialResponse().at("result").at("state");
+        check(initial.at("location_path") == "/" && initial.at("sandbox_profile") == "profile",
+              "The shared session did not start the Live provider rooms with the selected profile");
+        check(step("enter Terminal").at("location_path") == "/Terminal", "Live Terminal room was lost");
+        const auto directory = step("examine Working directory");
+        check(directory.at("resource_inspection").at("state").at("path") == "/profile" &&
+              directory.at("feedback").get<std::string>().find("C:/host-directory") == std::string::npos,
+              "Provider Sandbox examination did not return the staged directory");
+        step("back");
+        check(step("enter Application").at("location_path") == "/Application", "Live application room was lost");
+        const auto contract = step("examine applications.list");
+        check(contract.contains("tool_details") && !contract.contains("host_action"), "Reading a contract executed the provider");
+        const auto listing = step("applications.list");
+        const auto apps = json::parse(listing.at("feedback").get<std::string>()).at("value").at("applications");
+        const auto editor = std::find_if(apps.begin(), apps.end(), [](const auto& app) { return app.at("name") == "Sample editor"; });
+        check(editor != apps.end(), "Application discovery did not use the assigned profile");
+        const auto args = json{{"resource_id", editor->at("resource_id")}, {"runtime_id", editor->at("runtime_id")}}.dump();
+        const auto inspect = [&] {
+            return json::parse(step("applications.inspect " + args).at("feedback").get<std::string>())
+                .at("value").at("application").at("state").at("running_state");
+        };
+        check(inspect() == "not_running", "Fresh profile inherited a previous simulated launch");
+        check(step("applications.launch " + args).at("host_action").at("status") == "completed",
+              "Shared episode did not dispatch the Sandbox launch");
+        check(inspect() == "running", "Shared episode did not observe the simulated running status");
+        episode->finishExternalAttempt("/profile, Sample editor, running");
+        const auto& attempt = *episode->taskEpisode().attempts[0];
+        check(episode->actions().size() == boundary &&
+              attempt.environment_snapshot.at("result").at("state").at("location_path") == "/Application" &&
+              attempt.grade.verdict == GRIM::Episodes::GradeVerdict::Failed,
+              "External attempt lost its receipts, final room, or unverified verdict");
+        std::cout << "Live provider rooms and staged application profile passed through EnvironmentSession\n";
     }
 #endif
     check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Application refresh failed");

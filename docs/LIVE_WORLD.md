@@ -29,7 +29,37 @@ to read the briefing again. **Save capture** saves the current run's history,
 including the opening prompt and Goal. The briefing is for manual play and
 leaves Goal evaluation to the authored TextWorld flow.
 
+## Run a Goal with Qwen
+
+With Ollama serving on `127.0.0.1:11434`, select **Sandbox mode**, a course
+and Goal, then click **Run Qwen**. GRIM starts an `EnvironmentSession` backed by
+the TextWorld worker. The worker compiles the Live provider-room map and stages
+the assigned Sandbox profile for provider tools. A Goal without a profile
+assignment uses the configured Sandbox profile. Without a selected course, the
+demo asks Qwen to examine a working directory and return to System Hub.
+
+During a Qwen turn, **Available actions** displays the exact command and
+template strings in the request. The Goal and visible observations use the same
+projection as GRIM-text. Qwen may submit a final answer after up to 12 commands.
+**Stop Qwen** stops new commands. An action already submitted can finish.
+
+**Save capture** includes TextWorld observations, the staged profile name,
+provider receipts, the answer, and the attempt verdict. TextWorld evidence
+determines the verdict. Goals with prose-only criteria remain unverified and
+cannot produce passing captures through this path.
+
+For Qwen runs, **Save capture** also writes `ollama-capture-*.json` alongside
+the world transcript. Each numbered turn holds the exact HTTP request and raw
+response bodies, the HTTP status, and the command sent to the environment when
+available. For a response with invalid UTF-8, `response_body_bytes` stores the
+original bytes. This file is a local diagnostic for inspecting a run.
+
 ## Navigation and inspection
+
+The TextWorld action export defines Live command syntax. The same templates
+build the available commands and bind submissions to Live operations. Provider
+tools come from the current registry roster and use the shared Play and Live
+tool dispatcher.
 
 The room paths use readable provider names, with a trailing `Plugin` label
 omitted and a numeric suffix added for path collisions. Use `go /UI` to enter a
@@ -38,7 +68,7 @@ room previews its resources. **Available actions** lists navigation, inspection,
 and resource commands for the current location. Type a command in the field
 below it and press **Enter** or click **Send**.
 
-Use `inventory` to browse verbs across providers and `inspect <tool_id>` to
+Use `inventory` to browse verbs across providers and `examine <tool_id>` to
 read a verb contract.
 Verbs that take a value or no argument are available from the hub and any
 provider room. Selecting a value command such as `calculator.calculate <expression>`
@@ -49,8 +79,8 @@ for an application on the current page. The tool catalog lists verb contracts.
 The application catalog supplies the application entities those verbs act on.
 Live runs one provider action at a time and adds the outcome to the transcript.
 
-Use `inspect <object name or resource_id>` to read published resource state in
-the current room. Use `inspect-resource <resource_id>` for ambiguous names or
+Use `examine <object name or resource_id>` to read published resource state in
+the current room. Use `examine <resource_id> by id` for ambiguous names or
 tool-ID collisions. Resource tiles and inspection commands share a formatter.
 [System Information resources](SYSTEM_INFO_RESOURCES.md) shows the hardware
 readings and capture-status format.
@@ -69,5 +99,8 @@ See [Live-world navigation](LIVE_WORLD_NAVIGATION.md) for its format.
   navigation export, and resource inspection.
 - `tests/run_ui_input_foundation.ps1 -WorldLab` exercises the map, navigation
   controls, resource grid, and delivery while the view is hidden.
+- `tests/run_ui_input_foundation.ps1 -QwenSmoke` uses the local Qwen model to
+  navigate to a Sandbox fixture, inspect its working directory, return to the
+  hub, and verify the saved model capture.
 - `tests/run_plugin_shutdown.ps1 -BuildSystemInfoFixture` exercises startup
   membership, tool metadata and withdrawal, and plugin resource delivery.

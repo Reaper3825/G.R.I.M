@@ -60,8 +60,13 @@ UIWorldLabView::UIWorldLabView(std::filesystem::path recoveryPath, std::filesyst
             auto updates = registry.subscribeProviderUpdates(registry.startupProviders(), [this](auto batch) {
                 liveWorld_->applyProviderUpdates(std::move(batch));
             });
+            std::filesystem::path profileManifest;
+#ifdef GRIM_ROOT_DIR
+            profileManifest = std::filesystem::path(GRIM_ROOT_DIR) /
+                "DataCollection/curated/live_environment_pilot_v1/manifest.json";
+#endif
             auto view = std::make_unique<UILiveWorldView>(std::move(updates.initial),
-                gamesDirectory_ / "live_navigation.json", recoveryPath_.parent_path() / "captures");
+                gamesDirectory_ / "live_navigation.json", recoveryPath_.parent_path() / "captures", std::move(profileManifest));
             view->onExit = [this] { liveWorld_->hide(); liveWorldVisible_ = false; };
             liveWorld_ = std::move(view);
             liveProviderUpdates_ = std::move(updates.subscription);

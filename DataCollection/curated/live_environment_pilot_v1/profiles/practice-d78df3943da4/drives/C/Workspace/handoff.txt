@@ -1,0 +1,3 @@
+Handoff notes
+Obsolete: use the draft checklist.
+Owner: workspace team

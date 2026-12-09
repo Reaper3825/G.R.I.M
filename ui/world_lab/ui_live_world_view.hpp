@@ -1,4 +1,6 @@
 #pragma once
+#include "live_world_model.hpp"
+#include "live_world_profile_assignments.hpp"
 #include "live_world_session.hpp"
 #include "world_goal.hpp"
 #include "ui_world_canvas.hpp"
@@ -22,8 +24,9 @@ class UILiveWorldView {
 public:
     UILiveWorldView(std::vector<GRIM::MMO::ProviderSnapshot> providers,
                     const std::filesystem::path& navigationPath,
-                    std::filesystem::path capturesDirectory)
-        : session_(std::move(providers), navigationPath), capturesDirectory_(std::move(capturesDirectory)) {
+                    std::filesystem::path capturesDirectory, std::filesystem::path profileManifest = {})
+        : session_(std::move(providers), navigationPath), capturesDirectory_(std::move(capturesDirectory)),
+          profileManifest_(std::move(profileManifest)) {
         editor_.reset(session_.document());
         canvas_.selectionOnly = true;
         canvas_.radialPaths = true;
@@ -43,10 +46,10 @@ public:
         command_.OnTextSubmitted.Bind([this](const std::string& text) { submit(text); });
         commands_ = std::make_unique<UIDropdown>("", std::vector<std::string>{"Available actions"}, 0,
             [this](int i, const std::string&) {
-                if (i > 0 && i <= static_cast<int>(actions_.size())) {
+                if (!model_.running() && i > 0 && i <= static_cast<int>(actions_.size())) {
                     const auto action = actions_[i - 1];
                     if (static_cast<size_t>(i) <= executableActionCount_)
-                        run([&] { session_.command(action); });
+                        runManual([&] { session_.command(action); });
                     else command_.setText(action);
                 }
                 commands_->setSelectedIndex(0);
@@ -59,20 +62,21 @@ public:
             });
         goals_ = std::make_unique<UIDropdown>("", std::vector<std::string>{"Select a course first"}, 0, nullptr);
         for (auto* dropdown : {courses_.get(), goals_.get()}) dropdown->setFullWidth(true);
-        startGoal_ = std::make_unique<UIButton>("Start Goal", [this] { run([this] { startGoal(); }); });
+        startGoal_ = std::make_unique<UIButton>("Start Goal", [this] { runManual([this] { startGoal(); }); });
         send_ = std::make_unique<UIButton>("Send", [this] { submit(command_.getText()); });
         exit_ = std::make_unique<UIButton>("World editor", [this] { if (onExit) onExit(); });
         fit_ = std::make_unique<UIButton>("Fit", [this] { canvas_.fitWorld(); });
         mode_ = std::make_unique<UIButton>("Production mode", [this] {
             using GRIM::MMO::ToolExecutionMode;
             const bool useSandbox = session_.toolExecutionMode() == ToolExecutionMode::Production;
-            run([&] {
+            runManual([&] {
                 session_.setToolExecutionMode(useSandbox ? ToolExecutionMode::Sandbox : ToolExecutionMode::Production);
                 mode_->setText(useSandbox ? "Sandbox mode" : "Production mode");
                 showRoom(gridRoom_);
             });
         });
         saveCapture_ = std::make_unique<UIButton>("Save capture", [this] { saveCapture(); });
+        runModel_ = std::make_unique<UIButton>("Run Qwen", [this] { toggleModel(); });
         refresh();
     }
     std::function<void()> onExit;
@@ -123,6 +127,13 @@ public:
         for (auto* w : widgets())
             if (std::find(menus.begin(), menus.end(), w) == menus.end() && w != &previewSplit_ && w != &resourceSplit_)
                 w->update(clipped, dt);
+        const auto previousHistorySize = session_.history().size();
+        const bool hadModelMenu = model_.turnMenu().has_value();
+        const bool wasRunning = model_.running();
+        model_.tick(session_);
+        if (session_.history().size() != previousHistorySize || hadModelMenu != model_.turnMenu().has_value() ||
+            wasRunning != model_.running()) refresh();
+        runModel_->setText(model_.running() ? "Stop Qwen" : "Run Qwen");
     }
     void draw(OverlayRenderer& renderer, const PanelRect& area) {
         layout(area);
@@ -136,13 +147,14 @@ public:
             gridTitle_, UITheme::Colors::TextPrimary, 14);
         scroll_.drawOverlay(renderer, {});
         command_.drawOverlay(renderer, {});
-        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(), startGoal_.get()})
+        for (auto* b : {send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(), startGoal_.get(), runModel_.get()})
             b->drawOverlay(renderer, {});
         for (auto* dropdown : dropdowns()) dropdown->drawOverlay(renderer, {});
         renderer.drawText({area.origin.x + 10, area.origin.y + 50},
             std::to_string(session_.document().paths.size() - 1) + " providers - " +
             std::to_string(session_.resourceCount()) + " resources", UITheme::Colors::TextMuted, 13);
-        const auto& visibleStatus = captureStatus_.empty() || session_.actionPending() ? status_ : captureStatus_;
+        const auto& visibleStatus = !captureStatus_.empty() && !session_.actionPending() ? captureStatus_
+            : model_.status().empty() ? status_ : model_.status();
         renderer.drawText({area.origin.x + 10, area.origin.y + area.size.y - 22}, visibleStatus, UITheme::Colors::TextMuted, 12);
         if (!session_.navigationPersistenceError().empty())
             renderer.drawText({area.origin.x + 10, area.origin.y + 66},
@@ -153,6 +165,11 @@ public:
         renderer.popClipRect();
     }
     void hide() {
+        if (model_.running()) {
+            model_.stop();
+            model_.tick(session_);
+            refresh();
+        }
         for (auto* w : widgets()) w->cancelInput();
         grid_->cancelInput();
         for (auto* dropdown : dropdowns()) dropdown->collapse();
@@ -189,7 +206,7 @@ private:
                 for (const auto& item : session_.resourcesInRoom(gridRoom_)) {
                     if (item.resource_id != key) continue;
                     if (item.kind == GRIM::WorldLab::applicationCatalogKind)
-                        run([&] { session_.command("inspect-resource " + item.resource_id); });
+                        runManual([&] { session_.command(GRIM::WorldLab::TextWorldCommands::live().format("examine/resource-id", {item.resource_id})); });
                     else transcript_.setText(GRIM::WorldLab::resourceInspectionFeedback({item, group->provider}));
                     transcript_.scrollToTop();
                     break;
@@ -202,7 +219,7 @@ private:
         const auto first = text.find_first_not_of(" \t\r\n");
         if (first != std::string::npos) {
             const auto last = text.find_last_not_of(" \t\r\n");
-            run([&] { session_.command(text.substr(first, last - first + 1)); });
+            runManual([&] { session_.command(text.substr(first, last - first + 1)); });
         }
         command_.clear();
         command_.setFocused(true);
@@ -210,6 +227,30 @@ private:
     template<class F> void run(F operation) {
         try { operation(); refresh(); }
         catch (const std::exception& error) { captureStatus_.clear(); status_ = error.what(); }
+    }
+    template<class F> void runManual(F operation) {
+        if (model_.busy()) return;
+        model_.clearStatus();
+        run(operation);
+    }
+    void toggleModel() {
+        captureStatus_.clear();
+        if (model_.running()) {
+            model_.stop();
+            model_.tick(session_);
+            refresh();
+            return;
+        }
+        model_.clearStatus();
+        run([this] {
+            if (model_.busy() || session_.actionPending())
+                throw std::runtime_error("Wait for the previous model or world action to finish.");
+            if (session_.toolExecutionMode() != GRIM::MMO::ToolExecutionMode::Sandbox)
+                throw std::runtime_error("Select Sandbox mode before running Qwen.");
+            if (courseIndex_ > 0) startGoal();
+            else startSandboxDemo();
+            model_.start(session_);
+        });
     }
     void selectCourse(int index) {
         std::vector<nlohmann::json> choices;
@@ -237,21 +278,54 @@ private:
         const int goalIndex = goals_->getSelectedIndex();
         if (goalIndex <= 0) throw std::runtime_error("Select a course and Goal first");
         const auto courseId = courseChoices_.at(courseIndex_ - 1).at("id").get<std::string>();
-        session_.startGoal(courseId, goalChoices_.at(goalIndex - 1));
+        const auto& selection = goalChoices_.at(goalIndex - 1);
+        const auto profile = GRIM::WorldLab::liveGoalSandboxProfile(profileManifest_, selection.at("source_id").get<std::string>());
+        session_.startGoal(courseId, selection, profile);
+        resetGoalDisplay();
+    }
+    void startSandboxDemo() {
+        const auto navigation = session_.navigation();
+        const auto room = std::find_if(navigation.rooms.begin(), navigation.rooms.end(), [&](const auto& candidate) {
+            const auto& resources = session_.resourcesInRoom(candidate.roomId);
+            return std::any_of(resources.begin(), resources.end(), [](const auto& resource) {
+                return resource.resource_id == "working_directory";
+            });
+        });
+        if (room == navigation.rooms.end())
+            throw std::runtime_error("Select a course and Goal. The Qwen demo needs a Sandbox working directory.");
+        const GRIM::ConceptBlockGoal goal{
+            "Identify the working directory and return to System Hub.",
+            {{"End at System Hub (location path /) after inspecting the directory.", std::nullopt},
+             {"Report the path from the inspection in the final answer.", std::nullopt}},
+            {{"Use room navigation and resource inspection only.", std::nullopt}}
+        };
+        session_.startGoal("", {
+            {"source_id", "live-qwen-sandbox-demo"}, {"name", "Find the working directory"},
+            {"prompt", "Enter " + room->path + " and inspect its Working directory resource. "
+                       "Then return to System Hub (/) and report the exact directory path you observed."},
+            {"goal", GRIM::goalToJson(goal)}
+        });
+        resetGoalDisplay();
+    }
+    void resetGoalDisplay() {
+        model_.clearTransportTrace();
         command_.clear();
         captureStatus_.clear();
         lastLocation_.clear();
         historySize_ = 0;
     }
     void saveCapture() {
-        if (session_.actionPending()) return;
+        if (session_.actionPending() || model_.busy()) return;
         try {
             const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
             const auto stem = std::format("capture-{:%Y%m%dT%H%M%S}Z-{}", now, session_.document().environmentId);
             std::filesystem::create_directories(capturesDirectory_);
-            auto path = capturesDirectory_ / (stem + ".json");
-            for (unsigned suffix = 2; std::filesystem::exists(path); ++suffix)
-                path = capturesDirectory_ / (stem + "-" + std::to_string(suffix) + ".json");
+            std::string filename = stem + ".json";
+            const auto tracePath = [&] { return capturesDirectory_ / ("ollama-" + filename); };
+            for (unsigned suffix = 2; std::filesystem::exists(capturesDirectory_ / filename) ||
+                 std::filesystem::exists(tracePath()); ++suffix)
+                filename = stem + "-" + std::to_string(suffix) + ".json";
+            const auto path = capturesDirectory_ / filename;
 
             auto history = nlohmann::json::array();
             for (const auto& entry : session_.history())
@@ -259,6 +333,18 @@ private:
             GRIM::WorldLab::saveJsonFile(path, history);
             const auto displayPath = path.u8string();
             captureStatus_ = "Capture saved to " + std::string(displayPath.begin(), displayPath.end());
+
+            try {
+                auto turns = model_.transportTrace();
+                if (!turns.empty()) {
+                    GRIM::WorldLab::saveJsonFile(tracePath(),
+                        {{"format", "grim-ollama-transport-trace"}, {"version", 1},
+                         {"capture", filename}, {"turns", std::move(turns)}});
+                    captureStatus_ += " (Ollama trace saved alongside)";
+                }
+            } catch (const std::exception& error) {
+                captureStatus_ += std::string(". Ollama trace save failed: ") + error.what();
+            }
         } catch (const std::exception& error) {
             captureStatus_ = std::string("Capture failed: ") + error.what();
         }
@@ -271,10 +357,12 @@ private:
         }
         const auto observation = session_.observation();
         canvas_.setPlayState(observation);
-        auto actions = observation.at("admissible_commands").get<std::vector<std::string>>();
+        using GRIM::WorldLab::LiveWorldActionMenu;
+        auto menu = model_.running() ? model_.turnMenu().value_or(LiveWorldActionMenu{})
+                                     : LiveWorldActionMenu::fromObservation(observation);
+        auto actions = std::move(menu.commands);
         executableActionCount_ = actions.size();
-        const auto templates = observation.value("world_action_templates", std::vector<std::string>{});
-        actions.insert(actions.end(), templates.begin(), templates.end());
+        actions.insert(actions.end(), menu.templates.begin(), menu.templates.end());
         if (actions != actions_) {
             actions_ = actions; std::vector<std::string> labels{"Available actions"}; labels.insert(labels.end(), actions.begin(), actions.end());
             commands_->collapse(); commands_->setItems(labels); commands_->setSelectedIndex(0);
@@ -291,7 +379,7 @@ private:
     }
     std::array<UIDropdown*, 3> dropdowns() const { return {courses_.get(), goals_.get(), commands_.get()}; }
     std::vector<Widget*> widgets() {
-        return {courses_.get(), goals_.get(), commands_.get(), startGoal_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(),
+        return {courses_.get(), goals_.get(), commands_.get(), startGoal_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(), runModel_.get(),
                 &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
     }
     static void place(Widget& w, float x, float y, float width, float height = 28) {
@@ -302,6 +390,7 @@ private:
         place(*exit_, x + w - 120, y + 6, 120);
         place(*mode_, x + w - 270, y + 6, 140);
         place(*saveCapture_, x + w - 120, y + 42, 120);
+        place(*runModel_, x + w - 230, y + 42, 100);
         const float selectionWidth = (w - 120) / 2;
         place(*courses_, x, y + 80, selectionWidth);
         place(*goals_, x + selectionWidth + 10, y + 80, selectionWidth);
@@ -330,7 +419,8 @@ private:
         scroll_.setContentHeight(content);
     }
     GRIM::WorldLab::LiveWorldSession session_;
-    std::filesystem::path capturesDirectory_;
+    GRIM::WorldLab::LiveWorldModelRun model_;
+    std::filesystem::path capturesDirectory_, profileManifest_;
     GRIM::WorldLab::Editor editor_;
     UIWorldCanvas canvas_{editor_};
     UISplitPane previewSplit_{UISplitPane::Axis::Horizontal};
@@ -342,7 +432,7 @@ private:
     std::string gridRoom_, gridTitle_, lastLocation_;
     std::vector<std::pair<std::string, std::string>> gridTiles_;
     std::unique_ptr<UIDropdown> courses_, goals_, commands_;
-    std::unique_ptr<UIButton> startGoal_, send_, exit_, fit_, mode_, saveCapture_;
+    std::unique_ptr<UIButton> startGoal_, send_, exit_, fit_, mode_, saveCapture_, runModel_;
     std::function<nlohmann::json(const std::string&)> findGoal_;
     nlohmann::json courseChoices_ = nlohmann::json::array();
     std::vector<nlohmann::json> goalChoices_;

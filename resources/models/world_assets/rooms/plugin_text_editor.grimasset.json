@@ -1,0 +1,26 @@
+{
+  "format": "grim-world-asset",
+  "version": 1,
+  "name": "Plugin - Text Editor Plugin",
+  "root": "plugin_text_editor",
+  "entities": [
+    {
+      "id": "plugin_text_editor",
+      "name": "Text Editor room",
+      "kind": "room",
+      "parent": "",
+      "description": "Read, create, and edit UTF-8 text in the active Sandbox profile.",
+      "state": "open",
+      "plugin_binding": {
+        "provider_name": "Text Editor Plugin",
+        "contract": "grim-plugin-room",
+        "version": 1
+      },
+      "asset_source": {
+        "asset_id": "grim.plugin.text_editor",
+        "entity_id": "plugin_text_editor",
+        "version": 1
+      }
+    }
+  ]
+}

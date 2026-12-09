@@ -95,6 +95,36 @@ in `deployed_plugins/terminal_plugin/` at startup. For an upgrade, move the
 old `deployed_plugins/filesystem_plugin/` bundle outside `deployed_plugins`
 before launching GRIM. The provider uses the existing plugin ABI.
 
+## Text Editor plugin
+
+The Windows Text Editor provider edits UTF-8 files in the active Sandbox's
+staged drives. Use a drive-relative document path such as `D/notes.txt`.
+Each write action saves immediately. Use `editor.read` or `editor.search` to
+get the current `revision` and include it in an edit to reject stale positions.
+
+```text
+editor.create {"document":"D/notes.txt","text":"Status: queued\n"}
+editor.read {"document":"D/notes.txt","start_line":1,"end_line":1}
+editor.search {"document":"D/notes.txt","query":"queued"}
+editor.replace {"document":"D/notes.txt","range":{"start":{"line":1,"column":9},"end":{"line":1,"column":15}},"text":"done"}
+editor.insert {"document":"D/notes.txt","position":{"line":2,"column":1},"text":"Reviewed\n"}
+editor.delete {"document":"D/notes.txt","range":{"start":{"line":2,"column":1},"end":{"line":3,"column":1}}}
+```
+
+Lines and columns start at 1. Columns count Unicode code points. Read takes
+inclusive line bounds. Edit ranges exclude the end position, and search returns
+ranges in the same format. To continue a page, repeat the read or search with
+`offset` set to the returned `next_offset`. Exact-match replacement takes
+`document`, `revision`, `old`, and `new` and requires a unique literal match.
+Files are limited to 64 KiB. World Lab accepts up to 512 bytes per command,
+including the verb and JSON, so use separate inserts for longer additions.
+
+```powershell
+cmake -S plugins/text_editor_plugin -B .codex-build/text-editor-plugin -G "Visual Studio 17 2022" -A x64 -DGRIM_TEXT_EDITOR_TESTS=ON -DGRIM_DEPLOY_PLUGINS=OFF
+cmake --build .codex-build/text-editor-plugin --config Release --target text_editor_plugin_tests
+ctest --test-dir .codex-build/text-editor-plugin -C Release --output-on-failure
+```
+
 ## Application plugin
 
 `application_plugin` supplies the `applications.open` and `applications.search` world verbs.

@@ -1,0 +1,30 @@
+{
+  "applications": [
+    {
+      "available": true,
+      "id": "74459300f331.viewer",
+      "name": "Indigo Image Viewer"
+    },
+    {
+      "available": false,
+      "id": "74459300f331.legacy",
+      "name": "Indigo Legacy Editor"
+    },
+    {
+      "available": false,
+      "id": "74459300f331.archive-2",
+      "name": "Archive Reader 2"
+    },
+    {
+      "available": true,
+      "id": "74459300f331.editor",
+      "name": "Indigo Editor"
+    },
+    {
+      "available": true,
+      "id": "74459300f331.archive-1",
+      "name": "Archive Reader 1"
+    }
+  ],
+  "version": 1
+}
