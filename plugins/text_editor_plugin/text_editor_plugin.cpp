@@ -36,36 +36,49 @@ bool driveLetter(wchar_t ch) {
     return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
 }
 
-// Pin the staged root and every parent without share-delete. Open each component
+// Pin the root and every parent without share-delete. Open each component
 // itself so a junction, symlink or other reparse point cannot redirect the path.
 void pinDirectory(const std::wstring& path, std::vector<File>& pins) {
     const auto handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
-        throw Failure("ERR_EDITOR_PATH", "The Sandbox folder is missing or inaccessible.");
+        throw Failure("ERR_EDITOR_PATH", "The folder is missing or inaccessible.");
     File directory(handle);
     FILE_ATTRIBUTE_TAG_INFO info{};
     if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &info, sizeof(info)) ||
         !(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
-        throw Failure("ERR_EDITOR_PATH", "Use an ordinary Sandbox folder.");
+        throw Failure("ERR_EDITOR_PATH", "Use an ordinary folder.");
     pins.push_back(std::move(directory));
 }
 
-std::wstring filePath(const char* root, std::string_view relative, std::vector<File>& pins) {
-    const auto base = fs::u8path(root);
-    const auto drive = base.root_name().native();
-    if (!base.is_absolute() || drive.size() != 2 || !driveLetter(drive[0]) || drive[1] != L':')
-        throw Failure("ERR_EDITOR_PATH", "Sandbox requires a local profile drive directory.");
-    const auto input = fs::u8path(relative).native();
-    if (input.size() < 3 || input.size() > 1024 || !driveLetter(input[0]) || input[1] != L'/' ||
-        input.find_first_of(L"\\:<>\"|?*") != std::wstring::npos ||
-        std::any_of(input.begin(), input.end(), [](wchar_t ch) { return ch < L' '; }))
-        throw Failure("ERR_EDITOR_PATH", "Use a drive-relative Sandbox path such as D/notes.txt.");
+std::wstring filePath(const char* root, std::string_view document, std::vector<File>& pins) {
+    auto input = fs::u8path(document).native();
+    if (!root) std::replace(input.begin(), input.end(), L'\\', L'/');
+    const bool drivePath = input.size() >= 3 && driveLetter(input[0]) && input[1] == L'/';
+    const bool absolute = input.size() >= 4 && driveLetter(input[0]) && input[1] == L':' && input[2] == L'/';
+    if (input.size() > 1024 || (!drivePath && (root || !absolute)))
+        throw Failure("ERR_EDITOR_PATH", root ? "Use a drive-relative Sandbox path such as D/notes.txt." :
+            "Use a local drive path such as D/notes.txt or D:/notes.txt.");
 
-    auto path = L"\\\\?\\" + base.lexically_normal().make_preferred().native();
-    while (path.size() > 7 && path.back() == L'\\') path.pop_back();
-    pinDirectory(path, pins);
+    std::wstring path = L"\\\\?\\";
     std::wstring_view remaining(input);
+    if (root) {
+        const auto base = fs::u8path(root);
+        const auto drive = base.root_name().native();
+        if (!base.is_absolute() || drive.size() != 2 || !driveLetter(drive[0]) || drive[1] != L':')
+            throw Failure("ERR_EDITOR_PATH", "Sandbox requires a local profile drive directory.");
+        path += base.lexically_normal().make_preferred().native();
+        while (path.size() > 7 && path.back() == L'\\') path.pop_back();
+    } else {
+        path += input.front();
+        path += L":\\";
+        remaining.remove_prefix(absolute ? 3 : 2);
+    }
+    if (remaining.find_first_of(L"\\:<>\"|?*") != std::wstring::npos ||
+        std::any_of(remaining.begin(), remaining.end(), [](wchar_t ch) { return ch < L' '; }))
+        throw Failure("ERR_EDITOR_PATH", "Use ordinary file and folder names.");
+
+    pinDirectory(path, pins);
     for (;;) {
         const auto slash = remaining.find(L'/');
         const auto part = remaining.substr(0, slash);
@@ -85,14 +98,14 @@ File openTextFile(const std::wstring& path) {
     if (handle == INVALID_HANDLE_VALUE) {
         const auto error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND)
-            throw Failure("ERR_EDITOR_NOT_FOUND", "The Sandbox file does not exist.");
-        throw Failure("ERR_EDITOR_IO", "Cannot open the Sandbox text file.");
+            throw Failure("ERR_EDITOR_NOT_FOUND", "The file does not exist.");
+        throw Failure("ERR_EDITOR_IO", "Cannot open the text file.");
     }
     File file(handle);
     BY_HANDLE_FILE_INFORMATION info{};
     if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, &info) ||
         (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || info.nNumberOfLinks != 1)
-        throw Failure("ERR_EDITOR_PATH", "Use an ordinary, unlinked Sandbox text file.");
+        throw Failure("ERR_EDITOR_PATH", "Use an ordinary, unlinked text file.");
     return file;
 }
 
@@ -114,7 +127,7 @@ std::string readBytes(HANDLE file) {
     std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
     DWORD count = 0;
     if (!bytes.empty() && (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) || count != bytes.size()))
-        throw Failure("ERR_EDITOR_IO", "Cannot read the complete Sandbox file.");
+        throw Failure("ERR_EDITOR_IO", "Cannot read the complete file.");
     validateText(bytes);
     return bytes;
 }
@@ -135,13 +148,13 @@ void save(const std::wstring& path, std::string_view bytes, bool replace) {
     const auto handle = CreateFileW(temporary.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
-        throw Failure("ERR_EDITOR_IO", "Cannot stage the Sandbox edit.");
+        throw Failure("ERR_EDITOR_IO", "Cannot stage the edit.");
     staged.reset(handle);
     try {
         DWORD count = 0;
         if ((!bytes.empty() && (!WriteFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) ||
              count != bytes.size())) || !FlushFileBuffers(handle))
-            throw Failure("ERR_EDITOR_IO", "Cannot write the complete Sandbox edit.");
+            throw Failure("ERR_EDITOR_IO", "Cannot write the complete edit.");
 
         const auto nameBytes = path.size() * sizeof(wchar_t);
         const auto size = sizeof(FILE_RENAME_INFO) + nameBytes;
@@ -156,7 +169,7 @@ void save(const std::wstring& path, std::string_view bytes, bool replace) {
             const auto error = GetLastError();
             if (!replace && (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS))
                 throw Failure("ERR_EDITOR_EXISTS", "A file already exists at this path.");
-            throw Failure("ERR_EDITOR_IO", "Cannot commit the Sandbox edit.");
+            throw Failure("ERR_EDITOR_IO", "Cannot commit the edit.");
         }
     } catch (...) {
         FILE_DISPOSITION_INFO cleanup{TRUE};
@@ -309,7 +322,7 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
         validateText(bytes);
         const Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};
         save(path, bytes, false);
-        return grim::toolReply(true, "Created and saved the Sandbox file.", "ERR_NONE", "text editing", result);
+        return grim::toolReply(true, "Created and saved the file.", "ERR_NONE", "text editing", result);
     }
 
     const auto file = openTextFile(path);
@@ -322,7 +335,7 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
         auto result = id == "read" ? readText(arguments, lines, text) : searchText(arguments, lines, text);
         result["document"] = name;
         result["revision"] = currentRevision;
-        return grim::toolReply(true, id == "read" ? "Read the Sandbox file." : "Searched the Sandbox file.",
+        return grim::toolReply(true, id == "read" ? "Read the file." : "Searched the file.",
                                "ERR_NONE", "text editing", std::move(result));
     }
 
@@ -347,13 +360,11 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
     validateText(bytes);
     const Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};
     save(path, bytes, true);
-    return grim::toolReply(true, "Saved the Sandbox edit.", "ERR_NONE", "text editing", result);
-}
+    return grim::toolReply(true, "Saved the edit.", "ERR_NONE", "text editing", result);
 }
 
-extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_sandbox_tool(
-    const char* tool, const GrimToolCall* call, const char* root) {
-    if (!tool || !call || call->struct_size != sizeof(GrimToolCall) || !call->arguments || !root || !*root)
+GrimToolReply dispatch(const char* tool, const GrimToolCall* call, const char* root) {
+    if (!tool || !call || call->struct_size != sizeof(GrimToolCall) || !call->arguments)
         return {GRIM_ERROR_INVALID_PARAM};
     const std::string_view id(tool);
     if (id != "read" && id != "create" && id != "replace" && id != "insert" && id != "delete" && id != "search")
@@ -370,6 +381,13 @@ extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_sandbox_tool(
         return {GRIM_ERROR_UNKNOWN};
     }
 }
+}
+
+extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_sandbox_tool(
+    const char* tool, const GrimToolCall* call, const char* root) {
+    if (!root || !*root) return {GRIM_ERROR_INVALID_PARAM};
+    return dispatch(tool, call, root);
+}
 #endif
 
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table, GrimPluginHandle instance) {
@@ -379,8 +397,12 @@ extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table,
     return GRIM_OK;
 }
 
-extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(const char*, const GrimToolCall*) {
-    return grim::toolReply(false, "Text editing is available in Windows Sandbox mode.", "ERR_EDITOR_PRODUCTION", "text editing");
+extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(const char* tool, const GrimToolCall* call) {
+#ifdef _WIN32
+    return dispatch(tool, call, nullptr);
+#else
+    return {GRIM_ERROR_UNSUPPORTED};
+#endif
 }
 
 extern "C" PLUGIN_EXPORT void grim_plugin_shutdown() {}

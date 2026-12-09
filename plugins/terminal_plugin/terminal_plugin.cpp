@@ -108,6 +108,7 @@ ProcessResult runSandbox(std::string_view command, const char* dataRoot) {
         try { (void)run({docker, L"rm", L"--force", name}, 8s); }
         catch (...) { /* Host-side cleanup is best effort if the daemon stopped responding. */ }
     }
+    result.timedOut |= result.exitCode == 124 || result.exitCode == 137;
     return result;
 }
 
@@ -119,8 +120,8 @@ GrimToolReply execute(const GrimToolCall* call, const char* dataRoot) {
     if (command.find_first_of("\r\n\0", 0, 3) != std::string_view::npos)
         return failure("Enter one shell command", "ERR_TERMINAL_INPUT");
 
-    auto result = runSandbox(command, dataRoot);
-    const bool timedOut = result.timedOut || result.exitCode == 124 || result.exitCode == 137;
+    auto result = dataRoot ? runSandbox(command, dataRoot) :
+        run({localShellExecutable(), L"-c", utf16(command)}, 10s, productionDirectory.c_str());
     auto output = commandOutput(result.out, result.truncated);
     auto error = commandOutput(result.err, result.truncated);
     std::string feedback = output;
@@ -128,15 +129,21 @@ GrimToolReply execute(const GrimToolCall* call, const char* dataRoot) {
         if (!feedback.empty() && feedback.back() != '\n') feedback += '\n';
         feedback += error;
     }
-    const bool ok = !timedOut && result.exitCode == 0;
+    const bool ok = !result.timedOut && result.exitCode == 0;
     if (feedback.empty() || !ok) {
         if (!feedback.empty() && feedback.back() != '\n') feedback += '\n';
-        feedback += timedOut ? "Sandbox terminal command timed out" : "Exit " + std::to_string(result.exitCode);
+        feedback += result.timedOut ? "Terminal command timed out" : "Exit " + std::to_string(result.exitCode);
     }
     Json payload{{"stdout", std::move(output)}, {"stderr", std::move(error)}, {"exit_code", result.exitCode},
-                 {"timed_out", timedOut}, {"truncated", result.truncated}};
+                 {"timed_out", result.timedOut}, {"truncated", result.truncated}};
     return grim::toolReply(ok, feedback, ok ? "ERR_NONE" : "ERR_TERMINAL_EXEC",
                            ok ? "routine" : "error", std::move(payload));
+}
+
+GrimToolReply dispatch(const char* id, const GrimToolCall* call, const char* dataRoot) {
+    if (!id || std::string_view(id) != "exec") return {GRIM_ERROR_INVALID_PARAM};
+    try { return execute(call, dataRoot); }
+    catch (const std::exception& error) { return failure(error.what()); }
 }
 }
 }
@@ -151,16 +158,14 @@ extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table,
     } catch (...) { return GRIM_ERROR_UNKNOWN; }
 }
 
-extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(const char*, const GrimToolCall*) {
-    return GRIM::Terminal::failure("Terminal commands are available in Docker Sandbox mode",
-                                   "ERR_TERMINAL_PRODUCTION");
+extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_tool(const char* id, const GrimToolCall* call) {
+    return GRIM::Terminal::dispatch(id, call, nullptr);
 }
 
 extern "C" PLUGIN_EXPORT GrimToolReply grim_plugin_dispatch_sandbox_tool(
     const char* id, const GrimToolCall* call, const char* dataRoot) {
-    if (!id || std::string_view(id) != "exec" || !dataRoot || !*dataRoot) return {GRIM_ERROR_INVALID_PARAM};
-    try { return GRIM::Terminal::execute(call, dataRoot); }
-    catch (const std::exception& error) { return GRIM::Terminal::failure(error.what()); }
+    if (!dataRoot || !*dataRoot) return {GRIM_ERROR_INVALID_PARAM};
+    return GRIM::Terminal::dispatch(id, call, dataRoot);
 }
 
 extern "C" PLUGIN_EXPORT GrimResourceReply grim_plugin_read_resources(const GrimResourceQuery* query) noexcept {

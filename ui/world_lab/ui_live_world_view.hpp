@@ -2,6 +2,7 @@
 #include "live_world_model.hpp"
 #include "live_world_profile_assignments.hpp"
 #include "live_world_session.hpp"
+#include "ui_live_world_turns.hpp"
 #include "world_goal.hpp"
 #include "ui_world_canvas.hpp"
 #include "ui/primitives/ui_button.hpp"
@@ -15,7 +16,6 @@
 #include "ui/primitives/ui_grid.hpp"
 #include "ui/primitives/ui_scrollbox.hpp"
 #include "ui/primitives/ui_split_pane.hpp"
-#include <array>
 #include <chrono>
 #include <format>
 
@@ -26,7 +26,7 @@ public:
                     const std::filesystem::path& navigationPath,
                     std::filesystem::path capturesDirectory, std::filesystem::path profileManifest = {})
         : session_(std::move(providers), navigationPath), capturesDirectory_(std::move(capturesDirectory)),
-          profileManifest_(std::move(profileManifest)) {
+          profileManifest_(std::move(profileManifest)), turnInspector_(model_, session_, capturesDirectory_) {
         editor_.reset(session_.document());
         canvas_.selectionOnly = true;
         canvas_.radialPaths = true;
@@ -77,6 +77,9 @@ public:
         });
         saveCapture_ = std::make_unique<UIButton>("Save capture", [this] { saveCapture(); });
         runModel_ = std::make_unique<UIButton>("Run Qwen", [this] { toggleModel(); });
+        transcriptTab_ = std::make_unique<UIButton>("Transcript", [this] { selectPreview(false); });
+        turnsTab_ = std::make_unique<UIButton>("Model turns", [this] { selectPreview(true); });
+        selectPreview(false);
         refresh();
     }
     std::function<void()> onExit;
@@ -133,6 +136,7 @@ public:
         model_.tick(session_);
         if (session_.history().size() != previousHistorySize || hadModelMenu != model_.turnMenu().has_value() ||
             wasRunning != model_.running()) refresh();
+        if (showTurns_) turnInspector_.refresh();
         runModel_->setText(model_.running() ? "Stop Qwen" : "Run Qwen");
     }
     void draw(OverlayRenderer& renderer, const PanelRect& area) {
@@ -140,7 +144,10 @@ public:
         renderer.pushClipRect(area.origin, area.size);
         renderer.drawText({area.origin.x + 10, area.origin.y + 12}, "Live System World", UITheme::Colors::TextPrimary, 16);
         canvas_.drawOverlay(renderer, {});
-        transcript_.drawOverlay(renderer, {});
+        transcriptTab_->drawOverlay(renderer, {});
+        turnsTab_->drawOverlay(renderer, {});
+        if (showTurns_) turnInspector_.textArea().drawOverlay(renderer, {});
+        else transcript_.drawOverlay(renderer, {});
         previewSplit_.drawOverlay(renderer, {});
         resourceSplit_.drawOverlay(renderer, {});
         renderer.drawText({scroll_.getPosition().x, scroll_.getPosition().y - 18},
@@ -175,6 +182,22 @@ public:
         for (auto* dropdown : dropdowns()) dropdown->collapse();
     }
 private:
+    void selectPreview(bool showModelTurns) {
+        using namespace UITheme::Colors;
+        showTurns_ = showModelTurns;
+        transcriptTab_->setColors(showTurns_ ? WidgetBg : WidgetBgActive, WidgetBgHover, WidgetBgActive);
+        turnsTab_->setColors(showTurns_ ? WidgetBgActive : WidgetBg, WidgetBgHover, WidgetBgActive);
+        if (showTurns_) {
+            transcript_.cancelInput();
+            turnInspector_.reloadCaptures();
+        } else {
+            turnInspector_.textArea().cancelInput();
+            for (auto* dropdown : turnInspector_.dropdowns()) {
+                dropdown->cancelInput();
+                dropdown->collapse();
+            }
+        }
+    }
     class ResourceTile : public UIButton {
     public:
         using UIButton::UIButton;
@@ -341,6 +364,7 @@ private:
                         {{"format", "grim-ollama-transport-trace"}, {"version", 1},
                          {"capture", filename}, {"turns", std::move(turns)}});
                     captureStatus_ += " (Ollama trace saved alongside)";
+                    if (showTurns_) turnInspector_.reloadCaptures();
                 }
             } catch (const std::exception& error) {
                 captureStatus_ += std::string(". Ollama trace save failed: ") + error.what();
@@ -371,16 +395,31 @@ private:
             historySize_ = session_.history().size();
             // Show newest entries first while retaining the full chronological session history.
             std::string text;
-            for (auto it = session_.history().rbegin(); it != session_.history().rend(); ++it)
-                text += "> " + it->action + "\n" + it->feedback + "\n\n";
+            for (auto it = session_.history().rbegin(); it != session_.history().rend(); ++it) {
+                text += "> " + it->action + "\n";
+                const auto roomPath = it->state.value("location_path", std::string{});
+                if (!roomPath.empty()) text += "Room: " + roomPath + "\n";
+                text += it->feedback + "\n\n";
+            }
             transcript_.setText(text); transcript_.scrollToTop();
         }
         status_ = session_.actionPending() ? "Running world action..." : "Session active. Tools and resources update live.";
     }
-    std::array<UIDropdown*, 3> dropdowns() const { return {courses_.get(), goals_.get(), commands_.get()}; }
+    std::vector<UIDropdown*> dropdowns() {
+        std::vector<UIDropdown*> controls{courses_.get(), goals_.get(), commands_.get()};
+        if (showTurns_) {
+            const auto modelControls = turnInspector_.dropdowns();
+            controls.insert(controls.end(), modelControls.begin(), modelControls.end());
+        }
+        return controls;
+    }
     std::vector<Widget*> widgets() {
-        return {courses_.get(), goals_.get(), commands_.get(), startGoal_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(), runModel_.get(),
-                &command_, &transcript_, &canvas_, &scroll_, &previewSplit_, &resourceSplit_};
+        const auto menus = dropdowns();
+        std::vector<Widget*> controls(menus.begin(), menus.end());
+        const auto page = showTurns_ ? &turnInspector_.textArea() : &transcript_;
+        controls.insert(controls.end(), {startGoal_.get(), send_.get(), exit_.get(), fit_.get(), mode_.get(), saveCapture_.get(), runModel_.get(),
+                transcriptTab_.get(), turnsTab_.get(), &command_, page, &canvas_, &scroll_, &previewSplit_, &resourceSplit_});
+        return controls;
     }
     static void place(Widget& w, float x, float y, float width, float height = 28) {
         w.setPosition(x, y); w.setSize(std::max(1.f, width), std::max(1.f, height));
@@ -409,7 +448,19 @@ private:
         previewSplit_.setDefaultSecondSize(std::max(0.f, w - 12) * .55f);
         const auto map = previewSplit_.firstRect(), viewer = previewSplit_.secondRect();
         canvas_.setPosition(map.origin); canvas_.setSize(map.size);
-        transcript_.setPosition(viewer.origin); transcript_.setSize(viewer.size);
+        auto page = viewer;
+        if (w >= 660) {
+            place(*transcriptTab_, x + 172, y + 6, 98);
+            place(*turnsTab_, x + 276, y + 6, 108);
+        } else {
+            const float tabWidth = (viewer.size.x - 6) / 2;
+            place(*transcriptTab_, viewer.origin.x, viewer.origin.y, tabWidth, 26);
+            place(*turnsTab_, viewer.origin.x + tabWidth + 6, viewer.origin.y, tabWidth, 26);
+            page.origin.y += 30;
+            page.size.y = std::max(1.f, page.size.y - 30);
+        }
+        if (showTurns_) turnInspector_.layout(page.origin, page.size);
+        else { transcript_.setPosition(page.origin); transcript_.setSize(page.size); }
         scroll_.setPosition(resources.origin.x, resources.origin.y + std::min(22.f, resources.size.y));
         scroll_.setSize(resources.size.x, std::max(0.f, resources.size.y - 22));
         grid_->setSize(std::max(1.f, w - 16), scroll_.getSize().y);
@@ -421,6 +472,7 @@ private:
     GRIM::WorldLab::LiveWorldSession session_;
     GRIM::WorldLab::LiveWorldModelRun model_;
     std::filesystem::path capturesDirectory_, profileManifest_;
+    UILiveWorldTurns turnInspector_;
     GRIM::WorldLab::Editor editor_;
     UIWorldCanvas canvas_{editor_};
     UISplitPane previewSplit_{UISplitPane::Axis::Horizontal};
@@ -433,6 +485,7 @@ private:
     std::vector<std::pair<std::string, std::string>> gridTiles_;
     std::unique_ptr<UIDropdown> courses_, goals_, commands_;
     std::unique_ptr<UIButton> startGoal_, send_, exit_, fit_, mode_, saveCapture_, runModel_;
+    std::unique_ptr<UIButton> transcriptTab_, turnsTab_;
     std::function<nlohmann::json(const std::string&)> findGoal_;
     nlohmann::json courseChoices_ = nlohmann::json::array();
     std::vector<nlohmann::json> goalChoices_;
@@ -440,6 +493,6 @@ private:
     std::vector<std::string> actions_;
     size_t executableActionCount_ = 0;
     size_t historySize_ = 0;
-    bool fitPending_ = true;
+    bool fitPending_ = true, showTurns_ = false;
     std::string status_, captureStatus_;
 };

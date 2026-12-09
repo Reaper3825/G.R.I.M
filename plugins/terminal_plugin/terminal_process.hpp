@@ -11,7 +11,9 @@ struct ProcessResult {
     bool timedOut = false, truncated = false;
 };
 
-ProcessResult run(const std::vector<std::wstring>& arguments, std::chrono::milliseconds timeout);
+ProcessResult run(const std::vector<std::wstring>& arguments, std::chrono::milliseconds timeout,
+                  const wchar_t* directory = nullptr);
 std::wstring utf16(std::string_view text);
 std::wstring dockerExecutable();
+std::wstring localShellExecutable();
 }

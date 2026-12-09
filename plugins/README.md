@@ -77,9 +77,10 @@ They build a tiny synthetic plugin/host dependency fixture, never the GRIM appli
 
 ## Terminal provider
 
-Terminal Plugin replaces the Filesystem commands with Docker-backed
-`terminal.exec` in Sandbox. The build pins Coffer v0.9.8 and its stb header
-and compiles them with MSVC.
+`terminal.exec` uses the Terminal plugin's local working directory in
+Production and the session's copied drives in Docker Sandbox. Production uses
+Git for Windows or another POSIX `sh.exe` on `PATH`. The build pins Coffer
+v0.9.8 and its stb header and compiles them with MSVC.
 
 Build the Windows plugin with the existing toolchain:
 
@@ -97,8 +98,9 @@ before launching GRIM. The provider uses the existing plugin ABI.
 
 ## Text Editor plugin
 
-The Windows Text Editor provider edits UTF-8 files in the active Sandbox's
-staged drives. Use a drive-relative document path such as `D/notes.txt`.
+The Windows Text Editor provider edits UTF-8 files in the active environment.
+Use a drive path such as `D/notes.txt` for the local drive in Production or the
+staged drive in Sandbox. Production also accepts `D:/notes.txt`.
 Each write action saves immediately. Use `editor.read` or `editor.search` to
 get the current `revision` and include it in an edit to reject stale positions.
 

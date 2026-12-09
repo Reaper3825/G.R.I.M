@@ -7,21 +7,20 @@
   "tools": [
     {
       "tool_id": "read",
-      "short_description": "Read selected lines of a Sandbox document",
-      "description": "Read UTF-8 text from a Sandbox document. Start and end lines are one-based and inclusive. Omit either bound to read from the beginning or through the end, respectively. Returns up to 2048 bytes, the revision, and next_offset for continuation. Line endings are preserved.",
+      "short_description": "Read selected lines of a document",
+      "description": "Read UTF-8 text from a document in the active environment. Start and end lines are one-based and inclusive. Omit either bound to read from the beginning or through the end, respectively. Returns up to 2048 bytes, the revision, and next_offset for continuation. Line endings are preserved.",
       "usage": "read {\"document\":\"<drive/path>\",\"start_line\":<first>,\"end_line\":<last>}",
       "world_argument_type": "value",
       "argument_format": "json",
       "category": "text editing",
       "is_informational": true,
       "needs_confirmation": false,
-      "usage_type": 2,
       "argument_schema": {
         "type": "object",
         "properties": {
           "document": {
             "type": "string",
-            "description": "Drive-relative document path, for example D/notes.txt."
+            "description": "Drive path such as D/notes.txt. Production uses the local drive and also accepts D:/notes.txt. Sandbox uses the staged drive."
           },
           "start_line": {"type": "integer", "minimum": 1},
           "end_line": {"type": "integer", "minimum": 1},
@@ -39,7 +38,7 @@
     },
     {
       "tool_id": "search",
-      "short_description": "Find literal text in a Sandbox document",
+      "short_description": "Find literal text in a document",
       "description": "Find case-sensitive literal text. Returns up to 25 non-overlapping matches as editor ranges, the revision, and next_offset for continuation. Use exact line breaks for multiline matches.",
       "usage": "search {\"document\":\"<drive/path>\",\"query\":\"<term>\"}",
       "world_argument_type": "value",
@@ -47,13 +46,12 @@
       "category": "text editing",
       "is_informational": true,
       "needs_confirmation": false,
-      "usage_type": 2,
       "argument_schema": {
         "type": "object",
         "properties": {
           "document": {
             "type": "string",
-            "description": "Drive-relative document path, for example D/notes.txt."
+            "description": "Drive path such as D/notes.txt. Production uses the local drive and also accepts D:/notes.txt. Sandbox uses the staged drive."
           },
           "query": {
             "type": "string",
@@ -74,21 +72,20 @@
     },
     {
       "tool_id": "create",
-      "short_description": "Create and save a new Sandbox document",
-      "description": "Create and save a new UTF-8 document under an existing Sandbox folder. An existing path is protected.",
+      "short_description": "Create and save a new document",
+      "description": "Create and save a new UTF-8 document under an existing folder. An existing path is protected.",
       "usage": "create {\"document\":\"<drive/path>\",\"text\":\"<text>\"}",
       "world_argument_type": "value",
       "argument_format": "json",
       "category": "text editing",
       "is_informational": false,
       "needs_confirmation": false,
-      "usage_type": 2,
       "argument_schema": {
         "type": "object",
         "properties": {
           "document": {
             "type": "string",
-            "description": "Drive-relative document path, for example D/notes.txt."
+            "description": "Drive path such as D/notes.txt. Production uses the local drive and also accepts D:/notes.txt. Sandbox uses the staged drive."
           },
           "text": {
             "type": "string",
@@ -104,7 +101,7 @@
     },
     {
       "tool_id": "insert",
-      "short_description": "Insert text at a Sandbox document position",
+      "short_description": "Insert text at a document position",
       "description": "Insert text before the specified one-based line and column, then save. A position at the end of a line inserts before its line break. An empty document starts at line 1, column 1.",
       "usage": "insert {\"document\":\"<drive/path>\",\"position\":{\"line\":<line>,\"column\":<column>},\"text\":\"<text>\"}",
       "world_argument_type": "value",
@@ -112,13 +109,12 @@
       "category": "text editing",
       "is_informational": false,
       "needs_confirmation": false,
-      "usage_type": 2,
       "argument_schema": {
         "type": "object",
         "properties": {
           "document": {
             "type": "string",
-            "description": "Drive-relative document path, for example D/notes.txt."
+            "description": "Drive path such as D/notes.txt. Production uses the local drive and also accepts D:/notes.txt. Sandbox uses the staged drive."
           },
           "position": {
             "type": "object",
@@ -152,7 +148,7 @@
     },
     {
       "tool_id": "replace",
-      "short_description": "Replace text within a Sandbox document range",
+      "short_description": "Replace text within a document range",
       "description": "Replace an end-exclusive range and save, or pass revision, old, and new for a unique literal match. A replacement can be empty. Positions count lines and Unicode code points from one.",
       "usage": "replace {\"document\":\"<drive/path>\",\"range\":{\"start\":{\"line\":<line>,\"column\":<column>},\"end\":{\"line\":<line>,\"column\":<column>}},\"text\":\"<text>\"}",
       "world_argument_type": "value",
@@ -160,13 +156,12 @@
       "category": "text editing",
       "is_informational": false,
       "needs_confirmation": false,
-      "usage_type": 2,
       "argument_schema": {
         "type": "object",
         "properties": {
           "document": {
             "type": "string",
-            "description": "Drive-relative document path, for example D/notes.txt."
+            "description": "Drive path such as D/notes.txt. Production uses the local drive and also accepts D:/notes.txt. Sandbox uses the staged drive."
           },
           "range": {
             "type": "object",
@@ -273,7 +268,7 @@
     },
     {
       "tool_id": "delete",
-      "short_description": "Delete a range from a Sandbox document",
+      "short_description": "Delete a range from a document",
       "description": "Delete an end-exclusive range and save. Positions count lines and Unicode code points from one.",
       "usage": "delete {\"document\":\"<drive/path>\",\"range\":{\"start\":{\"line\":<line>,\"column\":<column>},\"end\":{\"line\":<line>,\"column\":<column>}}}",
       "world_argument_type": "value",
@@ -281,13 +276,12 @@
       "category": "text editing",
       "is_informational": false,
       "needs_confirmation": false,
-      "usage_type": 2,
       "argument_schema": {
         "type": "object",
         "properties": {
           "document": {
             "type": "string",
-            "description": "Drive-relative document path, for example D/notes.txt."
+            "description": "Drive path such as D/notes.txt. Production uses the local drive and also accepts D:/notes.txt. Sandbox uses the staged drive."
           },
           "range": {
             "type": "object",

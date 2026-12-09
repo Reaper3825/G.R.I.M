@@ -41,6 +41,10 @@ demo asks Qwen to examine a working directory and return to System Hub.
 During a Qwen turn, **Available actions** displays the exact command and
 template strings in the request. The Goal and visible observations use the same
 projection as GRIM-text. Qwen may submit a final answer after up to 12 commands.
+Inspection results stay in the action history. After Qwen reads a tool contract
+or opens the tool catalog, that command is removed from later model choices.
+Argument-taking choices use the tool ID and a separate JSON object or text
+argument. The displayed template shows the argument syntax.
 **Stop Qwen** stops new commands. An action already submitted can finish.
 
 **Save capture** includes TextWorld observations, the staged profile name,
@@ -53,6 +57,16 @@ the world transcript. Each numbered turn holds the exact HTTP request and raw
 response bodies, the HTTP status, and the command sent to the environment when
 available. For a response with invalid UTF-8, `response_body_bytes` stores the
 original bytes. This file is a local diagnostic for inspecting a run.
+
+Open **Model turns** in Live World to inspect the current run while
+Qwen is working, or choose a saved Ollama capture from the source menu. The
+turn menu follows the latest request by default and can select any earlier
+turn. **Model input** shows the sent instructions, observation, Goal, action
+history, and choices. **Reply and outcome** shows the reply, dispatch result,
+and available evaluator checks. **Raw JSON** shows the original Ollama request
+and response bodies, including the response schema. The viewer reads saved captures
+from the same directory used by **Save capture** and pairs each trace with
+its world transcript when available.
 
 ## Navigation and inspection
 
@@ -78,6 +92,8 @@ To launch a discovered application, enter the Application room with
 for an application on the current page. The tool catalog lists verb contracts.
 The application catalog supplies the application entities those verbs act on.
 Live runs one provider action at a time and adds the outcome to the transcript.
+Each transcript entry shows the recorded room path after the action. This also
+shows the actual room alongside a model's final answer.
 
 Use `examine <object name or resource_id>` to read published resource state in
 the current room. Use `examine <resource_id> by id` for ambiguous names or

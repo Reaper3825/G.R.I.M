@@ -35,6 +35,13 @@ void runLiveWorldUITests() {
         check(!row.contains("response_body") && row.at("response_body_bytes") == nlohmann::json::array({255}) &&
               row.at("ignored_after_stop") == true && row.at("error") == "Expected failure",
               "Ollama trace lost the malformed response or its failure status");
+
+        GRIM::WorldLab::OllamaTurnTrace pending;
+        pending.requestBody = turn.requestBody;
+        pending.awaitingReply = true;
+        row = pending.toJson(4);
+        check(row.at("request_body") == pending.requestBody && row.at("awaiting_reply") == true &&
+              !row.contains("http_status"), "An in-flight turn lost its request or reported an HTTP response early");
     }
     const auto captureDirectory = std::filesystem::temp_directory_path() / GRIM::WorldLab::makeEnvironmentId();
     struct CaptureCleanup {
@@ -259,7 +266,11 @@ void runLiveWorldUITests() {
     sendCommand("go " + path);
     const auto providerState = view.session().observation();
     check(!providerState.contains("goal") && !providerState.contains("prompt"), "The hub briefing leaked into a provider room");
+    check(renderedTestText.find("> go " + path + "\nRoom: " + path + "\n") != std::string::npos,
+          "The Live transcript did not show the room reached by navigation");
     sendCommand("back");
+    check(renderedTestText.find("> back\nRoom: /\n") != std::string::npos,
+          "The Live transcript did not show the hub after returning");
     check(entries.back().state.at("goal_source_id") == "arrival" &&
           entries.back().state.at("prompt") == prompt &&
           entries.back().feedback.find("Reach the fixture room.") != std::string::npos, "Returning to the hub lost the selected Goal");
@@ -284,6 +295,73 @@ void runLiveWorldUITests() {
     check(renderedTestText.find("Select Sandbox mode before running Qwen.") != std::string::npos &&
           entries.size() == captureSize, "Qwen changed the session in Production mode");
 
+    {
+        using Json = nlohmann::json;
+        using GRIM::WorldLab::TurnDetails;
+        const auto request = [](const Json& input) {
+            return Json{{"messages", Json::array({{{"role", "system"}, {"content", "Fixture instructions"}},
+                                                  {{"role", "user"}, {"content", input.dump()}}})},
+                        {"model", "fixture-model"}, {"format", {{"type", "object"}}}}.dump();
+        };
+        const auto reply = [](const std::string& choice, const std::string& value) {
+            return Json{{"message", {{"content", Json{{"choice", choice}, {"value", value}}.dump()}}}}.dump();
+        };
+        const std::string filename = "capture-viewer-fixture.json";
+        const auto tracePath = captureDirectory / ("ollama-" + filename);
+        const auto worldPath = captureDirectory / filename;
+        const auto firstRequest = request({{"current_location_path", "/"}, {"available_commands", {"go " + path}}});
+        const auto secondRequest = request({{"current_location_path", path}, {"observation", "Visible directory"},
+                                            {"next_requested_action", "Submit final answer"}, {"callable_tools", {"Submit final answer"}}});
+        const Json trace{{"format", "grim-ollama-transport-trace"}, {"version", 1}, {"capture", filename},
+                         {"turns", Json::array({{{"turn", 1}, {"request_body", firstRequest},
+                                                {"http_status", 200}, {"dispatched_command", "go " + path},
+                                                {"response_body", reply("go " + path, "")}},
+                                               {{"turn", 2}, {"request_body", secondRequest},
+                                                {"http_status", 200}, {"response_body", reply("Submit final answer", "I arrived.")}}})}};
+        const Json state{{"location_path", path}, {"episode", {{"status", "active"}, {"coverage", "unverified"},
+            {"requirements", Json::array({{{"text", "Find the directory"}, {"status", "unverified"}}})}}}};
+        auto ending = state;
+        ending["attempt_verdict"] = "failed";
+        const auto world = Json::array({{{"action", "Model start"}, {"feedback", ""}, {"state", Json::object()}},
+                                        {{"action", "Tools changed"}, {"feedback", ""}, {"state", Json::object()}},
+                                        {{"action", "go " + path}, {"feedback", "Arrived in fixture"}, {"state", state}},
+                                        {{"action", "Model answer"}, {"feedback", "I arrived."}, {"state", ending}}});
+        GRIM::WorldLab::saveJsonFile(tracePath, trace);
+        auto saved = GRIM::WorldLab::loadSavedModelTurns(tracePath);
+        check(!saved.historyError.empty() && saved.turns.size() == 2, "A missing world capture hid the model trace");
+        GRIM::WorldLab::saveJsonFile(worldPath, world);
+        saved = GRIM::WorldLab::loadSavedModelTurns(tracePath);
+        const auto outcome = GRIM::WorldLab::formatModelTurn(saved.turns.at(1), saved.history, TurnDetails::Outcome);
+        const auto raw = GRIM::WorldLab::formatModelTurn(saved.turns.at(0), saved.history, TurnDetails::Raw);
+        const auto input = GRIM::WorldLab::formatModelTurn(saved.turns.at(1), saved.history, TurnDetails::Input);
+        check(saved.turns.at(0).at("world_history_index") == 2 && outcome.find("Attempt verdict\nfailed") != std::string::npos &&
+              outcome.find("unverified | Find the directory") != std::string::npos,
+              "Saved turns did not link the reply to the world action and verdict");
+        check(raw.find(firstRequest) != std::string::npos && input.find("Current room path\n" + path) != std::string::npos &&
+              input.find("Observation\nVisible directory") != std::string::npos && input.find("Fixture instructions") != std::string::npos,
+              "Viewer lost the original or decoded model input");
+        check(input.find("Response schema") == std::string::npos && raw.find("\"format\":{\"type\":\"object\"}") != std::string::npos,
+              "The response schema must appear only in the raw request view");
+
+        click(350, 20); // Model turns tab.
+        check(renderedTestText.find("Current run") != std::string::npos, "Model turns tab did not open");
+        click(520, 202); // Capture source dropdown.
+        click(520, 254); // Saved trace, below Current run.
+        check(renderedTestText.find("Visible directory") != std::string::npos, "Saved trace did not display model input");
+        click(520, 230); // Turn picker.
+        click(520, 285); // Turn 1, below Latest turn.
+        check(renderedTestText.find("Turn 1") != std::string::npos && renderedTestText.find("Turn 2\n") == std::string::npos,
+              "Turn picker did not switch to the earlier request");
+        click(820, 230); // View selector.
+        click(820, 285); // Reply and outcome.
+        check(renderedTestText.find("Qwen's choice") != std::string::npos && entries.size() == captureSize,
+              "Inspecting a turn lost its reply or changed Live history");
+        click(230, 20); // Transcript tab.
+        check(renderedTestText.find("> back") != std::string::npos, "Returning to the transcript lost the world history");
+        std::filesystem::remove(tracePath);
+        std::filesystem::remove(worldPath);
+    }
+
     if (std::getenv("GRIM_QWEN_SMOKE")) {
         ResourceDescriptor directory;
         directory.resource_id = "working_directory";
@@ -305,6 +383,9 @@ void runLiveWorldUITests() {
         const auto inspection = std::find_if(entries.begin(), entries.end(), [](const auto& entry) {
             return entry.action.starts_with("examine ") && entry.feedback.find("/profile") != std::string::npos;
         });
+        check(std::count_if(entries.begin(), entries.end(), [](const auto& entry) {
+            return entry.state.contains("resource_inspection");
+        }) == 1, "Qwen re-inspected the fixed Sandbox working directory");
         check(entries.size() >= 6 && entries.front().state.at("goal_source_id") == "live-qwen-sandbox-demo" &&
               entries[1].action == "Model start" && inspection != entries.end() &&
               entries.back().action == "Model answer" && entries.back().feedback.find("/profile") != std::string::npos &&

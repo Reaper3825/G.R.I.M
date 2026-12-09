@@ -70,7 +70,7 @@ public:
         InitializeProcThreadAttributeList(nullptr, 1, 0, &bytes);
         buffer_.resize(bytes);
         value_ = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buffer_.data());
-        require(InitializeProcThreadAttributeList(value_, 1, 0, &bytes), "Cannot initialize Docker process attributes");
+        require(InitializeProcThreadAttributeList(value_, 1, 0, &bytes), "Cannot initialize terminal process attributes");
     }
     ~Attributes() { DeleteProcThreadAttributeList(value_); }
     LPPROC_THREAD_ATTRIBUTE_LIST get() const { return value_; }
@@ -81,20 +81,20 @@ private:
 
 class Process {
 public:
-    explicit Process(const std::vector<std::wstring>& arguments) {
+    Process(const std::vector<std::wstring>& arguments, const wchar_t* directory) {
         Handle childOutput, childError;
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-        require(CreatePipe(output_.put(), childOutput.put(), &inherit, 0), "Cannot create Docker output pipe");
-        require(CreatePipe(error_.put(), childError.put(), &inherit, 0), "Cannot create Docker error pipe");
+        require(CreatePipe(output_.put(), childOutput.put(), &inherit, 0), "Cannot create terminal output pipe");
+        require(CreatePipe(error_.put(), childError.put(), &inherit, 0), "Cannot create terminal error pipe");
         require(SetHandleInformation(output_.get(), HANDLE_FLAG_INHERIT, 0), "Cannot protect output pipe");
         require(SetHandleInformation(error_.get(), HANDLE_FLAG_INHERIT, 0), "Cannot protect error pipe");
         Handle childInput(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                       &inherit, OPEN_EXISTING, 0, nullptr));
-        require(childInput.get() != INVALID_HANDLE_VALUE, "Cannot open NUL for Docker");
+        require(childInput.get() != INVALID_HANDLE_VALUE, "Cannot open NUL for terminal input");
         HANDLE inherited[]{childInput.get(), childOutput.get(), childError.get()};
         Attributes attributes;
         require(UpdateProcThreadAttribute(attributes.get(), 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                          inherited, sizeof(inherited), nullptr, nullptr), "Cannot configure Docker pipes");
+                                          inherited, sizeof(inherited), nullptr, nullptr), "Cannot configure terminal pipes");
         STARTUPINFOEXW startup{};
         startup.StartupInfo.cb = sizeof(startup);
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -104,11 +104,11 @@ public:
         startup.lpAttributeList = attributes.get();
 
         job_.reset(CreateJobObjectW(nullptr, nullptr));
-        require(job_.get() != nullptr, "Cannot create Docker process job");
+        require(job_.get() != nullptr, "Cannot create terminal process job");
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         require(SetInformationJobObject(job_.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)),
-                "Cannot configure Docker process lifetime");
+                "Cannot configure terminal process lifetime");
 
         std::wstring line;
         for (const auto& argument : arguments) {
@@ -118,20 +118,20 @@ public:
         PROCESS_INFORMATION child{};
         require(CreateProcessW(arguments.at(0).c_str(), line.data(), nullptr, nullptr, TRUE,
                                EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW,
-                               nullptr, nullptr, &startup.StartupInfo, &child), "Cannot launch Docker");
+                               nullptr, directory, &startup.StartupInfo, &child), "Cannot launch terminal process");
         process_.reset(child.hProcess);
         Handle thread(child.hThread);
         if (!AssignProcessToJobObject(job_.get(), process_.get())) {
             TerminateProcess(process_.get(), 1);
-            throw std::runtime_error("Cannot place Docker in its lifetime job");
+            throw std::runtime_error("Cannot place terminal process in its lifetime job");
         }
-        if (ResumeThread(thread.get()) == DWORD(-1)) throw std::runtime_error("Cannot start Docker");
+        if (ResumeThread(thread.get()) == DWORD(-1)) throw std::runtime_error("Cannot start terminal process");
     }
 
     std::optional<int> exitCode() const {
         if (WaitForSingleObject(process_.get(), 0) != WAIT_OBJECT_0) return std::nullopt;
         DWORD code = 0;
-        require(GetExitCodeProcess(process_.get(), &code), "Cannot read Docker exit code");
+        require(GetExitCodeProcess(process_.get(), &code), "Cannot read terminal exit code");
         return static_cast<int>(code);
     }
     std::string readOutput() const { return drain(output_.get()); }
@@ -142,8 +142,9 @@ private:
 };
 }
 
-ProcessResult run(const std::vector<std::wstring>& arguments, std::chrono::milliseconds timeout) {
-    Process process(arguments);
+ProcessResult run(const std::vector<std::wstring>& arguments, std::chrono::milliseconds timeout,
+                  const wchar_t* directory) {
+    Process process(arguments, directory);
     ProcessResult result;
     constexpr size_t streamLimit = 32 * 1024;
     const auto append = [&](std::string& target, const std::string& bytes) {
@@ -188,5 +189,26 @@ std::wstring dockerExecutable() {
     const auto found = SearchPathW(nullptr, L"docker.exe", nullptr, static_cast<DWORD>(std::size(path)), path, nullptr);
     if (found && found < std::size(path)) return path;
     throw std::runtime_error("Docker Desktop is required for the Sandbox terminal");
+}
+
+std::wstring localShellExecutable() {
+    wchar_t path[32768]{};
+    const DWORD length = GetEnvironmentVariableW(L"ProgramFiles", path, static_cast<DWORD>(std::size(path)));
+    const auto installed = std::filesystem::path(length && length < std::size(path) ? path : L"C:\\Program Files") /
+                           L"Git/bin/sh.exe";
+    if (std::filesystem::is_regular_file(installed)) return installed.wstring();
+
+    wchar_t search[32768]{};
+    const DWORD searchLength = GetEnvironmentVariableW(L"PATH", search, static_cast<DWORD>(std::size(search)));
+    if (searchLength && searchLength < std::size(search)) {
+        const auto git = SearchPathW(search, L"git.exe", nullptr, static_cast<DWORD>(std::size(path)), path, nullptr);
+        if (git && git < std::size(path)) {
+            const auto shell = std::filesystem::path(path).parent_path().parent_path() / L"bin/sh.exe";
+            if (std::filesystem::is_regular_file(shell)) return shell.wstring();
+        }
+        const auto shell = SearchPathW(search, L"sh.exe", nullptr, static_cast<DWORD>(std::size(path)), path, nullptr);
+        if (shell && shell < std::size(path)) return path;
+    }
+    throw std::runtime_error("A local POSIX shell is required. Use Git for Windows or make sh.exe available on PATH.");
 }
 }

@@ -220,8 +220,12 @@ Evidence itself never performs setup.
 
 In **World Lab → Live**, the mode button selects the data used by the internal
 Live session. The same System Hub, provider rooms, navigation, and command input
-carry across the switch. In Sandbox, `terminal.exec ls D/Hartwell` runs through
-Docker with the session copy of the drives mounted at `/profile`.
+carry across the switch. In Production, `terminal.exec` runs in the local
+Terminal working directory and the `editor` tools use local Windows drives.
+In Sandbox, `terminal.exec ls D/Hartwell` runs through Docker with the session
+copy of the drives mounted at `/profile`, and `editor` uses the same staged
+drives. A path such as `D/Hartwell/notes.txt` selects the drive in the active
+environment when passed to an editor tool.
 
 The default profile is `D:\GRIM-Sandbox-PCs\win_computer_000007`. Set
 `GRIM_SANDBOX_PROFILE` in the GRIM process environment to use another extracted

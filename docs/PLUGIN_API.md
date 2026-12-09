@@ -529,12 +529,19 @@ plugins register or unload.
 ### Terminal provider
 
 Terminal Plugin is discovered from `deployed_plugins/terminal_plugin` and
-publishes the `working_directory` resource. Its
-`terminal.exec` tool runs POSIX shell commands using the existing scoped
-Sandbox dispatch export. Docker mounts the session profile's copied drives
-at `/profile` for each command. Results report stdout, stderr, exit status,
-timeout, and output truncation. The plugin uses Coffer to decode terminal
-formatting in the captured output.
+publishes the `working_directory` resource. `terminal.exec` runs POSIX shell
+commands locally in Production using Git for Windows or `sh.exe` on `PATH`.
+The published directory is the Production starting directory. In Sandbox,
+Docker mounts the session's copied drives at `/profile` for each command.
+Both modes report stdout, stderr, exit status, timeout, and output truncation.
+The plugin uses Coffer to decode terminal formatting in the captured output.
+
+### Text Editor provider
+
+The `editor` tools use the same UTF-8 editing operations in both modes. A drive
+path such as `D/notes.txt` resolves to the corresponding local drive in
+Production and to the staged drive in Sandbox. Production also accepts an
+absolute Windows drive path such as `D:/notes.txt`.
 
 ### Native calculator plugin
 

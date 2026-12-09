@@ -92,9 +92,10 @@ int main(int argc, char** argv) try {
     const auto roster = registry.getRegisteredTools(&revision, mode);
     const auto provider = roster.at(0).provider;
     check(roster.size() == 6 && provider.name == "Text Editor Plugin", "Sandbox editor roster is incomplete");
-    check(registry.getModelTools().empty(), "Editor tools appeared in Production model tools");
-    check(registry.invoke("editor.read", "{}").at("error_code") == "ERR_EDITOR_PRODUCTION",
-          "Production editor dispatch must fail");
+    const auto modelTools = registry.getModelTools();
+    check(modelTools.size() == roster.size(), "Production and Sandbox editor rosters differ");
+    for (size_t i = 0; i < roster.size(); ++i)
+        check(modelTools[i].tool_id == roster[i].tool_id && modelTools[i].isWorldVerb(), "Editor tool is missing from Production");
 
     auto run = [&](std::string_view verb, Json arguments) {
         const auto command = std::string(verb) + ' ' + arguments.dump();
@@ -140,7 +141,7 @@ int main(int argc, char** argv) try {
     failure("editor.read", {{"document", "D/binary.txt"}}, "plain UTF-8");
     check(CreateHardLinkW((sandboxPath / "D/linked.txt").c_str(), (source / "drives" / document).c_str(), nullptr),
           "Cannot create a hard-link fixture");
-    failure("editor.read", {{"document", "D/linked.txt"}}, "unlinked Sandbox text file");
+    failure("editor.read", {{"document", "D/linked.txt"}}, "unlinked text file");
     const auto first = success("editor.read", {{"document", "D/long.txt"}, {"start_line", 1}, {"end_line", 1}});
     check(first.at("next_offset") == 2047, "Read page split a UTF-8 character");
     const auto rest = success("editor.read", {{"document", "D/long.txt"}, {"start_line", 1}, {"end_line", 1},
@@ -155,6 +156,25 @@ int main(int argc, char** argv) try {
         "more than once");
     for (const auto& entry : fs::recursive_directory_iterator(sandboxPath))
         check(entry.path().extension() != ".tmp", "A failed edit left a staging file behind");
+
+    const auto local = root / "local.txt";
+    const auto localPath = local.generic_u8string();
+    const std::string absolute(localPath.begin(), localPath.end());
+    const std::string dualMode = absolute.substr(0, 1) + absolute.substr(2);
+    fs::create_directories((sandboxPath / fs::u8path(dualMode)).parent_path());
+    write(sandboxPath / fs::u8path(dualMode), "staged");
+    const auto localCall = [&](std::string_view verb, const Json& arguments) {
+        const auto reply = registry.invoke(std::string(verb), arguments.dump());
+        check(reply.at("status") == "completed", reply.dump());
+        return reply.at("payload");
+    };
+    localCall("editor.create", {{"document", absolute}, {"text", "local"}});
+    const auto localRead = localCall("editor.read", {{"document", dualMode}});
+    check(localRead.at("text") == "local", "Production editor did not read the local file");
+    localCall("editor.replace", {{"document", dualMode}, {"revision", localRead.at("revision")},
+                               {"old", "local"}, {"new", "edited"}});
+    check(bytes(local) == "edited" && success("editor.read", {{"document", dualMode}}).at("text") == "staged",
+          "Production and Sandbox editor calls did not use independent files");
     std::cout << "Text Editor plugin registry, world dispatch, and Sandbox file tests passed\n";
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

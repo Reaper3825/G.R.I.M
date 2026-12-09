@@ -56,52 +56,40 @@ json responseSchema(const json& commands, const json& templates) {
                     {"properties", {{"choice", {{"type", "string"}, {"enum", choices}}}, {"value", std::move(value)}}},
                     {"required", {"choice", "value"}}, {"additionalProperties", false}};
     };
+    auto valueChoices = json::array();
+    for (const auto& entry : templates) {
+        const auto& text = entry.get_ref<const std::string&>();
+        if (text != submitAnswer) valueChoices.push_back(worldVerbId(text));
+    }
     auto alternatives = json::array();
-    if (!commands.empty())
-        alternatives.push_back(form(commands, {{"type", "string"}, {"enum", {""}}}));
-    auto withValue = form(templates, {{"type", "string"}, {"minLength", 1}});
-    if (alternatives.empty()) return withValue;
-    alternatives.push_back(std::move(withValue));
+    if (!commands.empty()) alternatives.push_back(form(commands, {{"type", "string"}, {"enum", {""}}}));
+    if (!valueChoices.empty()) alternatives.push_back(form(valueChoices, {{"type", {"object", "string"}}}));
+    alternatives.push_back(form(json::array({submitAnswer}), {{"type", "string"}, {"minLength", 1}}));
+    if (alternatives.size() == 1) return std::move(alternatives.front());
     return {{"oneOf", std::move(alternatives)}};
 }
 
-std::string ollamaRequestBody(const json& input) {
-    const std::string instruction =
-        "Play the GRIM World Lab goal using actual observations. The current_location_path identifies the room "
-        "you are in. A launch request acknowledges the request only. Inspect the same app ID after requesting "
-        "a launch to verify its running status. Use documentation only for learning how a tool is called. "
-        "Gather the requested observations before answering. Report what actually happened if you "
-        "cannot finish. Move back through System Hub when switching between provider rooms. "
-        "Copy a choice exactly as shown. For an available command, use an empty value. "
-        "Inspecting a tool reads its contract. For a command template, use the full template as your choice "
-        "and put only the argument in value. To submit, choose Submit final answer and write your observations in value.";
+std::string ollamaRequestBody(const nlohmann::ordered_json& input) {
+    constexpr auto instruction =
+        "You operate in GRIM World Lab. Pursue the supplied Goal within its constraints. "
+        "Use the task prompt to understand the request. Use current_location_path as your current room and "
+        "use observation and action_results to verify progress against the Goal's success criteria.\n\n"
+        "On each turn, return one JSON object with choice and value. "
+        "For an entry in world_commands, copy the full command into choice and set value to an empty string. "
+        "For an entry in callable_tools, put the tool ID in choice and pass its arguments in value as a JSON object "
+        "or text, following the tool's documented format. Use available inspection commands to learn tool requirements when needed.\n\n"
+        "Choose Submit final answer when the success criteria are met or you cannot make further progress. "
+        "Put a brief report in value based on the observed results, including any unmet requirements.";
     const json body = {
         {"model", model}, {"think", false}, {"stream", false},
-        {"format", responseSchema(input.at("available_commands"), input.at("value_command_templates"))},
-        {"options", {{"temperature", 0}, {"num_ctx", 8192}, {"num_predict", 256}}},
+        {"format", responseSchema(input.at("world_commands"), input.at("callable_tools"))},
+        {"options", {{"temperature", 0}, {"num_ctx", 8192}, {"num_predict", 1024}}},
         {"messages", json::array({
             {{"role", "system"}, {"content", instruction}},
             {{"role", "user"}, {"content", input.dump(-1, ' ', false, json::error_handler_t::replace)}}
         })}
     };
     return body.dump();
-}
-
-OllamaTurnTrace postOllama(std::string body) {
-    OllamaTurnTrace trace;
-    trace.requestBody = std::move(body);
-    try {
-        auto result = cpr::Post(
-            cpr::Url{"http://127.0.0.1:11434/api/chat"}, cpr::Header{{"Content-Type", "application/json"}},
-            cpr::Body{trace.requestBody}, cpr::ConnectTimeout{3000}, cpr::Timeout{60000},
-            cpr::Proxies{{"http", ""}}, cpr::Redirect{false});
-        trace.httpStatus = result.status_code;
-        trace.responseBody = std::move(result.text);
-        if (result.error) trace.transportError = std::move(result.error.message);
-    } catch (const std::exception& error) {
-        trace.transportError = error.what();
-    }
-    return trace;
 }
 
 json readOllamaReply(const OllamaTurnTrace& trace) {
@@ -112,8 +100,10 @@ json readOllamaReply(const OllamaTurnTrace& trace) {
         const auto detail = response.is_object() ? response.value("error", std::string{}) : std::string{};
         throw std::runtime_error("Ollama HTTP " + std::to_string(trace.httpStatus) + ": " + detail);
     }
-    if (!response.is_object() || response.value("done_reason", std::string{}) == "length")
+    if (!response.is_object())
         throw std::runtime_error("Ollama returned an incomplete turn.");
+    if (response.value("done_reason", std::string{}) == "length")
+        throw std::runtime_error("Ollama reached its output token limit before finishing the turn.");
     return json::parse(response.at("message").at("content").get<std::string>());
 }
 
@@ -121,11 +111,25 @@ std::string resolveCommand(const std::string& choice, const std::string& value, 
     if (value.empty()) {
         if (std::find(menu.commands.begin(), menu.commands.end(), choice) != menu.commands.end()) return choice;
     } else if (value.find_first_not_of(" \t") != std::string::npos &&
-               std::find(menu.templates.begin(), menu.templates.end(), choice) != menu.templates.end()) {
-        return std::string(worldVerbId(choice)) + ' ' + value;
+               std::any_of(menu.templates.begin(), menu.templates.end(), [&](const auto& entry) {
+                   return entry != submitAnswer && worldVerbId(entry) == choice;
+               })) {
+        return choice + ' ' + value;
     }
     return {};
 }
+}
+
+LiveWorldModelRun::TransportResponse LiveWorldModelRun::postOllama(const std::string& body) {
+    try {
+        auto result = cpr::Post(
+            cpr::Url{"http://127.0.0.1:11434/api/chat"}, cpr::Header{{"Content-Type", "application/json"}},
+            cpr::Body{body}, cpr::ConnectTimeout{3000}, cpr::Timeout{60000},
+            cpr::Proxies{{"http", ""}}, cpr::Redirect{false});
+        return {std::move(result.text), result.error ? std::move(result.error.message) : std::string{}, result.status_code};
+    } catch (const std::exception& error) {
+        return {{}, error.what(), 0};
+    }
 }
 
 LiveWorldActionMenu LiveWorldActionMenu::fromObservation(const nlohmann::json& observation) {
@@ -134,17 +138,24 @@ LiveWorldActionMenu LiveWorldActionMenu::fromObservation(const nlohmann::json& o
 }
 
 nlohmann::json OllamaTurnTrace::toJson(std::size_t turn) const {
-    json record{{"turn", turn}, {"request_body", requestBody}, {"http_status", httpStatus}};
-    // Invalid UTF-8 must not make the capture fail or replace response bytes.
-    try {
-        record["response_body"] = responseBody;
-        (void)record.at("response_body").dump();
-    } catch (const json::type_error&) {
-        record.erase("response_body");
-        record["response_body_bytes"] = std::vector<unsigned char>(responseBody.begin(), responseBody.end());
+    json record{{"turn", turn}, {"request_body", requestBody}};
+    if (awaitingReply) {
+        record["awaiting_reply"] = true;
+    } else {
+        record["http_status"] = httpStatus;
+        // Invalid UTF-8 must not make the capture fail or replace response bytes.
+        try {
+            record["response_body"] = responseBody;
+            (void)record.at("response_body").dump();
+        } catch (const json::type_error&) {
+            record.erase("response_body");
+            record["response_body_bytes"] = std::vector<unsigned char>(responseBody.begin(), responseBody.end());
+        }
     }
     if (resolvedCommand) record["resolved_command"] = *resolvedCommand;
     if (dispatchedCommand) record["dispatched_command"] = *dispatchedCommand;
+    if (worldHistoryIndex) record["world_history_index"] = *worldHistoryIndex;
+    if (attemptHistoryIndex) record["attempt_history_index"] = *attemptHistoryIndex;
     if (!transportError.empty()) record["transport_error"] = transportError;
     if (!error.empty()) record["error"] = error;
     if (ignored) record["ignored_after_stop"] = true;
@@ -210,6 +221,10 @@ void LiveWorldModelRun::finishAttempt(LiveWorldSession& session, std::optional<s
     } else {
         session.recordModelObservation("Model stopped", status_, std::move(state));
     }
+    if (!transportTrace_.empty()) {
+        transportTrace_.back().attemptHistoryIndex = session.history().size() - 1;
+        ++traceRevision_;
+    }
     releaseEnvironment();
 }
 
@@ -229,23 +244,48 @@ void LiveWorldModelRun::requestTurn() {
     auto history = json::array();
     for (const auto& action : attempt.actions) {
         const auto& observation = stateOf(action.response);
+        if (observation.contains("tool_details") || observation.contains("tool_catalog"))
+            std::erase(menu.commands, action.command);
         history.push_back({{"command", action.command}, {"kind", observationKind(observation)},
                            {"feedback", visibleFeedback(observation).substr(0, 1200)},
                            {"resulting_location_path", observation.at("location_path")}});
+        if (const auto receipt = observation.find("host_action"); receipt != observation.end())
+            history.back()["status"] = receipt->value("status", std::string{});
     }
-    json input = {
-        {"prompt", projected.prompt},
-        {"goal", projected.reasoning_state.at("goal")},
-        {"current_location_path", state.at("location_path")},
-        {"observation", projected.reasoning_state.at("environment_context")},
-        {"action_results", std::move(history)},
-        {"remaining_actions", remaining},
-        {"available_commands", menu.commands},
-        {"value_command_templates", menu.templates}
-    };
-    turn_ = runAsync([body = ollamaRequestBody(input)]() mutable { return postOllama(std::move(body)); });
+    nlohmann::ordered_json input = nlohmann::ordered_json::object();
+    input["world_commands"] = menu.commands;
+    input["action_results"] = std::move(history);
+    input["current_location_path"] = state.at("location_path");
+    input["goal"] = projected.reasoning_state.at("goal");
+    input["observation"] = projected.reasoning_state.at("environment_context");
+    input["prompt"] = projected.prompt;
+    input["remaining_actions"] = remaining;
+    input["callable_tools"] = menu.templates;
+    auto body = ollamaRequestBody(input);
+    auto& trace = transportTrace_.emplace_back();
+    trace.requestBody = body;
+    trace.awaitingReply = true;
+    ++traceRevision_;
+    try {
+        turn_ = runAsync([body = std::move(body)] { return postOllama(body); });
+    } catch (const std::exception& error) {
+        trace.awaitingReply = false;
+        trace.transportError = error.what();
+        throw;
+    }
     turnMenu_ = std::move(menu);
     status_ = "Qwen is choosing the next step...";
+}
+
+void LiveWorldModelRun::receiveReply(bool ignored) {
+    auto& trace = transportTrace_.back();
+    trace.awaitingReply = false;
+    ++traceRevision_;
+    auto response = turn_.get();
+    trace.httpStatus = response.status;
+    trace.responseBody = std::move(response.body);
+    trace.transportError = std::move(response.error);
+    trace.ignored = ignored;
 }
 
 void LiveWorldModelRun::tick(LiveWorldSession& session) {
@@ -265,31 +305,38 @@ void LiveWorldModelRun::tick(LiveWorldSession& session) {
             auto state = stateOf(response);
             const auto feedback = visibleFeedback(state);
             session.recordModelObservation(std::exchange(pendingCommand_, std::string{}), feedback, std::move(state));
+            currentTrace->worldHistoryIndex = session.history().size() - 1;
+            ++traceRevision_;
             currentTrace = nullptr;
         }
         if (!running_) {
             if (ready(turn_)) {
-                auto trace = turn_.get();
-                trace.ignored = true;
-                transportTrace_.push_back(std::move(trace));
+                currentTrace = &transportTrace_.back();
+                receiveReply(true);
             }
             return finishAttempt(session, std::nullopt);
         }
         if (!turn_.valid()) return requestTurn();
         if (!ready(turn_)) return;
 
-        transportTrace_.push_back(turn_.get());
         currentTrace = &transportTrace_.back();
+        receiveReply(false);
         const auto reply = readOllamaReply(*currentTrace);
         const auto choice = reply.at("choice").get<std::string>();
-        const auto value = reply.at("value").get<std::string>();
-        if (reply.size() != 2 || choice.empty())
+        const auto& value = reply.at("value");
+        if (reply.size() != 2 || choice.empty() || (!value.is_string() && !value.is_object()))
             throw std::runtime_error("Qwen must choose a command or submit an answer.");
-        if (choice == submitAnswer) return finishAttempt(session, value);
+        if (choice == submitAnswer) {
+            if (!value.is_string() || value.get_ref<const std::string&>().find_first_not_of(" \t\r\n") == std::string::npos)
+                throw std::runtime_error("Qwen must submit a nonempty text answer.");
+            return finishAttempt(session, value.get<std::string>());
+        }
 
-        const auto command = resolveCommand(choice, value, turnMenu_.value());
+        const auto command = resolveCommand(choice, value.is_object() ? value.dump() : value.get<std::string>(),
+                                            turnMenu_.value());
         if (command.empty() || command.size() > 512 || command.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
             session.recordModelCommandRejection(reply.dump(-1, ' ', true).substr(0, 512));
+            currentTrace->worldHistoryIndex = session.history().size() - 1;
             throw std::runtime_error("Qwen proposed a command outside the available actions.");
         }
         turnMenu_.reset();
@@ -301,7 +348,10 @@ void LiveWorldModelRun::tick(LiveWorldSession& session) {
         });
         status_ = "Waiting for TextWorld: " + command;
     } catch (const std::exception& error) {
-        if (currentTrace) currentTrace->error = error.what();
+        if (currentTrace) {
+            currentTrace->error = error.what();
+            ++traceRevision_;
+        }
         finish(std::string("Qwen stopped: ") + error.what());
         if (environment_) {
             try {
@@ -315,6 +365,10 @@ void LiveWorldModelRun::tick(LiveWorldSession& session) {
                             {"response", receipt.response}, {"error", receipt.error}};
                     }
                     session.recordModelObservation("Model stopped", status_, std::move(state));
+                    if (!transportTrace_.empty()) {
+                        transportTrace_.back().attemptHistoryIndex = session.history().size() - 1;
+                        ++traceRevision_;
+                    }
                 } else if (episode.state == Episodes::EpisodeState::Collecting) {
                     finishAttempt(session, std::nullopt);
                 }

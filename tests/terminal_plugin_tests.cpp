@@ -54,8 +54,13 @@ void runTerminalPluginTests(const std::filesystem::path& pluginDirectory) {
     check(registry.getTool("terminal.exec")->provider.name == "Terminal Plugin", "Terminal provider name is incorrect");
     for (const auto* retired : {"filesystem.ls", "filesystem.mkdir", "filesystem.rm", "ls", "mkdir", "rm"})
         check(!registry.isRegistered(retired), "A retired filesystem command is still registered");
-    check(registry.invoke("terminal.exec", "Write-Output unexpectedly-ran").at("error_code") == "ERR_TERMINAL_PRODUCTION",
-          "Agent exec reached the Production shell");
+    check(registry.getTool("terminal.exec")->isWorldVerb(), "Terminal exec is missing from Production model tools");
+    const auto local = registry.invoke("terminal.exec", "printf 'from-production\\n'");
+    checkReply(local);
+    check(local.at("payload").at("stdout") == "from-production\n", "Production exec did not capture local output");
+    const auto exited = registry.invoke("terminal.exec", "exit 124");
+    check(exited.at("payload").at("exit_code") == 124 && exited.at("payload").at("timed_out") == false,
+          "Production exec confused the shell exit code with a timeout");
 
 #ifdef GRIM_SANDBOX_TEXTWORLD_TESTS
     const auto production = ToolExecutionMode::Production;

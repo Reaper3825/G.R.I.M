@@ -10,12 +10,11 @@
       "world_argument_type": "value",
       "argument_format": "raw_text",
       "category": "terminal",
-      "description": "Run a POSIX shell command inside the current Docker Sandbox, starting in /profile. Drives are directories such as /profile/C and /profile/D.",
-      "short_description": "Run a command inside the Sandbox terminal",
+      "description": "Run a POSIX shell command in the active environment. Production starts in the local Terminal working directory. Sandbox starts in /profile inside Docker, with drives such as C and D.",
+      "short_description": "Run a shell command in the active environment",
       "usage": "exec <shell command>",
       "is_informational": false,
       "needs_confirmation": false,
-      "usage_type": 2,
       "parameters": [
         { "name": "command", "type": "string", "description": "One POSIX shell command", "required": true }
       ]
