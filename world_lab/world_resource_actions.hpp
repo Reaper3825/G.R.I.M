@@ -41,30 +41,23 @@ inline WorldResourceResult performWorldAction(const WorldResourceAction& action)
         auto resource = result.at("resource").get<MMO::ResourceDescriptor>();
         if (resource.resource_id != action.target || resource.parent_id != action.parent ||
             (action.runtime && resource.runtime_id != action.runtime)) return {{}, unavailable};
-        if (action.operation == GRIM_RESOURCE_OPEN) result["offset"] = action.offset;
+        if (action.operation == GRIM_RESOURCE_OPEN) {
+            if (!result.at("entries").is_array()) return {{}, unavailable};
+            result["offset"] = action.offset;
+        }
 
-        const auto providerFeedback = result.value("model_feedback", std::string{});
+        auto providerFeedback = std::move(result.at("feedback").get_ref<std::string&>());
+        if (providerFeedback.empty()) return {{}, unavailable};
+        result.erase("feedback");
         std::ostringstream feedback;
-        feedback << (resource.kind == applicationCatalogKind || providerFeedback.empty() ? resource.name : providerFeedback);
+        feedback << providerFeedback;
         if (resource.kind == applicationCatalogKind) {
-            const auto total = resource.state.at("total").get<size_t>();
-            feedback << "\nDiscovered applications: " << total;
-            if (!resource.state.value("complete", true)) {
-                feedback << "\nDiscovery incomplete.";
+            if (!resource.state.at("complete").get<bool>()) {
                 for (const auto& error : resource.state.at("errors")) {
                     feedback << "\n- " << error.at("backend").get<std::string>() << ": "
                              << error.at("message").get<std::string>();
                     if (error.value("retained_previous", false)) feedback << " (showing previous results)";
                 }
-            }
-            if (action.operation == GRIM_RESOURCE_OPEN) {
-                const auto& entries = result.at("entries");
-                if (!entries.is_array()) return {{}, unavailable};
-                for (const auto& entry : entries)
-                    feedback << '\n' << entry.at("name").get<std::string>() << " ("
-                             << entry.at("resource_id").get<std::string>() << ')';
-            } else {
-                feedback << "\nOpen the catalog to browse applications.";
             }
         } else if (resource.kind == "application") {
             feedback << "\nApplication ID (resource_id): " << resource.resource_id
@@ -74,9 +67,6 @@ inline WorldResourceResult performWorldAction(const WorldResourceAction& action)
                 feedback << "\nDiscovered by: " << sources.front();
                 for (size_t i = 1; i < sources.size(); ++i) feedback << ", " << sources[i];
             }
-            if (providerFeedback.empty()) feedback << "\nRunning status: " << resource.state.value("running_state", "unknown");
-        } else {
-            feedback << '\n' << resource.state.dump(2);
         }
         return {std::move(result), feedback.str()};
     } catch (const std::exception&) {

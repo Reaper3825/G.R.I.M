@@ -150,7 +150,7 @@ void runUIPluginTests(const std::filesystem::path& directory) {
     completeOnSubmit = true;
     const auto modelList = GRIM::WorldLab::WorldToolDispatch::execute("ui.list", 1);
     completeOnSubmit = false;
-    const auto modelPanels = nlohmann::json::parse(modelList.at("feedback").get<std::string>());
+    const auto& modelPanels = modelList.at("payload");
     check(modelList.at("status") == "completed" && modelPanels.at("panels")[0].at("panel_id") == "settings" &&
           !modelPanels.contains("request_id"), "UI plugin did not return the completed panel list");
     check(registry.invoke("ui.poll", "{}", {.require_canonical_model = true}).at("error_code") == "ERR_TOOL_NOT_MODEL",

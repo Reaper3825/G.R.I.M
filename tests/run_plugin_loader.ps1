@@ -32,7 +32,7 @@ foreach ($fixture in @('alpha', 'beta', 'failed', 'legacy')) {
 }
 $testArgs = $common + @('/DGRIM_BUILD_HOST', ('/D"GRIM_PLUGIN_CUDA_BIN_DIR=\"' + $toolkit.Replace('\', '/') + '\""'))
 $testSources = @('tests/plugin_shutdown_tests.cpp', 'core/plugin_manager.cpp', 'core/plugin_api_impl.cpp',
-    'MMO/Core/Registries/ProviderRegistry.cpp', 'MMO/Core/Registries/ResourceRegistry.cpp', 'MMO/Core/Registries/ToolRegistry.cpp', 'MMO/Core/ToolResultJson.cpp') |
+    'MMO/Core/Registries/ProviderRegistry.cpp', 'MMO/Core/Registries/ResourceRegistry.cpp', 'MMO/Core/Registries/ToolRegistry.cpp') |
     ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
 $testArgs += $testSources
 $testArgs += '/Fe:plugin_shutdown_tests.exe'

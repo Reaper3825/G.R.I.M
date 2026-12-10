@@ -101,11 +101,11 @@ int main(int argc, char** argv) try {
     auto success = [&](std::string_view verb, Json arguments) {
         const auto reply = run(verb, std::move(arguments));
         check(reply.at("status") == "completed", reply.dump());
-        return Json::parse(reply.at("feedback").get<std::string>());
+        return reply.at("payload");
     };
     auto failure = [&](std::string_view verb, Json arguments, std::string_view message) {
         const auto reply = run(verb, std::move(arguments));
-        check(reply.at("status") == "failed" && reply.at("message").get<std::string>().find(message) != std::string::npos,
+        check(reply.at("status") == "failed" && reply.at("feedback").get<std::string>().find(message) != std::string::npos,
               reply.dump());
     };
 

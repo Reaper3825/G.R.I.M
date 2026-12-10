@@ -1,7 +1,7 @@
 #pragma once
 #include "world_action_binding.hpp"
+#include "world_tool_feedback.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
-#include "MMO/Core/ToolResultJson.hpp"
 
 namespace GRIM::WorldLab {
 class WorldToolDispatch {
@@ -17,16 +17,12 @@ public:
                                   std::string_view providerInstance = {},
                                   MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production,
                                   const std::string& sandboxRoot = {}) {
-        auto& registry = MMO::ToolRegistry::instance();
-        nlohmann::json output = {{"action_id", actionId}, {"status", "failed"},
-                                 {"feedback", MMO::formatToolResult(nullptr)},
-                                 {"message", "Enter one world action of at most 512 bytes."}};
         if (command.empty() || command.size() > 512 ||
             command.find_first_of("\r\n\0", 0, 3) != std::string::npos)
-            return output;
+            return {{"action_id", actionId}, {"status", "failed"},
+                    {"feedback", "Enter one world action of at most 512 bytes."}};
 
         const std::string id(worldVerbId(command));
-        output["tool_id"] = id;
         const auto start = command.find_first_not_of(" \t", id.size());
         const auto argument = start == std::string::npos ? std::string_view{} : std::string_view(command).substr(start);
         const auto bind = [&](const MMO::RegisteredTool& tool, std::string& arguments) -> std::string {
@@ -59,26 +55,19 @@ public:
             }
             return {};
         };
-        const auto result = registry.invokeBound(id, bind,
+        const auto result = MMO::ToolRegistry::instance().invokeBound(id, bind,
             {.mode = mode, .require_canonical_model = true, .wait_for_completion = true, .sandbox_root = sandboxRoot});
-        output["status"] = result.at("status");
-        if (mode == MMO::ToolExecutionMode::Sandbox && output.at("status") == "completed") {
-            if (const auto effects = result.find("effects"); effects != result.end())
-                output["effects"] = *effects;
-        }
-        const auto message = result.find("message");
-        output["message"] = message != result.end() && message->is_string() ? *message : nlohmann::json("");
+        const auto& status = result.at("status");
         const auto& payload = result.at("payload");
-        if (output.at("status") == "completed") output["payload"] = payload;
-        const auto error = result.find("error_code");
-        if (error != result.end() && *error == "ERR_TOOL_ARGUMENT_BINDING")
-            output["feedback"] = MMO::formatToolResult(nlohmann::json{{"error", output["message"]}});
-        else
-            output["feedback"] = payload.empty() && output["message"] != ""
-                ? MMO::formatToolResult(nlohmann::json{{"message", output["message"]}})
-                : MMO::formatToolResult(payload);
-        if (const auto feedback = result.find("model_feedback"); feedback != result.end() && feedback->is_string())
-            output["model_feedback"] = *feedback;
+        nlohmann::json output = {{"action_id", actionId}, {"tool_id", id}, {"status", status},
+                                 {"feedback", worldToolFeedback(result)}};
+        if (status == "completed") {
+            output["payload"] = payload;
+            if (mode == MMO::ToolExecutionMode::Sandbox) {
+                if (const auto effects = result.find("effects"); effects != result.end())
+                    output["effects"] = *effects;
+            }
+        }
         return output;
     }
 };

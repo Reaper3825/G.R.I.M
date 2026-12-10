@@ -127,18 +127,14 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
         }
         if (result.data.is_object()) {
             result.data["entity_id"] = entity;
-            auto modelFeedback = result.data.value("model_feedback", std::string{"Application catalog summary unavailable."});
             if (action.operation == GRIM_RESOURCE_OPEN) {
                 const auto& name = visible.at(entity).get_ref<const std::string&>();
-                if (!result.data.at("next_offset").is_null())
-                    modelFeedback += "\nFor more applications, use " + TextWorldCommands::live().format("next/catalog", {name});
                 appendCatalogPageGuidance(result, name);
                 pages.insert_or_assign(entity, result.data);
                 state["resource_catalog"] = std::move(result.data);
             } else {
                 state["resource_inspection"] = std::move(result.data);
             }
-            state["model_feedback"] = std::move(modelFeedback);
         } else {
             if (operation == "open" || operation == "next") pages.erase(entity);
             state["observation_error"] = "Resource unavailable";
@@ -153,13 +149,7 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
 
 inline void applyHostActionObservation(nlohmann::json& state, nlohmann::json action) {
     state["feedback"] = std::move(action.at("feedback"));
-    state.erase("model_feedback");
-    if (const auto found = action.find("model_feedback"); found != action.end()) {
-        state["model_feedback"] = std::move(*found);
-        action.erase(found);
-    }
     action.erase("feedback");
-    action.erase("message");
     state["host_action"] = std::move(action);
 }
 

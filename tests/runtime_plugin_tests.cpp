@@ -68,7 +68,7 @@ void runRuntimePluginTests(const std::filesystem::path& memoryDirectory) {
           "Invalid retrieval limit was accepted");
 
     const auto remembered = GRIM::WorldLab::WorldToolDispatch::execute("memory.remember my color is blue", 1);
-    check(remembered.at("status") == "completed" && remembered.at("message") == "[Memory] Remembered: my color is blue", "Remember failed");
+    check(remembered.at("status") == "completed" && remembered.at("feedback") == "[Memory] Remembered: my color is blue", "Remember failed");
     check(recall("my color").at("status") == "failed", "Remembered record was committed before retrieval");
     check(recall("blue").at("message") == "[Memory] recent blue fact", "Short-term recall failed");
 

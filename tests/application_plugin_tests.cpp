@@ -90,7 +90,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         return GRIM::WorldLab::WorldToolDispatch::execute(command, 1, {}, {}, sandboxMode, root);
     };
     const auto sandboxValue = [](const nlohmann::json& receipt) {
-        return nlohmann::json::parse(receipt.at("feedback").get<std::string>()).at("value");
+        return receipt.at("payload").at("value");
     };
     const auto sandboxIdentities = [&](const std::string& root) {
         const auto list = sandboxRequest("applications.list", root);
@@ -100,7 +100,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             const nlohmann::json args{{"resource_id", item.at("resource_id")}, {"runtime_id", item.at("runtime_id")}};
             identities.emplace(item.at("name").get<std::string>(), args.dump());
         }
-        check(identities.size() == 2 && list.at("model_feedback").get<std::string>().find(identities.at("Sample editor")) != std::string::npos,
+        check(identities.size() == 2 && list.at("feedback").get<std::string>().find(identities.at("Sample editor")) != std::string::npos,
               "Sandbox did not list the profile's application identities");
         return identities;
     };
@@ -108,8 +108,8 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     const auto secondApps = sandboxIdentities(secondRoot);
     const auto firstPage = sandboxRequest(R"(applications.list {"limit":1})", firstRoot);
     check(firstPage.at("status") == "completed" &&
-          firstPage.at("model_feedback").get<std::string>().find(R"(applications.list {"offset":1})") != std::string::npos,
-          "Provider model feedback omitted the next page command");
+          firstPage.at("feedback").get<std::string>().find(R"(applications.list {"offset":1})") != std::string::npos,
+          "Provider feedback omitted the next page command");
     const auto inspectSandbox = [&](const std::string& args, const std::string& root) {
         return sandboxRequest("applications.inspect " + args, root);
     };
@@ -125,7 +125,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     const auto afterLaunch = inspectSandbox(editorArgs, firstRoot);
     const auto launchedState = sandboxValue(afterLaunch).at("application").at("state");
     check(launchedState.at("launch_outcome") == "requested" && launchedState.at("running_state") == "running" &&
-          afterLaunch.at("model_feedback").get<std::string>().find("Running status: running") != std::string::npos &&
+          afterLaunch.at("feedback").get<std::string>().find("Running status: running") != std::string::npos &&
           sandboxValue(inspectSandbox(secondApps.at("Sample editor"), secondRoot)).at("application").at("state").at("running_state") == "not_running",
           "Sandbox inspection failed to confirm its own launch or shared state across profiles");
     const auto disabled = firstApps.at("Disabled app");
@@ -201,8 +201,8 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
               "Live inspection did not retain the structured runtime ID");
         const auto launched = submitLive(launchCommand);
         check(launched.at("status") == "completed" &&
-              json::parse(launched.at("feedback").get<std::string>()).at("value").at("launch_requested") == true &&
-              live.history().back().feedback == "Application launch requested.", "Live did not report the selected application launch");
+              launched.at("payload").at("value").at("launch_requested") == true &&
+              live.history().back().feedback == "Application launch requested for Test editor.", "Live did not report the selected application launch");
         live.submitCommand("back");
         check(submitLive(launchCommand).at("status") == "failed", "Leaving the provider room retained Live launch access");
 
@@ -214,9 +214,9 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
                   "Model feedback exposed an internal application identifier or omitted the name");
         };
         const auto listing = submitLive("applications.list");
-        check(listing.at("feedback").get<std::string>().find("launch_target") != std::string::npos,
-              "Provider application listing was changed by the model view");
-        expectCompactApplication(liveTurnFeedback(live.history().back()));
+        check(listing.at("payload").at("value").at("applications").at(0).at("state").contains("launch_target"),
+              "Live lost structured application details");
+        expectCompactApplication(live.history().back().feedback);
 
         live.submitCommand("enter Application");
         live.submitCommand("open application_catalog");
@@ -225,7 +225,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
               "Live catalog did not expose the observed application resource");
         check(submitLive("applications.inspect Test editor").at("status") == "completed",
               "Live failed to inspect the observed application");
-        expectCompactApplication(liveTurnFeedback(live.history().back()));
+        expectCompactApplication(live.history().back().feedback);
 
         const auto verb = registry.getTool("applications.launch");
         const auto reference = worldEntityReference(originalEntities.front());
@@ -307,6 +307,10 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         const auto contract = step("examine applications.list");
         check(contract.contains("tool_details") && !contract.contains("host_action"), "Reading a contract executed the provider");
         const auto listing = step("applications.list");
+        const auto modelInput = buildLiveModelInput(live, 6);
+        check(modelInput.at("action_results").back().at("feedback") == live.history().back().feedback &&
+              !listing.at("host_action").contains("feedback") && !listing.at("host_action").contains("message"),
+              "Live did not record one shared feedback string for the provider action");
         const auto apps = listing.at("host_action").at("payload").at("value").at("applications");
         const auto editor = std::find_if(apps.begin(), apps.end(), [](const auto& app) { return app.at("name") == "Sample editor"; });
         check(editor != apps.end(), "Application discovery did not use the assigned profile");
@@ -332,10 +336,10 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Incomplete catalog refresh failed");
     const auto incomplete = GRIM::WorldLab::WorldToolDispatch::execute("applications.list", 1);
     const auto diagnostics = incomplete.at("payload").at("value").at("errors").at(0).at("message").get<std::string>();
-    const auto modelFeedback = incomplete.at("model_feedback").get<std::string>();
-    check(!diagnostics.empty() && modelFeedback.find("Discovery incomplete.") != std::string::npos &&
-          modelFeedback.find(diagnostics) == std::string::npos, "Provider model feedback exposed backend diagnostics");
-    const auto resourceFeedback = openCatalog().at("model_feedback").get<std::string>();
+    const auto feedback = incomplete.at("feedback").get<std::string>();
+    check(!diagnostics.empty() && feedback.find("Discovery incomplete.") != std::string::npos &&
+          feedback.find(diagnostics) == std::string::npos, "Provider feedback exposed backend diagnostics");
+    const auto resourceFeedback = openCatalog().at("feedback").get<std::string>();
     check(resourceFeedback.find("Discovery incomplete.") != std::string::npos &&
           resourceFeedback.find(diagnostics) == std::string::npos, "Catalog resource feedback exposed backend diagnostics");
     fs::remove(aliasFile);

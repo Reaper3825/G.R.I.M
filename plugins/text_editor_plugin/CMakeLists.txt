@@ -19,8 +19,7 @@ if(WIN32 AND GRIM_TEXT_EDITOR_TESTS)
         "${GRIM_PLUGIN_ROOT}/core/plugin_api_impl.cpp"
         "${GRIM_PLUGIN_ROOT}/MMO/Core/Registries/ProviderRegistry.cpp"
         "${GRIM_PLUGIN_ROOT}/MMO/Core/Registries/ResourceRegistry.cpp"
-        "${GRIM_PLUGIN_ROOT}/MMO/Core/Registries/ToolRegistry.cpp"
-        "${GRIM_PLUGIN_ROOT}/MMO/Core/ToolResultJson.cpp")
+        "${GRIM_PLUGIN_ROOT}/MMO/Core/Registries/ToolRegistry.cpp")
     target_compile_features(text_editor_plugin_tests PRIVATE cxx_std_20)
     target_compile_definitions(text_editor_plugin_tests PRIVATE GRIM_BUILD_HOST NOMINMAX WIN32_LEAN_AND_MEAN)
     target_include_directories(text_editor_plugin_tests PRIVATE

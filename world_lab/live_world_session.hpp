@@ -158,8 +158,8 @@ public:
         try {
             auto receipt = completed.result.get();
             if (!catalogPageVisible()) openResourceCatalog_ = nullptr;
-            auto feedback = receipt.at("message").get<std::string>();
-            if (feedback.empty()) feedback = receipt.at("feedback").get<std::string>();
+            auto feedback = std::move(receipt.at("feedback").get_ref<std::string&>());
+            receipt.erase("feedback");
             if (receipt.at("status") == "failed") feedback = "Action rejected: " + feedback;
             else if (receipt.at("status") == "unknown") {
                 feedback = "Action outcome unknown: " + feedback;

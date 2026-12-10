@@ -3,13 +3,6 @@
 
 namespace GRIM::WorldLab {
 
-inline std::string liveTurnFeedback(const LiveWorldSession::Entry& entry) {
-    const auto receipt = entry.state.find("host_action");
-    if (receipt != entry.state.end())
-        return receipt->value("model_feedback", receipt->value("feedback", entry.feedback));
-    return entry.feedback;
-}
-
 inline nlohmann::ordered_json buildLiveModelInput(const LiveWorldSession& session,
                                                   std::size_t remainingActions) {
     const auto state = session.observation();
@@ -25,7 +18,6 @@ inline nlohmann::ordered_json buildLiveModelInput(const LiveWorldSession& sessio
         if (!entry.state.contains("action_id")) continue;
         const auto& state = entry.state;
         const auto receipt = state.find("host_action");
-        auto feedback = liveTurnFeedback(entry);
         std::string kind = "world_observation";
         auto status = state.value("action_status", std::string("completed"));
         if (receipt != state.end()) {
@@ -35,7 +27,7 @@ inline nlohmann::ordered_json buildLiveModelInput(const LiveWorldSession& sessio
         else if (state.contains("tool_catalog")) kind = "tool_catalog";
         else if (state.contains("resource_inspection")) kind = "resource_inspection";
         history.push_back({{"command", entry.action}, {"kind", kind}, {"status", status},
-            {"feedback", feedback.substr(0, 2400)}, {"resulting_location_path", state.at("location_path")}});
+            {"feedback", entry.feedback.substr(0, 2400)}, {"resulting_location_path", state.at("location_path")}});
     }
 
     auto goal = session.visibleGoal();

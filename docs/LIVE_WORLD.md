@@ -107,7 +107,10 @@ To launch a discovered application, enter the Application room with
 `go /Application`, open `application_catalog`, and choose `applications.launch`
 for an application on the current page. The tool catalog lists verb contracts.
 The application catalog supplies the application entities those verbs act on.
-Live runs one provider action at a time and adds the outcome to the transcript.
+Live runs one provider action at a time and records one feedback string per
+action. The transcript and Qwen both read the recorded text. Qwen receives up to
+2,400 bytes of feedback per action. Saved provider receipts carry the structured
+outcome used for evaluation.
 Model turn details and saved captures retain the recorded room path after each
 action and when the model submits its final answer.
 

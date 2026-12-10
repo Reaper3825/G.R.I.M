@@ -144,7 +144,7 @@ nlohmann::json Catalog::resources(const GrimResourceQuery& query) {
         if (query.operation == GRIM_RESOURCE_INSPECT) {
             const auto feedback = root.name + "\nDiscovered applications: " + std::to_string(entries_.size()) +
                 discoveryNotice + "\nOpen the catalog to browse applications.";
-            return {{"resource", root}, {"model_feedback", feedback}};
+            return {{"resource", root}, {"feedback", feedback}};
         }
         if (query.operation != GRIM_RESOURCE_OPEN || query.offset > entries_.size() ||
             !query.limit || query.limit > 50) return nullptr;
@@ -159,10 +159,12 @@ nlohmann::json Catalog::resources(const GrimResourceQuery& query) {
         const auto nextOffset = query.offset + references.size();
         auto feedback = root.name + "\nApplications: " + std::to_string(references.size()) + " of " +
             std::to_string(entries_.size()) + discoveryNotice;
-        for (const auto& entry : references) feedback += '\n' + entry.at("name").get_ref<const std::string&>();
+        for (const auto& entry : references)
+            feedback += '\n' + entry.at("name").get_ref<const std::string&>() + " (" +
+                entry.at("resource_id").get_ref<const std::string&>() + ')';
         return {{"resource", root}, {"entries", std::move(references)}, {"total", entries_.size()},
             {"next_offset", next == entries_.end() ? nlohmann::json(nullptr) : nlohmann::json(nextOffset)},
-            {"model_feedback", std::move(feedback)}};
+            {"feedback", std::move(feedback)}};
     }
     if (query.operation != GRIM_RESOURCE_INSPECT || !query.parent_id ||
         std::string_view(query.parent_id) != catalogId || !query.runtime_id) return nullptr;
@@ -171,7 +173,7 @@ nlohmann::json Catalog::resources(const GrimResourceQuery& query) {
     auto descriptor = resource(found->first, found->second, true);
     descriptor.parent_id = catalogId;
     nlohmann::json application = std::move(descriptor);
-    return {{"resource", application}, {"model_feedback", applicationStatusFeedback(application)}};
+    return {{"resource", application}, {"feedback", applicationStatusFeedback(application)}};
 }
 
 nlohmann::json Catalog::request(const std::string& operation, const nlohmann::json& args) {

@@ -60,12 +60,15 @@ void runToolInspectionPluginTests(const std::filesystem::path& pluginDirectory) 
     matches(invoke("tool_info"), false, "[Error] Usage: tool_info <command_name>", "ERR_NO_ARGUMENT");
     matches(invoke("tool_info", "missing"), false, "[Error] Tool not found: missing", "ERR_NOT_FOUND");
     matches(invoke("list_tools", "missing"), false, "[Error] No tools in category: missing", "ERR_NO_CATEGORY");
-    for (const auto* command : {"tool_inspection.list_tools", "tool_inspection.tool_info list_tools", "tool_inspection.tool_stats 1"}) {
+    const auto checkWorldFeedback = [&](const char* command, const char* prefix) {
         const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1);
         check(result.at("status") == "completed" &&
-              nlohmann::json::parse(result.at("feedback").get<std::string>()).at("message") == result.at("message"),
+              result.at("feedback").get_ref<const std::string&>().starts_with(prefix),
               "Tool inspection results were not visible in the world");
-    }
+    };
+    checkWorldFeedback("tool_inspection.list_tools", "[Registered Tools");
+    checkWorldFeedback("tool_inspection.tool_info list_tools", "[Tool: tool_inspection.list_tools]");
+    checkWorldFeedback("tool_inspection.tool_stats 1", "[Tool Usage Statistics]");
 
     PluginManager::shutdownBatch();
     fs::remove(folder / "tool_inspection_plugin/tool_inspection_plugin.dll");

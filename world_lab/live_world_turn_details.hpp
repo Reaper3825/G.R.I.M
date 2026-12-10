@@ -157,9 +157,6 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
         }
         for (const auto& instruction : instructions) section("System instructions", instruction);
         field(request, "model", "Model");
-        field(request, "options", "Generation settings");
-        field(request, "think", "Thinking enabled");
-        field(request, "stream", "Streaming enabled");
         return text;
     }
 

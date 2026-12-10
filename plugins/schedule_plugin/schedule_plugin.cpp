@@ -18,11 +18,10 @@ GrimToolReply call(const GrimToolCall* request,const char* operation) {
         value=provider->execute(operation,
             nlohmann::json::parse(request->arguments,request->arguments+request->arguments_size));
     } catch(const std::exception& error) {value={{"success",false},{"error","service_error"},{"message",error.what()}};}
-    const bool success=value.value("success",false);
-    const std::string message=success?"Scheduling operation completed":value.value("message",std::string("Scheduling operation failed"));
-    const std::string code=success?"ERR_NONE":value.value("error",std::string("service_error"));
-    return grim::toolReply(success, message.c_str(), code.c_str(),
-                                    success ? "schedule" : "error", std::move(value));
+    const bool success = value.at("success").get<bool>();
+    const auto feedback = success ? value.dump() : value.at("message").get<std::string>();
+    const auto code = success ? "ERR_NONE" : value.at("error").get<std::string>();
+    return grim::toolReply(success, feedback, code, success ? "schedule" : "error", std::move(value));
 }
 }
 extern "C" PLUGIN_EXPORT GrimResult grim_plugin_init(const GrimPluginAPI* table, GrimPluginHandle instance) {

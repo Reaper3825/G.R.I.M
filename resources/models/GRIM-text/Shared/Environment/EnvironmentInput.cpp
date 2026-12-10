@@ -26,11 +26,10 @@ EnvironmentInferenceInput buildEnvironmentInferenceInput(
     const auto path=state.value("location_path",std::string{});
     const auto visible=[&](const char* field){return cleanEnvironmentObservation(state.value(field,std::string{}),path);};
     const auto description=visible("description"),inventory=visible("inventory");
-    const auto modelFeedback = state.find("model_feedback");
-    auto feedback = modelFeedback != state.end() && modelFeedback->is_string()
-        ? modelFeedback->get<std::string>()
-        : state.contains("host_action") ? state.value("feedback", std::string{}) : visible("feedback");
-    if (!state.contains("host_action") && (feedback == description || feedback == inventory)) feedback.clear();
+    const bool hostAction = state.contains("host_action");
+    const auto& feedbackText = state.at("feedback").get_ref<const std::string&>();
+    auto feedback = hostAction ? feedbackText : cleanEnvironmentObservation(feedbackText, path);
+    if (!hostAction && (feedback == description || feedback == inventory)) feedback.clear();
     std::string observation;
     const auto append = [&](const std::string& text, const char* label) {
         if (text.empty()) return;

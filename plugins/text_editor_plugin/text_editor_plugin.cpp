@@ -310,7 +310,8 @@ std::pair<size_t, size_t> editRange(std::string_view id, const Json& arguments, 
 }
 
 GrimToolReply savedFileReply(const char* message, Json payload, bool sandbox) {
-    auto result = GRIM::MMO::makeToolResult(true, message, "ERR_NONE", "text editing", std::move(payload));
+    const auto feedback = std::string(message) + '\n' + payload.dump();
+    auto result = GRIM::MMO::makeToolResult(true, feedback, "ERR_NONE", "text editing", std::move(payload));
     if (sandbox) {
         const auto& saved = result.at("payload");
         result["effects"] = Json::array({{{"type", "file_written"}, {"path", saved.at("document")},
@@ -345,8 +346,8 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
         auto result = id == "read" ? readText(arguments, lines, text) : searchText(arguments, lines, text);
         result["document"] = name;
         result["revision"] = currentRevision;
-        return grim::toolReply(true, id == "read" ? "Read the file." : "Searched the file.",
-                               "ERR_NONE", "text editing", std::move(result));
+        const auto feedback = result.dump();
+        return grim::toolReply(true, feedback, "ERR_NONE", "text editing", std::move(result));
     }
 
     const bool literal = id == "replace" && arguments.contains("old");
@@ -363,9 +364,11 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
     std::string_view replacement;
     if (id != "delete") replacement = arguments.at(literal ? "new" : "text").get_ref<const std::string&>();
     validateText(replacement);
-    if (replacement == text.substr(start, end - start))
-        return grim::toolReply(true, "The document already has the requested text.", "ERR_NONE", "text editing",
-                               {{"document", name}, {"bytes", bytes.size()}, {"revision", currentRevision}});
+    if (replacement == text.substr(start, end - start)) {
+        Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", currentRevision}};
+        const auto feedback = "The document already has the requested text.\n" + result.dump();
+        return grim::toolReply(true, feedback, "ERR_NONE", "text editing", std::move(result));
+    }
     bytes.replace(bomSize + start, end - start, replacement);
     validateText(bytes);
     Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};

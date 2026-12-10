@@ -154,8 +154,9 @@ A tool sidecar can set `sandbox_usage` to an empty string to hide that tool
 from Sandbox. A nonempty `sandbox_usage` supplies a value-taking call template
 for the scoped handler, including for tools that bind to resources in Production.
 Omitting `sandbox_usage` keeps the tool's existing world argument contract.
-Handlers can supply an optional string `model_feedback` alongside `payload`
-in a tool result. World Lab forwards that provider-authored text to the model.
+World verbs return a nonempty `message` with the result the player needs for the
+next action. World Lab records it as action feedback. The transcript and Qwen
+both read that entry. Providers return machine-readable data in `payload`.
 
 ### Tool usage classification (v3.10)
 
@@ -310,8 +311,9 @@ is available through the provider's status tool where supported.
 `GrimToolReply::delivery` describes whether the dispatcher returned a buffer.
 A non-OK delivery code, missing buffer, or unreadable JSON produces
 `ERR_PLUGIN_RESULT`. `ToolRegistry::invoke` returns the decoded provider result
-and generates its own errors for dispatch failures. World Lab renders the
-payload as feedback and records the invocation status on its action receipt.
+and generates its own errors for dispatch failures. World Lab records the
+invocation status and retains structured results separately from the action
+feedback.
 
 `execute_command(instance, command_text)` returns the registry result serialized
 as a host-owned JSON string. The caller releases it with `string_free`. A null
@@ -866,6 +868,9 @@ and calls the provider's release function before leaving the provider call gate.
   entry references. The reply includes `total` and `next_offset`.
 - `GRIM_RESOURCE_INSPECT` returns the selected resource descriptor. Use the
   supplied parent ID and runtime ID to verify attached entry references.
+
+Application catalog open and inspection replies include a nonempty `feedback`
+string. Live World records that text with the command's catalog guidance.
 
 Identify each resource by `resource_id`, `kind`, `name`, a positive
 `runtime_id`, and object-valued `state`. The host derives provider identity

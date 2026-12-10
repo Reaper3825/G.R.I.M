@@ -8,27 +8,18 @@ GrimToolReply dispatchApplicationTool(std::string_view id, const GrimToolCall* c
     if (id != "list" && id != "refresh" && id != "inspect" && id != "launch")
         return {GRIM_ERROR_NOT_FOUND};
     const std::string operation(id);
-    bool success = false;
-    std::string message;
-    std::string feedback;
-    auto payload = nlohmann::json::object();
     try {
         if (!call || call->arguments_size > 65536 || (call->arguments_size && !call->arguments))
             throw std::invalid_argument("Invalid application arguments");
         const auto args = nlohmann::json::parse(std::string(call->arguments ? call->arguments : "", call->arguments_size));
-        payload = nlohmann::json{{"format", "grim-application-result"}, {"version", 2},
+        auto payload = nlohmann::json{{"format", "grim-application-result"}, {"version", 2},
             {"success", true}, {"value", catalog.request(operation, args)}};
-        success = payload.at("success").get<bool>();
-        if (!success) message = payload.value("error", "Application operation failed");
-        else if (operation == "list" || operation == "refresh") {
+        std::string feedback;
+        if (operation == "list" || operation == "refresh") {
             const auto& catalog = payload.at("value");
-            message = "Applications: " + std::to_string(catalog.at("applications").size()) + " of " + catalog.at("total").dump();
-            feedback = message;
-            if (!catalog.at("next_offset").is_null()) message += "; next applications.list offset: " + catalog.at("next_offset").dump();
-            if (!catalog.at("complete").get<bool>()) message += " (discovery incomplete; see backend errors)";
+            feedback = "Applications: " + std::to_string(catalog.at("applications").size()) + " of " + catalog.at("total").dump();
             if (!catalog.at("complete").get<bool>()) feedback += "\nDiscovery incomplete.";
             for (const auto& app : catalog.at("applications")) {
-                message += "\n" + app.at("name").get<std::string>() + " (" + app.at("resource_id").get<std::string>() + ")";
                 feedback += '\n' + app.at("name").get<std::string>();
                 if (sandbox) {
                     if (app.at("state").at("availability") == "unavailable") feedback += " (unavailable)";
@@ -39,23 +30,17 @@ GrimToolReply dispatchApplicationTool(std::string_view id, const GrimToolCall* c
             if (!catalog.at("next_offset").is_null())
                 feedback += "\nFor more applications, use applications.list " +
                     nlohmann::json{{"offset", catalog.at("next_offset")}}.dump();
-            if (sandbox) message = feedback;
         } else {
             const auto& application = payload.at("value").at("application");
             if (operation == "launch") {
-                message = "Application launch requested.";
                 feedback = "Application launch requested for " + application.at("name").get<std::string>() + '.';
             } else {
-                feedback = message = GRIM::Applications::applicationStatusFeedback(application);
+                feedback = GRIM::Applications::applicationStatusFeedback(application);
             }
         }
+        return grim::toolReply(true, feedback, "ERR_NONE", "application", std::move(payload));
     } catch (const std::exception& e) {
-        success = false; message = e.what(); feedback.clear();
-        payload = nlohmann::json{{"format", "grim-application-result"}, {"version", 2},
-            {"success", false}, {"error", message}};
+        return grim::toolReply(false, e.what(), "ERR_APPLICATION_SERVICE", "error",
+            {{"format", "grim-application-result"}, {"version", 2}, {"success", false}, {"error", e.what()}});
     }
-    auto result = GRIM::MMO::makeToolResult(success, message, success ? "ERR_NONE" : "ERR_APPLICATION_SERVICE",
-        success ? "application" : "error", std::move(payload));
-    result["model_feedback"] = feedback.empty() ? message : feedback;
-    return grim::toolReply(result);
 }

@@ -116,8 +116,14 @@ void testWorldVerbArguments() {
     emptyJson["argument_schema"] = {{"type", "object"}};
     loadTools(provider, {bare, raw, literal, emptyJson, definition("fixture.ordinary")},
         +[](const char*, const GrimToolCall* call) {
+            const std::string arguments(call->arguments, call->arguments_size);
+            if (arguments == "missing feedback") {
+                auto result = GRIM::MMO::makeToolResult(true, "", "", "", {{"arguments", arguments}});
+                result.erase("message");
+                return grim::toolReply(result);
+            }
             return grim::toolReply(true, "Fixture received arguments", "", "",
-                {{"arguments", std::string(call->arguments, call->arguments_size)}});
+                {{"arguments", arguments}});
         });
 
     auto& registry = ToolRegistry::instance();
@@ -127,7 +133,7 @@ void testWorldVerbArguments() {
     const auto arguments = [&](const std::string& command) {
         const auto result = invoke(command);
         check(result.at("status") == "completed", "World verb failed without an entity");
-        return Json::parse(result.at("feedback").get<std::string>()).at("arguments").get<std::string>();
+        return result.at("payload").at("arguments").get<std::string>();
     };
     check(arguments("fixture.bare").empty() && arguments("fixture.empty_json") == "{}",
           "Bare verb did not use its provider's empty argument representation");
@@ -173,6 +179,12 @@ void testWorldVerbArguments() {
     check(live.history().back().state.at("host_action").at("status") == "completed" &&
           registry.getTool("fixture.bare")->usage_count == usageBeforeSandbox + 1,
           "Live action did not return to Production");
+    live.submitCommand("fixture.raw missing feedback");
+    waitForAction();
+    const auto& rejectedResult = live.history().back();
+    check(live.actionUncertain() && rejectedResult.state.at("action_status") == "unknown" &&
+          rejectedResult.feedback == "Action outcome unknown: Tool result requires a nonempty feedback message.",
+          "Live accepted a provider result without the required feedback");
 }
 
 void testQualifiedTools() {

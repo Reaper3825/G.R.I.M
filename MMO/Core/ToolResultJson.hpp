@@ -16,6 +16,4 @@ inline nlohmann::json makeToolResult(bool success, std::string_view message,
             {"category", category}, {"payload", std::move(payload)}};
 }
 
-std::string formatToolResult(const nlohmann::json& payload);
-
 }
