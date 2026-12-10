@@ -221,7 +221,7 @@ receives an empty JSON object. It binds only to its own provider's entity.
 
 World Lab resolves entity targets against the current view before sending the
 provider's JSON payload. The provider's argument schema remains the native
-handler contract. See [host tool actions](WORLD_LAB.md#host-tool-actions-in-play).
+handler contract. See [host tool actions](LIVE_WORLD.md#navigation-and-inspection).
 
 ### Catalog summaries (v3.12)
 
@@ -250,7 +250,7 @@ Cross-provider cancellation is rejected like cross-provider polling.
 `cancel`. Entity-bound panel verbs receive the selected panel's
 `expected_runtime_id` from World Lab. Show and hide use their
 guarded API operations. Inspect and bring-to-front pass the expected ID to the
-same UI-thread identity check. See [UI dispatch](WORLD_LAB.md#host-tool-actions-in-play).
+same UI-thread identity check. See [UI dispatch](LIVE_WORLD.md#navigation-and-inspection).
 
 Descriptors require a canonical tool ID, display name, tool version,
 description, category, and argument format. The host derives usage for resource

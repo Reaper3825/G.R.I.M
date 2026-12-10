@@ -77,16 +77,15 @@ marks it as requiring confirmation under normal tool policy.
 
 `applications.list` returns the first page by default and accepts an optional
 JSON object with `offset` and `limit`. Use `applications.open <target>` for the
-platform opener and `applications.search <query>` for web search. The plain `open` verb in
-World Lab opens a world object.
+platform opener and `applications.search <query>` for web search. In Live,
+`open application_catalog` opens the provider's catalog.
 
 Catalog tools return a `grim-application-result` version 2 envelope with
 `success` and either `value` or `error`. A refresh returns catalog data with
 `applications`, `complete`, and `errors`. A successful refresh can be incomplete;
 inspect `complete` and `errors`.
 
-Live World projects these resources into the Application room. Authored
-TextWorld episodes can expose the catalog through an accessible container.
+Live World projects these resources into the Application room.
 
 ## Coverage and verification
 
@@ -105,9 +104,6 @@ generation guards and atomic publication, then runs read-only native Windows
 discovery without launching apps. `tests/run_plugin_shutdown.ps1
 -BuildApplicationFixture` tests the real plugin/API/registry lifecycle with a
 fake OS backend and launcher. Linux/macOS backends need native-platform testing.
-`tests/run_plugin_shutdown.ps1 -TestApplicationTextWorld` also exercises the
-launch verb through the installed TextWorld worker and the fake launcher.
-
 Platform references:
 - https://learn.microsoft.com/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderitem
 - https://specifications.freedesktop.org/desktop-entry/latest-single/
@@ -122,15 +118,12 @@ checks each entry's catalog and runtime identity when reading its details.
 `applications.refresh` runs discovery and signals the host after the provider
 updates its own catalog.
 
-World Lab Live can open the catalog from the Application room and inspect the
-entries through Available actions. For TextWorld Play, add the Application room
-asset with its catalog container. Use `open application catalog`, then
-`examine <entry> in application catalog`. Both can request another page with
-`next <catalog>`. An open page makes its application entries available as world
-entities. In Live or TextWorld Play, choose `applications.launch <application
-name>` from Available actions or type the command. The menu supplies a qualified
-`resource_id@runtime_id` reference when display names collide. If the page
-changes, reopen the catalog to get its current entries.
+In Live, enter the Application room and use `open application_catalog`. Use
+`examine <entry> in application_catalog` for details and `next application_catalog`
+for another page. Select `applications.launch <application name>` from Available
+actions or type it while the entry is visible. The menu supplies a qualified
+`resource_id@runtime_id` reference when names collide. Reopen the catalog when
+the current page changes.
 
 The host callback gate blocks new dispatch during retirement and drains admitted
 calls before shutdown. The catalog checks the supplied

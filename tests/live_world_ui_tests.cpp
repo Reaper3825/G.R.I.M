@@ -1,6 +1,5 @@
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include "ui/world_lab/ui_live_world_view.hpp"
-#include "world_lab/textworld_client.hpp"
 #include "ui/input/ui_input_router.hpp"
 #include "core/input_parser.hpp"
 #include <cstdlib>
@@ -475,16 +474,5 @@ void runLiveWorldUITests() {
     }
     view.hide();
 
-    // Stop must complete even when its response is not polled immediately. No
-    // request is started here, so this test never launches Docker or TextWorld.
-    GRIM::WorldLab::TextWorldClient client;
-    client.stop(); client.stop();
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    std::optional<nlohmann::json> response;
-    for (int i = 0; i < 100 && !response; ++i) {
-        response = client.poll();
-        if (!response) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    check(response && response->at("result").at("stopped") == true && !client.busy(), "Stop did not produce one completed response");
-    std::cout << "Live world UI startup rooms, navigation, hidden updates and stop tests passed\n";
+    std::cout << "Live world UI startup rooms, navigation, hidden updates and capture tests passed\n";
 }

@@ -35,10 +35,6 @@ std::string actionLabel(const nlohmann::json& action) {
 UIWorldActions::UIWorldActions(const Editor& editor):editor_(editor) {
     actions_=std::make_unique<UIDropdown>("",std::vector<std::string>{},0,[this](int,const auto&){parameters();});
     actions_->setFullWidth(true);actions_->setMaxVisibleItems(4);
-    prepare_=std::make_unique<UIButton>("Prepare command",[this]{
-        try{if(beforePrepare && !beforePrepare())return;const auto value=command();if(onPrepare)onPrepare(value);message_="Prepared; review in Play before Send.";}
-        catch(const std::exception& e){message_=e.what();}
-    });
     refresh();
 }
 void UIWorldActions::select(const std::string& id){if(selection_!=id){hide();selection_=id;refresh();}}
@@ -58,7 +54,7 @@ void UIWorldActions::refresh(){
 }
 void UIWorldActions::parameters(){
     for(auto& p:parameters_){p->collapse();p->cancelInput();}
-    parameters_.clear();candidates_.clear();message_.clear();
+    parameters_.clear();candidates_.clear();
     const auto index=actions_->getSelectedIndex();if(index<0 || index>=static_cast<int>(indices_.size()))return;
     const auto& action=catalog_["actions"][indices_[index]];
     for(const auto& parameter:action["parameters"]){
@@ -66,7 +62,7 @@ void UIWorldActions::parameters(){
         candidates.insert(candidates.begin(),"");std::vector<std::string> labels{"Choose "+parameterLabel(parameter["type"])};int selected=0;
         for(size_t i=1;i<candidates.size();++i){labels.push_back(actionEntityName(editor_.document(),candidates[i])+" ["+candidates[i]+"]");if(candidates[i]==selection_)selected=static_cast<int>(i);}
         candidates_.push_back(std::move(candidates));
-        parameters_.push_back(std::make_unique<UIDropdown>("",labels,selected,[this](int,const auto&){message_.clear();}));
+        parameters_.push_back(std::make_unique<UIDropdown>("",labels,selected,[](int,const auto&){}));
         parameters_.back()->setFullWidth(true);parameters_.back()->setMaxVisibleItems(4);
     }
 }
@@ -76,11 +72,10 @@ std::string UIWorldActions::command() const {
     for(size_t i=0;i<parameters_.size();++i){const int p=parameters_[i]->getSelectedIndex();bindings.push_back(p>=0 && p<static_cast<int>(candidates_[i].size())?candidates_[i][p]:"");}
     return composeAction(editor_.document(),catalog_["actions"][indices_[index]],bindings);
 }
-std::vector<Widget*> UIWorldActions::controls(){std::vector<Widget*> result{actions_.get()};for(auto& p:parameters_)result.push_back(p.get());if(onPrepare)result.push_back(prepare_.get());return result;}
+std::vector<Widget*> UIWorldActions::controls(){std::vector<Widget*> result{actions_.get()};for(auto& p:parameters_)result.push_back(p.get());return result;}
 void UIWorldActions::layout(const PanelRect& a){
     auto place=[&](Widget& w,float y){w.setPosition(a.origin.x,a.origin.y+y);w.setSize(a.size.x,26);};
     place(*actions_,24);for(size_t i=0;i<parameters_.size();++i)place(*parameters_[i],54+30*static_cast<float>(i));
-    place(*prepare_,116);
 }
 void UIWorldActions::update(const InputState& input,float dt,const PanelRect& a,uint64_t panel){
     if(snapshot_!=editor_.document().json()){hide();refresh();}layout(a);
@@ -91,32 +86,30 @@ void UIWorldActions::update(const InputState& input,float dt,const PanelRect& a,
     for(auto& p:parameters_)if(p->isExpanded()){p->update(clipped,dt);return;}
     actions_->update(clipped,dt);
     for(auto& p:parameters_)p->update(clipped,dt);
-    if(onPrepare)prepare_->update(clipped,dt);
 }
 void UIWorldActions::hide(){for(auto* w:controls()){w->cancelInput();if(auto* d=dynamic_cast<UIDropdown*>(w))d->collapse();}}
-void UIWorldActions::draw(OverlayRenderer& r,const PanelRect& a,bool details){
+void UIWorldActions::draw(OverlayRenderer& r,const PanelRect& a){
     using namespace UITheme::Colors;layout(a);r.pushClipRect(a.origin,a.size);
     r.drawText(a.origin,"Actions / TextWorld 1.7",TextPrimary,14);
-    if(details){
-        std::string text="Supported rules; live availability is checked in Play.\n";
-        const auto index=actions_->getSelectedIndex();
-        if(index>=0 && index<static_cast<int>(indices_.size())){
-            const auto& action=catalog_["actions"][indices_[index]];
-            text+="Rule: "+action["id"].get<std::string>()+"\n";
-            if(action["id"]=="lock/c" || action["id"]=="unlock/c")text+="Container key matching is not yet editable.\n";
-            text+="Parameters: o=item, c=container, s=surface, d=door, k=key, f=food, t=thing.\n";
-            text+="Rule variables: P=player, I=inventory, r=room.\n";
-            for(const auto* field:{"requires","removes","adds"}){
-                text+=std::string(field)+": ";for(const auto& fact:action[field])text+=fact.get<std::string>()+"; ";text+='\n';
-            }
+    std::string text;
+    try { text = command() + "\n"; }
+    catch (const std::runtime_error& error) { text = std::string(error.what()) + "\n"; }
+    const auto index=actions_->getSelectedIndex();
+    if(index>=0 && index<static_cast<int>(indices_.size())){
+        const auto& action=catalog_["actions"][indices_[index]];
+        text+="Rule: "+action["id"].get<std::string>()+"\n";
+        if(action["id"]=="lock/c" || action["id"]=="unlock/c")text+="Container key matching is not yet editable.\n";
+        text+="Parameters: o=item, c=container, s=surface, d=door, k=key, f=food, t=thing.\n";
+        text+="Rule variables: P=player, I=inventory, r=room.\n";
+        for(const auto* field:{"requires","removes","adds"}){
+            text+=std::string(field)+": ";for(const auto& fact:action[field])text+=fact.get<std::string>()+"; ";text+='\n';
         }
-        if(!message_.empty())text=message_+"\n"+text;
-        float y=a.origin.y+150;std::istringstream input(text);std::string paragraph;
-        while(std::getline(input,paragraph)){std::istringstream words(paragraph);std::string word,line;
-            while(words>>word){if(!line.empty() && r.measureTextWidth(line+" "+word,11)>a.size.x-8){r.drawText({a.origin.x,y},line,TextSecondary,11);y+=16;line.clear();}if(!line.empty())line+=' ';line+=word;}
-            r.drawText({a.origin.x,y},line,TextSecondary,11);y+=16;
-        }
-    }else if(!message_.empty())r.drawText({a.origin.x,a.origin.y+146},message_,TextMuted,10);
+    }
+    float y=a.origin.y+150;std::istringstream input(text);std::string paragraph;
+    while(std::getline(input,paragraph)){std::istringstream words(paragraph);std::string word,line;
+        while(words>>word){if(!line.empty() && r.measureTextWidth(line+" "+word,11)>a.size.x-8){r.drawText({a.origin.x,y},line,TextSecondary,11);y+=16;line.clear();}if(!line.empty())line+=' ';line+=word;}
+        r.drawText({a.origin.x,y},line,TextSecondary,11);y+=16;
+    }
     for(auto* w:controls())w->drawOverlay(r,{});
     r.popClipRect();
     for(auto* w:controls())if(auto* d=dynamic_cast<UIDropdown*>(w);d && d->isExpanded())d->drawExpandedList(r,{});

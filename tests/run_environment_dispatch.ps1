@@ -9,7 +9,7 @@ if (-not $vs) { throw 'An existing MSVC C++ toolchain is required.' }
 $devcmd = Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
 $fixture = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'environment_dispatch_tests.cpp') -Raw
 # Compile the actual controller body with a scripted generation boundary. Only
-# model forwarding and mailbox transport are substituted; production owner,
+# model forwarding and the world backend are substituted; production owner,
 # command validation, projection and span validation are compiled unchanged.
 $loop = Get-Content -LiteralPath (Join-Path $workspace 'resources/models/GRIM-text/training/Phases/Phase2_EnvironmentLoop.cu') -Raw
 # The begin helper has its own focused host test; this fixture scripts its first
@@ -33,7 +33,7 @@ $generated = Join-Path $output 'environment_dispatch_tests.cpp'
 Set-Content -LiteralPath $generated -Value $fixture.Replace('// PRODUCTION_DISPATCH', $implementation) -Encoding utf8
 $arguments = @('/nologo','/std:c++20','/EHsc','/W3','/DNOMINMAX',('/I"' + $workspace + '"'),('/I"' + $workspace + '/vcpkg_installed/x64-windows/include"'))
 $arguments += '"' + $generated + '"'
-$arguments += @('resources/models/GRIM-text/Shared/Environment/EnvironmentSession.cpp','resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp','resources/models/GRIM-text/Shared/Environment/EnvironmentBoundary.cpp','world_lab/world_document.cpp') | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
+$arguments += @('resources/models/GRIM-text/Shared/Environment/EnvironmentSession.cpp','resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp','resources/models/GRIM-text/Shared/Environment/EnvironmentBoundary.cpp') | ForEach-Object { '"' + (Join-Path $workspace $_) + '"' }
 $arguments += '/Fe:environment_dispatch_tests.exe'
 Set-Content -LiteralPath (Join-Path $output 'compile.rsp') -Value $arguments -Encoding ascii
 Set-Content -LiteralPath (Join-Path $output 'build.cmd') -Value @('@echo off',('call "' + $devcmd + '" -arch=x64 -host_arch=x64 >nul'),'if errorlevel 1 exit /b %errorlevel%','cl @compile.rsp','if errorlevel 1 exit /b %errorlevel%','environment_dispatch_tests.exe') -Encoding ascii

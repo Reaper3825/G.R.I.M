@@ -10,7 +10,7 @@ EnvironmentInferenceInput buildEnvironmentInferenceInput(
     const ConceptBlockGoal& goal, const nlohmann::json& response,
     const std::string& task_prompt) {
     if (!response.value("ok", false))
-        throw std::invalid_argument("Environment input requires a successful worker response");
+        throw std::invalid_argument("Environment input requires a successful environment response");
     const auto& state = response.at("result").at("state");
     EnvironmentInferenceInput input;
     input.episode_status = state.at("episode").at("status").get<std::string>();
@@ -62,7 +62,7 @@ EnvironmentInferenceInput buildEnvironmentInferenceInput(
     input.prompt=task_prompt;
 
     // Strip evidence before the renderer, independently of configured span
-    // policies. The original frozen Goal remains intact for worker evaluation.
+    // policies. The original frozen Goal remains intact for evaluation.
     nlohmann::json visible_goal{{"target_state", goal.target_state},
         {"success_criteria", nlohmann::json::array()}, {"constraints", nlohmann::json::array()}};
     for (const auto& item : goal.success_criteria)

@@ -1,10 +1,11 @@
 #include "EnvironmentReady.hpp"
 #include "../Phase1_Startup.hpp"
 #include "../../../Shared/DataLoader/CurriculumRegistry.hpp"
+#include <utility>
 
 namespace GRIMText::Training {
 
-void EnvironmentReady(TrainingContext& ctx) {
+void EnvironmentReady(TrainingContext& ctx, GRIM::Environment::EnvironmentSession::Backend backend) {
     using namespace GRIM::HyperParameters;
     if (snapshotExecutionMode(ctx.config) != ModelExecutionMode::TRAINING ||
         dataLoadingHP(ctx.config).training_stage != TrainingStage::RL)
@@ -19,10 +20,7 @@ void EnvironmentReady(TrainingContext& ctx) {
     auto schedule = GRIM::loadScheduledGoals(cache, tokenizer_hp.training_curriculum,
         GRIM::Batching::parseCurriculumOrdering(trainingScheduleHP(ctx.config).batch_strategy),
         ctx.rng.data_seed);
-    // Use the same config-relative resources/models/games registry as World Lab.
-    // Assignment environment_id is authoritative; never substitute a named world.
-    auto candidate = GRIM::Environment::prepareEnvironmentSession(
-        std::move(schedule), resolveMappedPath("resources/models/games"));
+    auto candidate = GRIM::Environment::prepareEnvironmentSession(std::move(schedule), std::move(backend));
     ctx.current_curriculum_metadata = std::move(metadata);
     ctx.environment_session = std::move(candidate);
     ctx.logging.logger->log("[Phase1] Environment ready | assignment=" +

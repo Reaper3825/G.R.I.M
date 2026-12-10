@@ -1,8 +1,5 @@
 #include "core/plugin_manager.hpp"
 #include "world_lab/live_world_session.hpp"
-#ifdef GRIM_SANDBOX_TEXTWORLD_TESTS
-#include "world_lab/textworld_client.hpp"
-#endif
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -62,7 +59,7 @@ void runTerminalPluginTests(const std::filesystem::path& pluginDirectory) {
     check(exited.at("payload").at("exit_code") == 124 && exited.at("payload").at("timed_out") == false,
           "Production exec confused the shell exit code with a timeout");
 
-#ifdef GRIM_SANDBOX_TEXTWORLD_TESTS
+#ifdef GRIM_LIVE_SANDBOX_TESTS
     const auto production = ToolExecutionMode::Production;
     const auto profile = fixture / "profile";
     fs::create_directories(profile / "drives/D");
@@ -111,24 +108,6 @@ void runTerminalPluginTests(const std::filesystem::path& pluginDirectory) {
         std::getline(source, line);
         check(line == "source-profile", "Terminal action modified the source profile");
     }
-    TextWorldClient textWorld;
-    const auto request = [&](nlohmann::json body) {
-        check(textWorld.begin(std::move(body), sandbox), "TextWorld terminal request did not start");
-        const auto deadline = std::chrono::steady_clock::now() + 40s;
-        do {
-            if (const auto result = textWorld.poll()) {
-                if (!result->value("ok", false)) throw std::runtime_error(result->dump());
-                return result->at("result").at("state");
-            }
-            std::this_thread::sleep_for(20ms);
-        } while (std::chrono::steady_clock::now() < deadline);
-        throw std::runtime_error("TextWorld terminal request timed out");
-    };
-    request({{"op", "compile"}});
-    auto response = request({{"op", "step"}, {"command", "terminal.exec cat D/sample.txt"}});
-    checkReply(response.at("host_action"));
-    check(response.at("feedback").get<std::string>().find("source-profile") != std::string::npos,
-          "TextWorld terminal did not use its Docker profile data");
 #endif
     std::cout << "Coffer terminal plugin tests passed\n";
 }

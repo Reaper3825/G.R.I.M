@@ -1,8 +1,8 @@
 # TextWorld dependency setup
 
-TextWorld is an optional environment dependency. World Lab now uses the existing
-image for manual compilation and playtesting; see [WORLD_LAB.md](WORLD_LAB.md).
-Inference feedback, tool dispatch, and training integration remain deferred.
+The pinned image supplies the Linux shell for Live Sandbox's terminal provider
+and the installed rules for offline action-catalog generation. See
+[Live World](LIVE_WORLD.md) and [action inspection](WORLD_LAB.md#built-in-action-inspection).
 
 ## Dependency ownership
 
@@ -72,29 +72,14 @@ docker run --rm --platform linux/amd64 --network none \
 
 The second command runs the same standalone compilation/gameplay smoke check as
 the Windows setup script. Successful output includes `"status": "passed"`.
-World Lab then discovers `docker` from PATH or Docker Desktop's standard
-application bundle and launches the temporary worker on demand.
-
 ## Standalone use
 
 ```powershell
-# Interactive shell in the installed environment; nothing persists on exit.
 docker run --rm -it --network none grim-textworld:1.7.0 bash
-
-# Inspect the resolved installed package versions.
-docker run --rm --network none grim-textworld:1.7.0 cat /opt/grim-textworld/installed-packages.txt
 ```
 
-The setup command exposes no ports and starts no background service. World Lab
-starts its own temporary worker on Validate/Compile & Play, mounting the current
-worker source read-only, so its installation does not require rebuilding this image.
-
-## Validation status
-
-On 2026-10-23 the existing Docker Desktop Linux engine and
-`grim-textworld:1.7.0` image were verified through World Lab's real compilation,
-locked-door gameplay, win/failure, reset, solution replay, and native worker-client
-tests. No image rebuild or dependency installation was needed for Stage 2.
+The terminal provider runs a fresh container for each Sandbox invocation and
+mounts the Live session's staged drives.
 
 Upstream: https://github.com/microsoft/TextWorld/tree/1.7.0
 

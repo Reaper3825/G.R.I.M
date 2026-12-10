@@ -1,14 +1,16 @@
 """Export TextWorld's installed rules and the adapter's Live command bindings.
 
 Run with --header PATH inside the existing TextWorld image to refresh the native
-offline catalog. The runtime uses the same exporter to detect stale snapshots.
+offline catalog shared by the editor and Live World.
 """
 import argparse
 import json
 import string
 from pathlib import Path
 
-from path_navigation import ENTER_CHILD, GO_PARENT, GO_PATH
+GO_PATH = "go {r}"
+GO_PARENT = "back"
+ENTER_CHILD = "enter {r}"
 
 
 NEXT_CATALOG = "next {catalog}"

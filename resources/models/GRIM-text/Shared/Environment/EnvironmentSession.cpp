@@ -1,11 +1,9 @@
 #include "EnvironmentSession.hpp"
 #include "world_lab/world_command.hpp"
-#include "world_lab/environment_registry.hpp"
 
 #include "../UnigramByte/SequenceLocalAtomTable.hpp"
 
-#include <chrono>
-#include <thread>
+#include <stdexcept>
 #include <utility>
 
 namespace GRIM::Environment {
@@ -26,35 +24,24 @@ nlohmann::json EnvironmentSession::submitCommand(std::size_t position, const std
         throw std::logic_error("Cannot act after the Goal attempt has ended");
     const auto& prior = episode_.latest_environment_response.at("result").at("state");
     if (prior.at("done").get<bool>()) throw std::invalid_argument("Environment is terminal; submit the Goal attempt with Answer");
-    if (client_->busy()) throw std::logic_error("Environment client is busy");
     const auto identity = prior.at("episode").at("identity");
     episode_.actions.push_back({position, command, "pending", {}, {}});
     auto& action = episode_.actions.back();
     try {
-        if (!client_->submitCommand(command, mode_))
-            throw std::runtime_error("Environment command was not accepted by the client");
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(135);
-        for (;;) {
-            if (auto response = client_->poll()) {
-                action.response = *response;
-                if (!response->value("ok", false))
-                    throw std::runtime_error(response->value("error", std::string("Environment step failed")));
-                const auto& state = response->at("result").at("state");
-                const auto status = state.at("episode").at("status").get<std::string>();
-                if ((status != "active" && status != "succeeded" && status != "failed" && status != "stopped") ||
-                    state.at("done").get<bool>() != (status != "active") ||
-                    state.at("episode").at("identity") != identity)
-                    throw std::runtime_error("Environment step returned a mismatched episode");
-                episode_.latest_environment_response = *response;
-                if (state.contains("host_action") && state.at("host_action").at("status") == "unknown")
-                    throw std::runtime_error("Host action completion is unknown; inspect before continuing");
-                action.status = "completed";
-                return *response;
-            }
-            if (std::chrono::steady_clock::now() >= deadline)
-                throw std::runtime_error("Environment command response timed out");
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
+        action.response = backend_.submit_command(command);
+        if (!action.response.value("ok", false))
+            throw std::runtime_error(action.response.value("error", std::string("Environment step failed")));
+        const auto& state = action.response.at("result").at("state");
+        const auto status = state.at("episode").at("status").get<std::string>();
+        if ((status != "active" && status != "succeeded" && status != "failed" && status != "stopped") ||
+            state.at("done").get<bool>() != (status != "active") ||
+            state.at("episode").at("identity") != identity)
+            throw std::runtime_error("Environment step returned a mismatched episode");
+        episode_.latest_environment_response = action.response;
+        if (state.contains("host_action") && state.at("host_action").at("status") == "unknown")
+            throw std::runtime_error("Host action completion is unknown; inspect before continuing");
+        action.status = "completed";
+        return action.response;
     } catch (const std::exception& error) {
         action.status = "unknown";
         invalidateAttempt();
@@ -96,7 +83,7 @@ Episodes::AttemptRecord EnvironmentSession::beginAttemptRecord(Episodes::Attempt
     using namespace Episodes;
     if (episode_.state != EpisodeState::Collecting || episode_.attempts[0])
         throw std::logic_error("Goal attempt is already submitted or invalid");
-    if (client_->busy() || (!episode_.actions.empty() && episode_.actions.back().status != "completed"))
+    if (!episode_.actions.empty() && episode_.actions.back().status != "completed")
         throw std::logic_error("Cannot grade an unresolved environment action");
     AttemptRecord attempt;
     attempt.end_reason = reason;
@@ -139,52 +126,35 @@ Episodes::TaskEpisode makeEpisode(const ScheduledGoal& assignment) {
     return episode;
 }
 
-nlohmann::json startExample(WorldLab::TextWorldClient& client, const ScheduledGoal& assignment,
-    const WorldLab::Document& document, bool compile,
-    MMO::ToolExecutionMode mode = MMO::ToolExecutionMode::Production) {
-    nlohmann::json request{{"op", compile ? "compile" : "start_episode"},
-        {"source_id", assignment.concept_block_id}, {"goal", goalToJson(assignment.goal)}};
-    if (compile) request["document"] = document.gameJson();
-    if (!client.begin(std::move(request), mode))
-        throw std::runtime_error("Environment preparation: client unexpectedly busy");
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(135);
-    for (;;) {
-        if (auto response = client.poll()) {
-            if (!response->value("ok", false))
-                throw std::runtime_error("Environment preparation: " +
-                    response->value("error", std::string("episode startup failed")));
-            const auto& result = response->at("result");
-            const auto& state = result.at("state");
-            const auto& episode = state.at("episode");
-            const auto status = episode.at("status").get<std::string>();
-            if (status != "active" && status != "succeeded" && status != "failed" && status != "stopped")
-                throw std::runtime_error("Environment preparation: invalid episode status");
-            const auto& identity = episode.at("identity");
-            if (identity.at("source_id") != assignment.concept_block_id ||
-                identity.at("environment") != result.at("environment_id") ||
-                result.at("environment_id").get<std::string>().empty() ||
-                state.at("done").get<bool>() != (status != "active"))
-                throw std::runtime_error("Environment preparation: initial episode identity/status mismatch");
-            return std::move(*response);
-        }
-        if (std::chrono::steady_clock::now() >= deadline)
-            throw std::runtime_error("Environment preparation: initial response timed out");
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
+nlohmann::json startExample(const EnvironmentSession::Backend& backend, const ScheduledGoal& assignment) {
+    auto response = backend.start_example(assignment);
+    if (!response.value("ok", false))
+        throw std::runtime_error("Environment preparation: " +
+            response.value("error", std::string("episode startup failed")));
+    const auto& result = response.at("result");
+    const auto& state = result.at("state");
+    const auto& episode = state.at("episode");
+    const auto status = episode.at("status").get<std::string>();
+    if (status != "active" && status != "succeeded" && status != "failed" && status != "stopped")
+        throw std::runtime_error("Environment preparation: invalid episode status");
+    const auto& identity = episode.at("identity");
+    if (identity.at("source_id") != assignment.concept_block_id ||
+        identity.at("environment") != result.at("environment_id") ||
+        result.at("environment_id").get<std::string>().empty() ||
+        state.at("done").get<bool>() != (status != "active"))
+        throw std::runtime_error("Environment preparation: initial episode identity/status mismatch");
+    return response;
 }
-}
+} // namespace
 
-EnvironmentSession::EnvironmentSession(std::vector<ScheduledGoal> schedule,
-    WorldLab::Document environment, std::filesystem::path path, std::filesystem::path games_directory)
-    : schedule_(std::move(schedule)), environment_(std::move(environment)), path_(std::move(path)),
-      games_directory_(std::move(games_directory)), client_(std::make_unique<WorldLab::TextWorldClient>()),
-      episode_(makeEpisode(currentAssignment())) {}
+EnvironmentSession::EnvironmentSession(std::vector<ScheduledGoal> schedule, Backend backend)
+    : schedule_(std::move(schedule)), backend_(std::move(backend)), episode_(makeEpisode(currentAssignment())) {}
 
 bool EnvironmentSession::advanceExample() {
     if (transition_failed_)
         throw std::logic_error("Example transition is unresolved; inspect before continuing");
     if (schedule_complete_) return false;
-    if (!episode_.attempts[0] || episode_.state == Episodes::EpisodeState::InfrastructureInvalid || client_->busy())
+    if (!episode_.attempts[0] || episode_.state == Episodes::EpisodeState::InfrastructureInvalid)
         throw std::logic_error("Cannot advance an unfinished or infrastructure-invalid example");
     if (position_ + 1 == schedule_.size()) {
         schedule_complete_ = true;
@@ -192,60 +162,35 @@ bool EnvironmentSession::advanceExample() {
     }
     const auto& next = schedule_.at(position_ + 1);
     auto next_episode = makeEpisode(next);
-    // Allocate history before touching the worker. Completed outcomes remain
-    // available even if the next world cannot be resolved or started.
+    // Reserve history before asking the world to advance.
     if (previous_episodes_.size() == previous_episodes_.capacity())
         previous_episodes_.reserve(previous_episodes_.capacity() ? previous_episodes_.capacity() * 2 : 1);
-    std::optional<WorldLab::Document> next_document;
-    std::filesystem::path next_path;
-    std::unique_ptr<WorldLab::TextWorldClient> next_client;
-    const bool change_environment = next.environment_id != currentAssignment().environment_id;
-    if (change_environment) {
-        const auto entry = WorldLab::EnvironmentRegistry(games_directory_).resolve(next.environment_id);
-        next_document = WorldLab::Document::parse(WorldLab::loadJsonFile(entry.path));
-        if (next_document->environmentId != next.environment_id)
-            throw std::runtime_error("Environment preparation: environment changed during resolution");
-        next_path = entry.path;
-        next_client = std::make_unique<WorldLab::TextWorldClient>();
-    }
+    const bool same_environment = next.environment_id == currentAssignment().environment_id;
     try {
-        auto response = startExample(change_environment ? *next_client : *client_, next,
-            change_environment ? *next_document : environment_, change_environment);
-        if (!change_environment && response.at("result").at("environment_id") !=
+        auto response = startExample(backend_, next);
+        if (same_environment && response.at("result").at("environment_id") !=
                 episode_.initial_environment_response.at("result").at("environment_id"))
-            throw std::runtime_error("Environment preparation: compiled environment changed on example reset");
+            throw std::runtime_error("Environment preparation: environment identity changed between examples");
         next_episode.initial_environment_response = response;
         next_episode.latest_environment_response = std::move(response);
     } catch (...) {
-        // A missing/malformed reset response can leave a reused worker in an
-        // unknown example. Stop it and never retry the transition automatically.
         transition_failed_ = true;
-        if (!change_environment) client_->stop();
         throw;
     }
     previous_episodes_.push_back(std::move(episode_));
     episode_ = std::move(next_episode);
-    if (change_environment) {
-        client_.swap(next_client);
-        environment_ = std::move(*next_document);
-        path_ = std::move(next_path);
-    }
     ++position_;
     return true;
 }
 
 std::unique_ptr<EnvironmentSession> prepareEnvironmentSession(
-    std::vector<ScheduledGoal> schedule, const std::filesystem::path& games_directory) {
+    std::vector<ScheduledGoal> schedule, EnvironmentSession::Backend backend) {
     if (schedule.empty()) throw std::runtime_error("Environment preparation: Goal schedule is empty");
-    const auto& first = schedule.front();
-    const auto entry = WorldLab::EnvironmentRegistry(games_directory).resolve(first.environment_id);
-    auto document = WorldLab::Document::parse(WorldLab::loadJsonFile(entry.path));
-    if (document.environmentId != first.environment_id)
-        throw std::runtime_error("Environment preparation: environment changed during resolution");
-    auto candidate = std::make_unique<EnvironmentSession>(
-        std::move(schedule), std::move(document), entry.path, games_directory);
-    // Compile starts the first example; subsequent examples reuse start_episode.
-    auto response = startExample(*candidate->client_, candidate->currentAssignment(), candidate->environment_, true);
+    if (!backend.start_example || !backend.submit_command)
+        throw std::logic_error("Environment preparation requires a world backend");
+    auto candidate = std::unique_ptr<EnvironmentSession>(
+        new EnvironmentSession(std::move(schedule), std::move(backend)));
+    auto response = startExample(candidate->backend_, candidate->currentAssignment());
     candidate->episode_.initial_environment_response = response;
     candidate->episode_.latest_environment_response = std::move(response);
     return candidate;

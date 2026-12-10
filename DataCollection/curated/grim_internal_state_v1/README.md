@@ -53,21 +53,8 @@ events, separate private verification receipts, and an explicit catalog fixture.
 See [demonstrations/README.md](demonstrations/README.md) for their boundaries and
 regeneration instructions. Native recurrent training ingestion remains pending.
 
-## Regeneration and checks
+## Historical provenance
 
-From PowerShell at `D:\G.R.I.M`, using the already-installed image:
-
-```powershell
-docker run --rm --network none --mount 'type=bind,source=D:\G.R.I.M,target=/workspace' --workdir /workspace/scripts/textworld grim-textworld:1.7.0 python generate_internal_episodes.py --root /workspace
-docker run --rm --network none --mount 'type=bind,source=D:\G.R.I.M,target=/workspace,readonly' --workdir /workspace grim-textworld:1.7.0 python -B tests/test_internal_episodes.py
-```
-
-No packages are installed and no GRIM executable, model, or training target runs.
-Search budget exhaustion fails before publishing results. Regeneration writes
-deterministic JSON without timestamps. Old witness identities are rejected after
-world/Goal/evaluator changes; old files are not deleted automatically.
-
-Tests cover reproducibility, all nine distinct goals, shortest command counts,
-incomplete-prefix rejection, forbidden-opening failure, stale-witness rejection,
-and search-budget exhaustion. This small set is a bootstrap curriculum; its
-fixed topology does not establish generalization to other worlds or live tools.
+These checked-in snapshots were produced by the former authored TextWorld
+replay pipeline. The generator and replay checks have been retired. Current
+environment interaction uses [Live World](../../../docs/LIVE_WORLD.md).

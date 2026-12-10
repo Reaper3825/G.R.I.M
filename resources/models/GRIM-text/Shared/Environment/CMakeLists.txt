@@ -4,19 +4,9 @@ if(NOT TARGET grim_environment_runtime)
     add_library(grim_environment_runtime STATIC
         EnvironmentSession.cpp
         EnvironmentInput.cpp
-        EnvironmentBoundary.cpp
-        "${GRIM_ENVIRONMENT_REPO}/world_lab/world_document.cpp"
-        "${GRIM_ENVIRONMENT_REPO}/world_lab/textworld_client.cpp"
-        "${GRIM_ENVIRONMENT_REPO}/MMO/Core/Registries/ProviderRegistry.cpp"
-        "${GRIM_ENVIRONMENT_REPO}/MMO/Core/Registries/ResourceRegistry.cpp"
-        "${GRIM_ENVIRONMENT_REPO}/MMO/Core/ToolResultJson.cpp"
-        "${GRIM_ENVIRONMENT_REPO}/MMO/Core/Registries/ToolRegistry.cpp")
+        EnvironmentBoundary.cpp)
     target_compile_features(grim_environment_runtime PRIVATE cxx_std_20)
     target_compile_definitions(grim_environment_runtime PRIVATE NOMINMAX)
     target_include_directories(grim_environment_runtime PRIVATE "${GRIM_ENVIRONMENT_REPO}")
     target_link_libraries(grim_environment_runtime PUBLIC nlohmann_json::nlohmann_json)
-    if(UNIX)
-        find_package(Threads REQUIRED)
-        target_link_libraries(grim_environment_runtime PRIVATE Threads::Threads)
-    endif()
 endif()

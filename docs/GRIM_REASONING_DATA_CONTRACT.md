@@ -52,141 +52,14 @@ and optional `target`), not model-visible text or an observation/result. Source
 schema version 3, C++ Goal types, JSON/database adapters, inference transport,
 and active renderer configuration use this representation. Sections 4.4 and 4.5
 define its semantics. Existing datasets have not been rewritten automatically;
-explicit migration tooling is described below. TextWorld binding, evaluation,
-the manual episode lifecycle, and RL Phase1's initial environment handoff are
-implemented. The single-Goal model interaction controller dispatches completed Execute commands,
-inserts permitted environment feedback, and grades the attempt at Answer close.
-RL updates remain separate.
+explicit migration tooling is described below. [Live World](LIVE_WORLD.md) owns
+current environment interaction and Goal attempts. GRIM-text retains its
+environment curriculum loop, span handling, and attempt records. The trainer
+entry is disconnected until a world backend is supplied.
 
-**Scheduled Goal loading:** `loadScheduledGoals()` in
-`Shared/DataLoader/ConceptBlockCorpusReader` reuses curriculum membership and
-`orderedConceptBlocks()` to return owned Goal assignments containing only the
-course ID, course `environment_id`, source ConceptBlock ID, and Goal. Shared
-blocks belong to their first authored course, matching the existing schedule.
-Missing blocks, missing Goals, duplicate selected source IDs, or missing course
-environment IDs reject the operation; there is no root-name fallback. The
-FlatBuffer reader verifies the file buffer but materializes only selected IDs
-and Goals, not authored prompt/DDEA/answer/knowns/unknowns. Legacy JSONL support
-parses one complete line temporarily and retains only its ID and Goal. Evidence
-remains system-facing. This operation does not start an environment, construct
-an inference prefix, or change the current training corpus loading operation.
-The Phase2 outer loop consumes this schedule across examples. Focused host checks:
-`powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_scheduled_goals.ps1`.
-
-**RL Phase1 environment handoff:** training startup with `training_stage: "rl"`
-loads the existing tokenizer artifact and restores the model checkpoint without
-running tokenizer generation, loading SFT sequences, or preparing optimizer/epoch
-state. `EnvironmentReady()` loads the selected RL curriculum's Goal schedule using
-the configured block ordering and initialized data seed. It resolves the first
-assignment's `environment_id` through the config-relative
-`resources/models/games/environment_registry.json`, then uses the existing worker
-compile operation to start and evaluate that frozen Goal episode. Only a valid
-initial response publishes `TrainingContext::environment_session`, which owns the
-client, resolved world/path, immutable assignments, position zero, and full host
-response. `environment_tokenizer` retains the generation tokenizer. Initial
-success/failure/stopped states are preserved without forcing a command; the model
-can still submit its final Answer for grading. Preparation
-failure destroys the unpublished candidate and its worker. These responses are
-retained as host data; Phase2 projects only the permitted visible fields described
-below. Evidence and authoritative world facts remain private. Phase1 returns
-`ready_for_environment`; the executable routes it to `executePhase2EnvironmentLoop()`
-for all selected examples rather than entering SFT or claiming an RL update. Ordinary inference
-and PT/SFT preparation retain their existing paths.
-Host lifecycle checks: `tests/run_environment_preparation.ps1`; startup/handoff
-checks: `python resources/models/GRIM-text/Tests/test_environment_startup_host.py`.
-
-**Phase2 initial environment interaction:** `beginPhase2EnvironmentInteraction()`
-consumes the prepared episode/tokenizer and returns at the first generation span
-pause, EOS, or limit. `buildEnvironmentInferenceInput()` projects the string
-fields `feedback`, `description`, `inventory`, `location`, and `location_path`,
-plus the World Lab `resource_actions` command strings and `world_action_templates`
-for value-taking verbs, into labelled
-`environment_context` text. The authored prompt stays separate. Host
-observation providers place readable catalog or tool results in `feedback`.
-When a host observation supplies `model_feedback`, that text takes precedence
-in `environment_context`. Application feedback uses it to show names, counts,
-and pagination without serializing provider identities or launch paths. A
-qualified resource identity can still appear in a command that needs it.
-Facts, engine state, requirement evaluations, the full admissible command
-list, structured resource descriptors, and saved solutions are excluded. The frozen Goal's target,
-criterion text, and constraint text form the structured `reasoning_state`; evidence
-is removed before rendering regardless of configured span policies. Initial knowns
-and unknowns are empty. The existing `buildInferencePrefill()` provides configured
-span encoding and the full continuation delimiter map. Episode status remains host
-control data, not part of the model prompt. Terminal world state forbids further commands but still permits generation of
-the final Answer submission. A live generation session cannot be replaced by another begin.
-The result preserves inference return reasons separately from Goal outcomes; a
-span pause leaves the session in `TrainingContext` for caller-driven continuation.
-The begin entrypoint remains available for inspection of that first return. The
-executable now invokes `executePhase2EnvironmentInteraction()` to continue the
-current Goal through reasoning pauses, Execute commands, feedback, and final
-Answer submission.
-`Phase2_EnvironmentLoop.cu/.hpp` owns both the Phase2 environment entrypoint and
-its begin helper, following the native `Phase2_TrainingLoop` organization; there
-is no separate Phase2 environment dispatch layer.
-Host begin tests: `Tests/test_environment_interaction_host.py`.
-
-**Recurrent environment controller:** every new span pause is validated against its
-configured root definition, token range, sampled delimiters, and previous delivered
-boundary. Invalid structural markers, stale boundaries, injected context inside a
-generated span, and a phase closing inside an unfinished typed atom stop the run
-without dispatch. Only Determine/Define/Execute/Update/Answer root spans are
-accepted. Determine/Define/Update pauses resume without an environment call. Execute
-decoding selects only the content tokens between that instance's delimiters, with aligned
-atom metadata and strict UTF-8. Surrounding whitespace is trimmed; empty, multiline,
-NUL-containing, and over-512-byte commands are rejected. Native commands and
-supported host tool commands use `TextWorldClient`'s normal step route. The
-host checks Model-tool eligibility and the declared argument type before dispatch.
-Entity verbs resolve their target in the current world. Value verbs pass their
-argument to the provider, and no-argument verbs run without an explicit target.
-
-The episode owner retains its initial response plus ordered action receipts keyed
-by Execute closing position, command, submission status, actual response, and error.
-Repeating a completed submission returns the receipt without executing again;
-conflicting/older boundaries and actions after terminal status are rejected.
-Transport failures, malformed/mismatched responses, and unknown host completion
-retain an unknown receipt and block further actions pending inspection. They are
-never automatically resubmitted. A completed receipt establishes delivery, not
-that a requested world transition or Goal success occurred.
-
-After each continuing response, the same visible-field projection supplies runtime
-context before resuming the existing generation session. The frozen Goal and
-global generation/context budgets remain unchanged throughout the attempt. Native episode
-success/failure/stopped status stops commands, but its permitted observation is
-inserted before generation continues to the final Answer. Answer close freezes
-and grades the Goal attempt against the latest authoritative world response; it
-never dispatches an action. EOS/limits before submission freeze an incomplete
-failed attempt, even if the world succeeded. Error/attempt termination releases
-the live model session. Persistent training export is not implemented.
-No rewards, optimizer work, or RL loss
-is performed. Host controller tests: `tests/run_environment_dispatch.ps1`.
-
-
-**Full curriculum example loop:** `executePhase2EnvironmentLoop()` wraps the
-single-example `executePhase2EnvironmentInteraction()` and consumes every selected
-course example in the existing loader's configured order. Course membership and
-environment identity remain on each assignment; a Goal belongs to its example's
-sequence/session, not a separate curriculum level. Each example starts at its
-course environment's authored player spawn with a fresh generation context,
-initial observation, Goal prefix, and generation budget. This is on-demand
-inference tokenization, not the SFT/PT token-packing path.
-
-`EnvironmentSession::advanceExample()` uses `start_episode` for another example
-in the same environment, retaining the compiled artifact while resetting native
-world state and host UI references. When the environment ID changes, it resolves
-the course's registry entry and compiles/starts a candidate worker before replacing
-the current one. No extra start/reset follows compile. Completed examples are
-retained in `previousEpisodes()`; the current/final example remains in
-`taskEpisode()`. These are in-memory records, not persistent SFT export.
-
-Passing, failed, EOS/limit, and committed invalid-output attempts advance to the
-next example without automatic retries. Infrastructure failures abort the run
-with prior results retained. An uncertain reset transition cannot be retried
-implicitly. The outer result reports completed/passed/failed example counts and
-commands; reaching the end marks the schedule complete and prevents rerunning the
-last example. This does not implement a shared-state multi-Quest course session:
-each example starts from spawn, rather than inheriting the prior example's world
-or model history. Focused host coverage is `tests/run_environment_dispatch.ps1`.
+`loadScheduledGoals()` in `Shared/DataLoader/ConceptBlockCorpusReader` projects
+owned course IDs, environment IDs, ConceptBlock IDs, and Goals from curriculum
+membership. The source schedule is independent of environment execution.
 
 ## 1. The inference contract in one view
 
@@ -226,100 +99,27 @@ supplied prompt + Goal text + available state
 - No non-return reasoning span is required at runtime; canonical training order
   does not impose a mandatory Determine-first or repeated DDEA sequence.
 - A valid completed span can pause generation for controller observation.
-- In the environment controller, a completed Execute contains exactly one
-  environment command. Only that instance's content is decoded and dispatched;
-  surrounding DDEA text and cumulative continuation are excluded.
-- Determine, Define, and Update close without dispatch. Ordinary non-environment
-  Execute retains its computation/working-text meaning; this command rule belongs
-  to the environment recipient adapter.
-- Insert actual permitted feedback after each command and before subsequent
-  generation. A requested transition is not proof that it occurred.
-- A completed Answer submits the entire Goal attempt for grading. Its text is
-  never a TextWorld command, and Answer close does not itself prove success.
-- A terminal world blocks further commands; the model may still submit its Answer.
-  EOS/limits before that submission produce an incomplete failed attempt.
-- Completed action receipts prevent duplicate side effects. Unknown completion
-  blocks further actions and grading; it is infrastructure-invalid, not a retry.
+- For a recurrent training example, a completed environment Execute contains
+  one command. The next supplied context contains actual permitted feedback.
+  Determine, Define, and Update carry reasoning or interpretation.
+- A completed Answer is the submission boundary for those examples. EOS,
+  budget limits, invalid output, and infrastructure errors can terminate an
+  attempt before submission.
+- Action receipts correlate completed commands with their results. Unknown
+  completion ends an attempt as infrastructure-invalid.
 - Runtime feedback cannot impersonate generated structural markers.
 
-`Shared/Episode/TaskEpisode.hpp` defines the one shared record in `GRIM::Episodes`:
-a frozen `ConceptBlockGoal`, final token trajectory, private environment responses,
-command receipts, immutable attempts, and separate optional RL score slots.
-`Shared/Environment/EnvironmentSession.hpp` owns the live client/world and this
-record, rather than defining another episode type. The generation session owns
-live tokens; the final snapshot is retained when the attempt ends. Grading freezes
-the actual host response and never replays commands. A failed first attempt is
-`AttemptSubmitted`; automatic retries and their world-reset policy remain pending.
-
-The manual Play lifecycle remains separate. This change does not implement SFT
-episode serialization or RL optimizer updates.
-
-World Lab's manual Start and Reset bind the currently selected frozen
-ConceptBlock Goal while resetting the environment. Reset uses the worker's
-`start_episode` operation so a newly browsed Goal cannot inherit the previous
-episode's binding. After a successful start, the panel rebuilds its initial model
-input through `buildEnvironmentInferenceInput()`: the selected block's authored
-prompt (when present), Goal target/criterion/constraint text, fresh permitted
-observation, and empty knowns/unknowns. The initial-input overload preserves the
-exact authored prompt in `/prompt`; cleaned observations are supplied separately
-as `/environment_context`. There is no added `Task:` label inside the prompt.
-Later feedback renders only the environment-context span and never repeats the task.
-The authored prompt cannot substitute for a missing active-world observation.
-DataHub's exact lookup and Goal search both retain the prompt in the frozen
-manual selection. The worker receives only Goal and
-source identity; authored reasoning and answer fields are not projected.
-The Phase2 scheduled-Goal loader remains Goal-only. Initial Play history and the
-Goal panel display prompt and visible Goal text; evidence remains host-only. Selecting a
-different block or stopping/hiding the session invalidates this initial-input
-preview. This is manual authoring/inspection plumbing, not an inference launch
-or persisted recurrent SFT serialization.
-
-World Lab renders its initial Play entry with `SpanText::renderInput()` and the
-current `training.config.concept_spans` definitions, using only the projected
-reasoning state plus the authored task prompt. This displays the
-same configured text delimiters and ignore policies as structured prefill.
-The initial entry adds no transcript command prefix, duplicate inventory, or
-admissible-command author aid to that rendered text. No authored continuation
-fields are supplied. Actual delimiter token IDs are still resolved by structured
-prefill with its matching tokenizer. World Lab and the Tokenizer tab use the
-same encode endpoint. It recognizes exact configured marker spellings in pasted
-or rendered text and applies the structured delimiter encoder to those ranges.
-
-World Lab manual history retains one accumulated preview with immutable byte
-boundaries: initial supplied input (snapshot zero), each submitted command while
-awaiting its result, then each disclosed environment response. Typed commands
-render as configured Execute spans; responses use the shared permitted projection
-and environment-context renderer. Earlier snapshots are retained text prefixes,
-not reconstructed from the latest world state. No Determine, Define, Update,
-Answer, or knowns/unknowns updates are invented. This is a manual text preview,
-not a sampled or tokenized model trajectory.
-
-Each boundary retains its disclosed observation, private host receipt, and
-continuation status separately. Host details exposes the receipt outside the
-model-visible text. Pending submissions contain no future observation; uncertain
-transport completion terminates live play and retains the error without retrying.
-World success/failure stops commands but is labelled awaiting Answer, not as model
-submission. Manual Play does not generate or submit Answer. Selecting history only
-changes inspection and canvas highlights; commands use the latest live state.
-Successful Start and Reset replace history. Choosing another Goal clears it.
-Stop/hide retains historical inspection with a stopped live status. Validation
-leaves the live trajectory intact. Actual
-model generation, Answer submission, and EOS/overflow outcomes remain owned by
-the separate inference controller; the UI does not fabricate them.
+Live has its own command and answer protocol. Manual commands and Qwen
+`act` replies use the same session command entry point. A Qwen `finish` reply
+submits the Goal attempt. The session records accepted actions and grades
+against observed state and receipts. See [Live World](LIVE_WORLD.md#run-a-goal-with-qwen).
 
 The context-only `environment_context` root follows `prompt` in the active span
-configuration and uses `<environment_context>`/`</environment_context>` markers.
-It contains only permitted observation prose. The shared projection removes the
-recognized TextWorld startup logo, room/status headings, standalone interpreter
-prompts, and the duplicate `LOCATION:` line when a structured path is available.
-Identical feedback and description/inventory are emitted once. Raw host responses
-stay unchanged; action errors, tool feedback, and ordinary ASCII diagrams remain
-available. Authored task and Goal text are never cleaned or rewritten.
-Environment-only inference may omit an empty authored prompt when nonempty
-environment context is supplied. The compatibility `withPrompt()` ConceptBlock
-adapter rejects nonempty environment context because single-block storage cannot
-represent it. New context delimiters require regenerated tokenizer/config/corpus
-artifacts before running the model; existing vocabulary IDs are never reassigned.
+configuration and uses `<environment_context>` and `</environment_context>`
+markers. Upstream callers supply only permitted observation text. Environment-only
+inference may omit an empty authored prompt when it supplies nonempty context.
+The compatibility `withPrompt()` ConceptBlock adapter rejects nonempty
+environment context because single-block storage cannot represent it.
 
 ### 1.2 Existing inference transport
 
@@ -653,8 +453,8 @@ The response reports the difference between the initial and remaining volumes.
 
 ### 4.4 Evidence — system-facing executable condition
 
-Implemented storage, transport, rendering, and manual TextWorld binding/evaluation
-contract. The recurrent controller uses the same episode evaluator for model commands.
+The storage, transport, and rendering contract applies to all Goals. Live
+World evaluates the predicates it supports against its own state and receipts.
 This field has no model-visible form. It is paired with one criterion or
 constraint in system storage; only the paired requirement text is supplied to
 the model. This section describes success evidence; section 4.5 applies the
@@ -683,85 +483,18 @@ execution result, or a model-generated justification.
   target, whereas `carrying` does not.
 - Evidence remains nested with its criterion, never in a parallel array or
   associated by matching criterion text.
-- A criterion used for automatic TextWorld verification requires valid evidence.
-  A criterion without an applicable verifier may omit evidence; the system must
-  not infer that it passed or manufacture a TextWorld condition from its text.
+- Automatic verification requires applicable evidence or a wired private Live
+  check. A requirement without coverage remains unverified.
 - Structured evidence is excluded from model rendering, prefill, and token-span
   projection. Actual observations may enter permitted feedback or knowns under
   their own availability rules; they do not replace this condition definition.
 
-The shared condition registry in `scripts/textworld/goal_conditions.py` binds
-authored predicates to typed TextWorld propositions:
-`player_at` becomes `at(P, room)`, `carrying` becomes `in(object, I)`, and
-`eaten`, `open`, `closed`, `locked`, `at`, `in`, and `on` map to corresponding
-facts. The shared worker binder validates support, stable entity references,
-argument types, and arity. Unary checks reject non-empty targets, binary checks
-require a correctly typed target, and passage-state checks require a named door.
-Binding errors include source ConceptBlock ID, requirement collection/index, and
-entity reference when available. A non-sandbox Goal requires a source ID.
-
-Sandbox Goals can use `{"predicate":"file_written","subject":"C/Workspace/readme.txt"}`
-to check for a committed write during the attempt. The subject uses the same
-drive-relative spelling as the provider receipt. The editor reports the path
-and revision after a successful save. The host keeps the typed effect on the
-receipt and submits it to the worker with the pending action ID. The worker adds
-the fact to the current episode and evaluates it alongside interpreter facts on
-that turn. Reset or a new Goal starts with an empty set of provider facts. The
-condition establishes that a write occurred. Exact contents and readback are
-separate checks.
-
-Attaching evidence does not insert facts or change entity state: carrying a key
-is checked, never granted. The environment owns entities, initial state, and
-transitions. The episode owns a frozen Goal snapshot, bound checks, results, and
-terminal status. The pinned TextWorld 1.7 adapter reads tracked `_facts` with
-typed runtime IDs; public facts use human-readable names and are not verifier
-identities. Full verifier data remains separate from permitted model observations.
-
-Manual Play and independent solution replay evaluate initial and post-command
-states through the same binder and TextWorld-native `Quest`/`Event`/
-`QuestProgression` adapter. All success evidence is combined into one win Event
-(native win Events are alternatives); each executable constraint supplies a
-separate fail Event. Each episode owns fresh progression using the compiled
-game's knowledge base, updated from authoritative interpreter facts and any
-confirmed provider effects for the attempt. Requirement
-display uses native `Event.is_triggering` for current-state checks. An incomplete
-verification envelope creates no win Event, while executable failure checks remain
-active. No native Quest is created for an empty/sandbox Goal. Condition-only Events
-carry no action-policy witness and do not establish general reachability.
-Any true constraint-violation check
-fails the episode before success is considered. Automatic whole-Goal success
-requires at least one success criterion, all success checks true simultaneously,
-and valid executable evidence for every criterion and constraint. Missing
-evidence is unverified, never a pass. The condition registry currently supports
-current-state predicates and the attempt-scoped `file_written` fact.
-No Goal/empty success lists never win vacuously;
-constraint-only Goals can fail. Engine termination and command limits stop an
-otherwise active episode without establishing success or inventing a violation.
-
-Environment compilation omits Goal-specific native Quest endings. Selecting a
-different Goal starts fresh interpreter state on the same compiled artifact;
-Reset retains the frozen Goal. Database edits do not silently change that snapshot.
-The controller enforces terminal state and rejects later commands until reset or
-new episode. `state.done/won/lost/score` describe the controller result, while
-`state.engine` retains raw engine diagnostics. Goal completion is independent of
-compiled-engine Quest status and generated answer-span completion. Native Python
-Quest progression supplies success/failure; the controller applies coverage guards,
-failure precedence when both native results are true, and non-Goal stop limits.
-Quest replacement needs no compilation because compiled endings remain empty.
-The `grim-textworld-native-quest-v2` semantics identity invalidates earlier custom
-evaluator witnesses. Goals with receipt-backed conditions use
-`grim-textworld-provider-effects-v1`. Protocol 2 rejects stale
-workers/clients; existing compiled endings require recompilation and are never
-loaded as reusable artifacts. See [episode binding](WORLD_LAB.md#episode-evidence-binding)
-and [compilation/termination](WORLD_LAB.md#compilation-and-challenge-termination).
-
-Binding checks alone leave achievability unknown. Manual Play can establish
-initial success, and the offline verifier supports both zero-command witnesses
-and witnesses from successful replay. Saved witnesses include environment
-content, initial state, source ID, Goal identity, and action/evaluator semantics.
-Stale witnesses are rejected. General contradiction/reachability proof and
-verified-challenge admission remain pending. Failed replay or compilation is not
-proof of impossibility or solvability. See [achievability](WORLD_LAB.md#reusable-environments-and-goal-achievability).
+Live supports `player_at` using a room ID or location path and `file_written`
+using the path recorded in a completed provider receipt. Both are unary
+checks. For constraints, `player_at` also checks recorded visits. The editor
+pilot can supply additional private checks through its assignment manifest.
+An attempt with uncovered requirements stays unverified unless a confirmed
+constraint violation establishes failure. See [Live Goal evaluation](LIVE_WORLD.md#run-a-goal-with-qwen).
 
 The version-3 source schema appends structured evidence and constraint fields;
 original string-evidence and scalar-constraint slots remain read-only migration
@@ -792,8 +525,8 @@ python scripts/build_concept_blocks_flatbuffer.py --jsonl path/to/migrated.jsonl
 ```
 
 The DataHub Goal editor accepts optional condition JSON for success and violation
-evidence and validates it before saving. Environment references, supported predicates, arity, and argument types are
-validated by the worker binder when an episode starts. Focused verification uses
+evidence and validates its structure before saving. Live checks supported
+predicates against the active attempt. Focused verification uses
 `tests/run_goal_evidence.ps1` and `python -m unittest discover -s scripts -p test_goal_evidence.py`.
 Existing source datasets are not rewritten by this implementation. The changed
 span layout requires regenerating affected GRMT corpora before use; regeneration
@@ -842,12 +575,9 @@ in this example, `eaten(apple_1)` being true means failure. Success-criterion
 evidence being true means that criterion is satisfied. Both use `predicate`,
 `subject`, and optional `target`, with the same entity/type validation.
 
-The episode evaluator fails the challenge when any constraint's evidence is
-true. A constraint used for automatic TextWorld enforcement requires valid evidence.
-Without an applicable verifier, evidence may be omitted; the system must not
-claim the constraint was checked or translate its prose into an invented check.
-Failure evaluation uses the actual environment state and the quest lifecycle;
-the model does not generate the evidence definition or decide whether it fired.
+At final submission, a confirmed constraint violation fails the Live attempt.
+Unsupported or absent evidence leaves the constraint unverified unless a
+private Live check covers it.
 
 Rules:
 
@@ -1059,11 +789,8 @@ and does not necessarily involve an external tool. Omit it when the response
 does not require such work.
 
 Network role: develops the result or proposed action used to construct Answer.
-For the environment adapter, this span contains exactly one command. Its
-completed close dispatches that command, and actual feedback is inserted before
-continuing the same Goal attempt. An intended or predicted transition remains
-unverified until its feedback arrives. Outside this adapter, Execute remains
-optional working text and need not invoke a tool.
+For recurrent environment examples, Execute records one command. Later
+reasoning uses the actual feedback. Ordinary Execute can contain working text.
 
 Rules:
 
@@ -1076,11 +803,8 @@ Rules:
 
 #### Tool-expression closure for self-correction RL
 
-The following is a separately scoped, pending self-correction tool-path design.
-It is not the current environment command contract and does not make tool
-calls mandatory. The environment adapter dispatches a single command at Execute
-close; this pending TOOL/READ path must not create a second dispatch for that
-same action. Ordinary responses need none of this grammar.
+The following is a pending self-correction tool-path design. Live World uses
+its own command submission protocol.
 
 The proposed authoring contract for that tool path is:
 
@@ -1275,8 +999,8 @@ The reasoning-state object is:
 
 This example uses the implemented constraint-object transport shape.
 Evidence is omitted from both requirement types because this arithmetic example
-has no TextWorld verifier.
-The system-facing TextWorld evidence example in section 4.4 illustrates the
+has no environmental verifier.
+The system-facing evidence example in section 4.4 illustrates the
 selected structured representation. Neither verifier metadata nor a future
 answer is included in the model-visible prefix.
 
@@ -1452,14 +1176,8 @@ or construct observations. The environment controller supplies its permitted
 projection before resume. Host coverage is in
 `Tests/test_inference_trajectory_host.py`.
 
-For recurrent TextWorld interaction, the controller distinguishes
-Execute action boundaries from the final Answer submission. It extracts only the
-newly closed Execute command and inserts its actual permitted result before
-resuming. Answer freezes and grades the attempt without a worker call. A span yield is a scheduling event; only the configured recipient
-policy makes Execute actionable. Answer close submits the attempt for grading;
-no other root span dispatches a TextWorld command. The current cumulative continuation result is not itself a
-command payload. A completed Answer ends the attempt. Terminal budgets/EOS still take precedence
-under the existing return policy and cannot fabricate a completed submission.
+A span yield is a scheduling event. A caller can append permitted observation
+context before resuming. The cumulative continuation is a generation result.
 
 GRMT v34 replaces fixed Goal, phase, collection, and Answer records with generic
 named nodes. The wire representation stores each node's name, range, and parent;
@@ -1498,13 +1216,12 @@ there is no required cycle grouping or assumed 1:1 mapping.
 `scripts/textworld/generate_navigation_course.py` consumes the live-world
 navigation snapshot to produce Goal-only ConceptBlocks under
 `DataCollection/curated/live_navigation_goals_v1`. One arrival assignment targets
-each provider from System Hub. Criteria omit optional evidence: live-world Goal
-binding/evaluation is not implemented, so these assignments are unverified.
+each provider from System Hub. The generated criteria omit optional evidence, so these assignments remain
+unverified without an applicable private check.
 Durable provider type/name destinations and session-specific resolutions remain
 in the private authoring manifest, outside model-visible Goal text. The course
-environment ID stays empty; a live session ID is not a registered TextWorld
-environment. These assignments are not recurrent demonstrations or completed SFT
-examples and do not change existing training projection or curriculum loading.
+environment ID stays empty; the navigation snapshot identifies the Live room topology. These Goal-only
+assignments leave existing training projection and curriculum loading intact.
 
 `python -B scripts/textworld/generate_live_environment_pilot.py` expands the
 eight Live Sandbox starter Goals into a review batch with 24 practice Goals and
@@ -1524,31 +1241,11 @@ final state, action receipts, and verdict. Live evaluates supported typed
 evidence and private checks for the editor pilot assignments. Uncovered
 requirements yield an unverified verdict. The Qwen adapter projects Goal text,
 check statuses, and permitted action feedback. It advertises `inventory` as a
-discovery command and accepts direct calls to known eligible tools. Authored
-GRIM-text Execute and Answer retain their span boundaries and use the
-TextWorld-backed session for native interpreter actions.
+discovery command and accepts direct calls to known eligible tools.
 
-`scripts/textworld/generate_internal_demonstrations.py` replays the verified GRIM
-internal witnesses into `DataCollection/curated/grim_internal_state_v1/demonstrations`.
-These standalone `grim-recurrent-authoring-example` version-1 JSONL records have
-masked `input` plus ordered assistant and environment `events`. Each event names
-its logical `span`, `content`, `origin`, and authoring `supervised` flag. Assistant
-Determine/Execute/Answer events are targets; environment-context events are masked.
-They preserve individual action/feedback boundaries, not scalar ConceptBlock
-continuations. Span flags are authoring metadata; native trainer ingestion,
-configured delimiter encoding, and token-level projection are not implemented.
-
-Only permitted visible fields enter observations. Structured evidence, authoritative
-facts, outcomes, and witness commands are retained separately in
-`verification.private.jsonl`; that file must never be projected as model input.
-Catalog feedback uses the explicitly stored empty-model-tool-registry fixture,
-matching the existing host observation provider's empty-registry response; it
-does not claim to capture a running host registry. Native worker responses remain
-unchanged in audit receipts. Unknown provider requests reject generation.
-Determine and Answer are authored demonstrations, not sampled model tokens;
-Answer is appended after independent evidence success without claiming a native
-controller submission/grading run. These files do not implement persistent
-runtime `TaskEpisode` export or change existing corpus loading/supervision.
+The [historical internal demonstrations](../DataCollection/curated/grim_internal_state_v1/demonstrations/README.md)
+retain authored action and feedback boundaries. Their private verification
+receipts are excluded from model input.
 
 The FlatBuffer is the persistence envelope for training examples, but the
 following fields do not become canonical model-visible text:
@@ -1583,9 +1280,9 @@ For every example, verify:
 - Fields appear in canonical order and use the exact visible labels.
 - The target state is an outcome, criteria are checks, and constraints are
   boundaries.
-- Each automatically verified TextWorld criterion has structured evidence with
+- Each automatically verified criterion has structured evidence with
   valid predicate/entity bindings; evidence is excluded from model input.
-- Each automatically enforced TextWorld constraint pairs its model-facing text
+- Each automatically enforced constraint pairs its model-facing text
   with structured evidence defining a violation, not a condition to preserve.
   Any such violation triggers failure under the current event arrangement.
 - Knowns are supported facts; unknowns are genuinely unresolved.

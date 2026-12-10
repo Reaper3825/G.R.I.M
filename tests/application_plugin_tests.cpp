@@ -2,9 +2,8 @@
 #include "core/plugin_api_impl.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "error_manager.hpp"
-#include "resources/models/GRIM-text/Shared/Environment/EnvironmentInput.hpp"
 #include "world_lab/live_world_session.hpp"
-#include "world_lab/world_observation.hpp"
+#include "world_lab/live_world_turn.hpp"
 #include "world_lab/world_tool_dispatch.hpp"
 #include <chrono>
 #include <filesystem>
@@ -13,9 +12,6 @@
 #include <fstream>
 #include <cstdlib>
 #include <thread>
-#ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
-#include "world_lab/textworld_client.hpp"
-#endif
 
 // Native discovery and launch fixtures live inside the DLL. The host supplies no application implementation.
 namespace { std::string errorPrefix = "configured:"; }
@@ -210,13 +206,6 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         live.submitCommand("back");
         check(submitLive(launchCommand).at("status") == "failed", "Leaving the provider room retained Live launch access");
 
-        const auto modelObservation = [](json state) {
-            state["episode"] = {{"status", "active"}};
-            state["done"] = false;
-            const auto input = GRIM::Environment::buildEnvironmentInferenceInput({},
-                {{"ok", true}, {"result", {{"state", std::move(state)}}}});
-            return input.reasoning_state.at("environment_context").get<std::string>();
-        };
         const auto expectCompactApplication = [&](const std::string& text) {
             check(text.find("Test editor") != std::string::npos &&
                   text.find(applicationId.get<std::string>()) == std::string::npos &&
@@ -224,66 +213,20 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
                   text.find("native_id") == std::string::npos && text.find("launch_target") == std::string::npos,
                   "Model feedback exposed an internal application identifier or omitted the name");
         };
-        json listing;
-        applyHostActionObservation(listing, WorldToolDispatch::execute("applications.list", 1));
+        const auto listing = submitLive("applications.list");
         check(listing.at("feedback").get<std::string>().find("launch_target") != std::string::npos,
               "Provider application listing was changed by the model view");
-        expectCompactApplication(modelObservation(listing));
-        json toolState{{"observation_request", {{"provider", "tool_details"}, {"entity_id", "tool_catalog"},
-            {"tool_id", "applications.launch"}}}, {"location_path", "/Application"}};
-        resolveToolCatalogObservation(toolState);
-        expectLaunchDetails(modelObservation(toolState));
-        check(toolState.at("tool_details").at("target_kind") == "application",
-              "Launch inspection lost the registered resource kind");
-        check(!toolState.at("tool_details").contains("argument_schema"),
-              "TextWorld tool details exposed the retired raw argument schema");
+        expectCompactApplication(liveTurnFeedback(live.history().back()));
 
-        std::map<std::string, json> pages;
-        const std::set<std::string> bindings{"catalog"};
-        const auto verbs = registry.getRegisteredTools();
-        const auto catalogAction = [&](const char* operation, bool open) {
-            json state{{"admissible_commands", json::array()}, {"location_path", "/Application"},
-                {"observation_request", {{"provider", "application_catalog"}, {"entity_id", "catalog"},
-                    {"action", operation}, {"entry", applicationId}}}};
-            if (open) state["open_resource_catalogs"] = {{"catalog", "software shelf"}};
-            const auto visible = resolveResourceCatalogObservation(state, bindings, pages);
-            projectResourceCatalogActions(state, visible, pages, verbs, resourceCatalogEntities(pages));
-            return state;
-        };
-        const auto root = catalogAction("inspect_catalog", false);
-        check(modelObservation(root).find("Discovered applications: 1\nOpen the catalog to browse applications.") != std::string::npos,
-              "Catalog inspection lost the provider summary");
-        const auto page = catalogAction("open", true);
-        expectCompactApplication(modelObservation(page));
-        check(page.at("feedback").get<std::string>().starts_with("Application Catalog\nDiscovered applications: 1"),
-              "Host catalog feedback lost its detailed summary");
-        check(modelObservation(page).find(launchCommand) != std::string::npos,
-              "Opening the catalog lost the executable launch command from model feedback");
-        check(page.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand, "applications.list"}) &&
-              page.at("resource_entities").at(0).at("resource_id") == applicationId &&
-              page.at("resource_entities").at(0).at("kind") == "application" &&
-              std::find(page.at("admissible_commands").begin(), page.at("admissible_commands").end(), launchCommand) !=
-                  page.at("admissible_commands").end(), "Play did not offer launch on the visible application entity");
-        const auto details = catalogAction("inspect_entry", true);
-        expectApplication(details.at("feedback").get<std::string>());
-        const auto observedText = modelObservation(details);
-        expectCompactApplication(observedText);
-        const auto commandStart = observedText.find("applications.launch ");
-        check(commandStart != std::string::npos, "The launch command did not reach model context");
-        const auto command = observedText.substr(commandStart, observedText.find('\n', commandStart) - commandStart);
-        check(command == launchCommand, "Model context did not contain the exact launch command");
-        originalEntities = resourceCatalogEntities(pages);
-        const auto result = WorldToolDispatch::execute(command, 1, originalEntities);
-        check(result.at("status") == "completed" &&
-              json::parse(result.at("feedback").get<std::string>()).at("value").at("launch_requested") == true,
-              "TextWorld could not dispatch the command from model context");
-        json launchedState;
-        applyHostActionObservation(launchedState, result);
-        expectCompactApplication(modelObservation(launchedState));
-        json inspectedState;
-        applyHostActionObservation(inspectedState, WorldToolDispatch::execute("applications.inspect Test editor", 1,
-            originalEntities));
-        expectCompactApplication(modelObservation(inspectedState));
+        live.submitCommand("enter Application");
+        live.submitCommand("open application_catalog");
+        appendCatalogEntities(originalEntities, live.observation().at("resource_catalog"), originalTool->provider);
+        check(originalEntities.size() == 1 && originalEntities.front().resource_id == applicationId.get_ref<const std::string&>(),
+              "Live catalog did not expose the observed application resource");
+        check(submitLive("applications.inspect Test editor").at("status") == "completed",
+              "Live failed to inspect the observed application");
+        expectCompactApplication(liveTurnFeedback(live.history().back()));
+
         const auto verb = registry.getTool("applications.launch");
         const auto reference = worldEntityReference(originalEntities.front());
         check(WorldToolDispatch::execute(legacyLaunchCommand, 4, originalEntities).at("status") == "failed",
@@ -296,22 +239,10 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(!resolveWorldActionTarget(*verb, duplicateNames, "Test editor") &&
               resolveWorldActionTarget(*verb, duplicateNames, reference) == &duplicateNames.front(),
               "Duplicate names must require a qualified reference");
-        auto duplicateState = page;
-        projectResourceCatalogActions(duplicateState, {{"catalog", "software shelf"}}, pages, verbs, duplicateNames);
-        const auto duplicateObservation = modelObservation(duplicateState);
-        check(duplicateObservation.find("applications.launch " + reference) != std::string::npos &&
-              duplicateObservation.find("applications.launch " + worldEntityReference(duplicate)) != std::string::npos &&
-              duplicateObservation.find(launchCommand) == std::string::npos,
-              "Model feedback lost the qualified commands for duplicate app names");
-        check(details.at("resource_inspection").at("resource").at("runtime_id") == app.at("runtime_id"),
-              "TextWorld inspection did not retain the structured runtime ID");
-        const auto closed = catalogAction("inspect_entry", false);
-        check(!closed.contains("resource_inspection") && closed.at("resource_actions") == json::array({"applications.list"}),
-              "A closed catalog exposed an application entity or action");
-        for (const auto& submitted : {launchCommand, legacyLaunchCommand}) {
-            check(WorldToolDispatch::execute(submitted, 2, resourceCatalogEntities(pages))
-                      .at("status") == "failed", "An out-of-scope launch reached the provider");
-        }
+        const auto duplicateActions = worldActionCommands(std::span(&*verb, 1), duplicateNames);
+        check(duplicateActions == std::vector<std::string>{"applications.launch " + reference,
+                  "applications.launch " + worldEntityReference(duplicate)},
+              "Action suggestions lost qualified commands for duplicate app names");
 
         const auto aliasFile = folder / "application_aliases.json";
         const auto aliasTarget = folder / "test-catalog.exe";
@@ -323,103 +254,19 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             aliases["test application " + std::to_string(index)] = target;
         std::ofstream(aliasFile) << json{{"version", 1}, {"aliases", std::move(aliases)}}.dump();
         check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Paged catalog refresh failed");
-        const auto firstCatalogPage = catalogAction("open", true);
-        const auto firstFeedback = modelObservation(firstCatalogPage);
-        check(firstFeedback.find("Applications: 25 of 26") != std::string::npos &&
-              firstFeedback.find("For more applications, use next software shelf") != std::string::npos,
-              "Model catalog pagination lost the provider summary or authored catalog name");
-        const auto lastCatalogPage = catalogAction("next", true);
-        const auto lastFeedback = modelObservation(lastCatalogPage);
-        check(lastFeedback.find("Applications: 1 of 26") != std::string::npos &&
-              lastFeedback.find("For more applications") == std::string::npos,
-              "The last catalog page reported the wrong count or offered another page");
+        live.submitCommand("open application_catalog");
+        const auto firstPage = live.observation().at("resource_catalog");
+        check(firstPage.at("entries").size() == 25 && firstPage.at("next_offset") == 25 &&
+              live.history().back().feedback.find("For more applications, use next application_catalog") != std::string::npos,
+              "Live catalog omitted pagination guidance");
+        live.submitCommand("next application_catalog");
+        const auto lastPage = live.observation().at("resource_catalog");
+        check(lastPage.at("entries").size() == 1 && lastPage.at("next_offset").is_null() &&
+              live.history().back().feedback.find("For more applications") == std::string::npos,
+              "Live catalog returned the wrong count or offered another page");
         fs::remove(aliasFile);
         fs::remove(aliasTarget);
         check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Restoring the catalog failed");
-    }
-#ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
-    {
-        using nlohmann::json;
-        GRIM::WorldLab::TextWorldClient client;
-        const auto request = [&](json body) {
-            const auto operation = body.value("command", body.at("op").get<std::string>());
-            check(client.begin(std::move(body)), "TextWorld application request was not accepted");
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(130);
-            while (std::chrono::steady_clock::now() < deadline) {
-                if (auto reply = client.poll()) {
-                    if (!reply->value("ok", false)) throw std::runtime_error(operation + "\n" + reply->dump());
-                    return reply->at("result").at("state");
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            }
-            throw std::runtime_error("TextWorld application request timed out during " + operation);
-        };
-        const auto step = [&](const std::string& command) { return request({{"op", "step"}, {"command", command}}); };
-        const json document{{"format", "grim-world"}, {"spawn", "room"},
-            {"entities", json::array({
-                {{"id", "room"}, {"name", "Applications"}, {"kind", "room"}},
-                {{"id", "hall"}, {"name", "Hall"}, {"kind", "room"}},
-                {{"id", "catalog"}, {"name", "software shelf"}, {"kind", "container"},
-                 {"parent", "room"}, {"state", "closed"}, {"open_provider", "application_catalog"}}})},
-            {"passages", json::array({{{"id", "east"}, {"from", "room"}, {"to", "hall"}, {"direction", "east"}}})}};
-        const auto initial = request({{"op", "compile"}, {"document", document}});
-        check(initial.at("resource_actions") == json::array({"applications.list", "applications.refresh software shelf"}),
-              "Closed catalog advertised an entry action through the worker");
-        check(step("applications.list").at("host_action").at("status") == "completed",
-              "Worker rejected the bare application listing");
-        check(step("applications.refresh software shelf").at("host_action").at("status") == "completed",
-              "Visible catalog did not accept the bound refresh action");
-        check(step(launchCommand).at("host_action").at("status") == "failed", "Worker launched a closed-catalog entity");
-        const auto opened = step("open software shelf");
-        check(opened.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand,
-              "applications.list", "applications.refresh software shelf"}), "Native opening did not expose the launch action");
-        check(step("applications.inspect Test editor").at("host_action").at("status") == "completed",
-              "Visible application did not accept the bound inspect action");
-        const auto launched = step(launchCommand);
-        check(launched.at("host_action").at("status") == "completed" &&
-              json::parse(launched.at("feedback").get<std::string>()).at("value").at("launch_requested") == true &&
-              launched.at("moves") == opened.at("moves") && launched.at("facts") == opened.at("facts"),
-              "Play did not launch the selected application through the registered provider");
-        const auto input = GRIM::Environment::buildEnvironmentInferenceInput({},
-            {{"ok", true}, {"result", {{"state", launched}}}});
-        const auto modelText = input.reasoning_state.at("environment_context").get<std::string>();
-        check(modelText.find("Application launch requested for Test editor.") != std::string::npos &&
-              modelText.find(applicationId.get<std::string>()) == std::string::npos &&
-              modelText.find("launch_target") == std::string::npos,
-              "TextWorld transport did not preserve compact application feedback");
-        check(step("go east").at("resource_actions") == json::array({"applications.list"}) &&
-              step(launchCommand).at("host_action").at("status") == "failed", "Leaving the room retained launch access");
-        step("go west");
-        step("open software shelf");
-        check(step("close software shelf").at("resource_actions") == json::array({"applications.list", "applications.refresh software shelf"}) &&
-              step(legacyLaunchCommand).at("host_action").at("status") == "failed", "Closing the catalog retained launch access");
-        const auto waitForReply = [&] {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-            while (std::chrono::steady_clock::now() < deadline) {
-                if (auto reply = client.poll()) return *reply;
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            }
-            throw std::runtime_error("Timed out waiting for the application client");
-        };
-        const auto calls = [&] { return registry.getTool("applications.list")->usage_count; };
-        const auto beforeReplay = calls();
-        check(client.begin({{"op", "verify_solution"}, {"commands", {"  applications.list"}}}),
-              "Could not start witness verification");
-        const auto rejected = waitForReply();
-        check(!rejected.at("ok").get<bool>() && rejected.at("error").get<std::string>().find("cannot be replayed") != std::string::npos &&
-              calls() == beforeReplay, "Witness verification reached a provider or lost its routing error");
-        check(client.submitCommand("applications.list", GRIM::MMO::ToolExecutionMode::Production),
-              "Could not start an action before stop");
-        const auto dispatchDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-        while (calls() == beforeReplay && std::chrono::steady_clock::now() < dispatchDeadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        check(calls() == beforeReplay + 1, "The provider did not settle before stop");
-        client.stop();
-        const auto stopped = waitForReply().at("result");
-        check(stopped.at("stopped") == true &&
-              stopped.at("last_response").at("result").at("state").at("host_action").at("status") == "completed",
-              "Stop discarded the provider receipt");
-        std::cout << "TextWorld application verb passed through the real worker and fixture provider\n";
     }
     {
         using namespace GRIM::WorldLab;
@@ -478,7 +325,6 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
               "Live attempt lost its actual final room or unverified verdict");
         std::cout << "Live provider rooms used the staged application profile through the shared command path\n";
     }
-#endif
     check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Application refresh failed");
     check(registry.invoke("applications.inspect", "{}").at("status") == "failed", "Malformed inspect accepted");
     const auto aliasFile = folder / "application_aliases.json";

@@ -3,9 +3,7 @@
 #include "resources/models/GRIM-text/Shared/Environment/EnvironmentBoundary.hpp"
 #include "resources/models/GRIM-text/Shared/ConceptBlock/SpanTextRenderer.hpp"
 #include "resources/models/GRIM-text/Shared/UnigramByte/TokenLayout.hpp"
-#include "world_lab/environment_registry.hpp"
 #include <cassert>
-#include <chrono>
 #include <deque>
 #include <iostream>
 #include <cstdlib>
@@ -17,11 +15,10 @@
     std::exit(1); } } while (false)
 
 using nlohmann::json;
-namespace fs = std::filesystem;
 namespace {
 std::deque<json> responses;
 std::vector<std::string> commands, feedback;
-std::vector<json> example_starts;
+std::vector<GRIM::ScheduledGoal> example_starts;
 bool feedback_due = false;
 int resumes = 0, resets = 0;
 struct Step { std::string phase, content; };
@@ -44,31 +41,25 @@ void clearPlan(std::deque<Step> steps, std::deque<json> observations) {
     script = std::move(steps); responses = std::move(observations);
     commands.clear(); feedback.clear(); example_starts.clear(); resumes = resets = 0; feedback_due = false;
 }
-}
-
-namespace GRIM::WorldLab {
-struct TextWorldClient::Impl { bool pending = false; };
-TextWorldClient::TextWorldClient() : impl_(std::make_unique<Impl>()) {}
-TextWorldClient::~TextWorldClient() = default;
-bool TextWorldClient::busy() const { return impl_->pending; }
-bool TextWorldClient::begin(json request, GRIM::MMO::ToolExecutionMode) {
-    assert(!impl_->pending);
-    if (request.at("op") == "step") {
-        commands.push_back(request.at("command").get<std::string>());
-        feedback_due = true;
-    } else {
-        assert(request.at("op") == "compile" || request.at("op") == "start_episode");
-        example_starts.push_back(request);
-    }
-    impl_->pending = true; return true;
-}
-std::optional<json> TextWorldClient::poll() {
-    if (!impl_->pending) return {};
+json nextResponse() {
     assert(!responses.empty());
-    impl_->pending = false;
-    auto next = responses.front(); responses.pop_front(); return next;
+    auto next = std::move(responses.front());
+    responses.pop_front();
+    return next;
 }
-void TextWorldClient::stop() { impl_->pending = false; }
+GRIM::Environment::EnvironmentSession::Backend scriptedBackend() {
+    return {
+        [](const GRIM::ScheduledGoal& assignment) {
+            example_starts.push_back(assignment);
+            return nextResponse();
+        },
+        [](const std::string& command) {
+            commands.push_back(command);
+            feedback_due = true;
+            return nextResponse();
+        }
+    };
+}
 }
 
 namespace GRIM::Tokenizer {
@@ -197,18 +188,11 @@ int main() try {
         assert(observation.starts_with("Feedback:\n" + payload));
         assert(observation.find("action_id") == std::string::npos);
     }
-    const auto directory = fs::temp_directory_path() / ("grim-environment-dispatch-" +
-        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    fs::create_directory(directory);
-    auto world = GRIM::WorldLab::Document::initial(); world.environmentId = "world";
-    const auto path = directory / "world.grimworld.json";
-    GRIM::WorldLab::saveJsonFile(path, world.json());
-    GRIM::WorldLab::EnvironmentRegistry(directory).registerFile(path);
-    const auto context = [&] {
+    const auto context = [] {
         GRIMText::Training::TrainingContext ctx;
         GRIM::ConceptBlockGoal goal; goal.target_state = "Reach the destination";
         ctx.environment_session = GRIM::Environment::prepareEnvironmentSession(
-            {{"course", "world", "goal-a", goal}}, directory);
+            {{"course", "world", "goal-a", goal}}, scriptedBackend());
         return ctx;
     };
     using GRIMText::Training::executePhase2EnvironmentInteraction;
@@ -311,10 +295,6 @@ int main() try {
         result["result"]["state"]["episode"]["identity"]["source_id"] = id;
         return result;
     };
-    auto second_world = world; second_world.environmentId = "world-b";
-    const auto second_path = directory / "second.grimworld.json";
-    GRIM::WorldLab::saveJsonFile(second_path, second_world.json());
-    GRIM::WorldLab::EnvironmentRegistry(directory).registerFile(second_path);
     clearPlan({{"execute", "go north"}, {"answer", "First complete"}, {"eos", ""},
         {"answer", "Not complete"}, {"execute", "look\ninventory"}, {"answer", "Last complete"}},
         {example_response("a1"), example_response("a1", "succeeded"), example_response("a2"),
@@ -325,13 +305,13 @@ int main() try {
         ctx.environment_session = GRIM::Environment::prepareEnvironmentSession({
             {"course-a", "world", "a1", goal}, {"course-a", "world", "a2", goal},
             {"course-b", "world-b", "b1", goal}, {"course-b", "world-b", "b2", goal},
-            {"course-b", "world-b", "b3", goal}}, directory);
+            {"course-b", "world-b", "b3", goal}}, scriptedBackend());
         const auto run = GRIMText::Training::executePhase2EnvironmentLoop(ctx);
         assert(run.examples_completed == 5 && run.examples_succeeded == 2 && run.examples_failed == 3);
         assert(run.commands == 1 && script.empty() && responses.empty());
         const auto& session = *ctx.environment_session;
         assert(session.scheduleComplete() && session.position() == 4);
-        assert(session.environment().environmentId == "world-b" && session.environmentPath() == second_path);
+        assert(session.currentAssignment().environment_id == "world-b");
         const auto& history = session.previousEpisodes();
         assert(history.size() == 4 && history[0].task_id == "a1" && history[1].task_id == "a2");
         assert(history[0].task_family == "course-a" && history[2].task_family == "course-b");
@@ -340,13 +320,12 @@ int main() try {
         assert(history[3].attempts[0]->end_reason == GRIM::Episodes::AttemptEndReason::InvalidOutput);
         assert(session.taskEpisode().task_id == "b3" && session.taskEpisode().actions.empty());
         assert(session.taskEpisode().sequence.token_ids.size() < history[0].sequence.token_ids.size());
-        const std::vector<std::string> expected_ops{"compile", "start_episode", "compile", "start_episode", "start_episode"};
         const std::vector<std::string> expected_ids{"a1", "a2", "b1", "b2", "b3"};
-        assert(example_starts.size() == expected_ops.size());
-        for (std::size_t i = 0; i < expected_ops.size(); ++i) {
-            assert(example_starts[i].at("op") == expected_ops[i]);
-            assert(example_starts[i].at("source_id") == expected_ids[i]);
-            assert(example_starts[i].contains("document") == (expected_ops[i] == "compile"));
+        const std::vector<std::string> expected_environments{"world", "world", "world-b", "world-b", "world-b"};
+        assert(example_starts.size() == expected_ids.size());
+        for (std::size_t i = 0; i < expected_ids.size(); ++i) {
+            assert(example_starts[i].concept_block_id == expected_ids[i]);
+            assert(example_starts[i].environment_id == expected_environments[i]);
         }
         const auto count = example_starts.size();
         assert(!ctx.environment_session->advanceExample());
@@ -360,43 +339,41 @@ int main() try {
         GRIMText::Training::TrainingContext ctx;
         GRIM::ConceptBlockGoal goal; goal.target_state = "Reach the destination";
         ctx.environment_session = GRIM::Environment::prepareEnvironmentSession({
-            {"course-a", "world", "a1", goal}, {"course-a", "world", "a2", goal}}, directory);
+            {"course-a", "world", "a1", goal}, {"course-a", "world", "a2", goal}}, scriptedBackend());
         rejects([&] { GRIMText::Training::executePhase2EnvironmentLoop(ctx); });
         assert(ctx.environment_session->position() == 0 && example_starts.size() == 1);
         assert(ctx.environment_session->previousEpisodes().empty() && script.size() == 1);
     }
-    // An unacknowledged reset retains the committed result and is never retried.
+    // An unacknowledged example transition retains the committed result and is never retried.
     clearPlan({{"answer", "Finished"}},
         {example_response("a1", "succeeded"), example_response("wrong-source")});
     {
         GRIMText::Training::TrainingContext ctx;
         GRIM::ConceptBlockGoal goal; goal.target_state = "Reach the destination";
         ctx.environment_session = GRIM::Environment::prepareEnvironmentSession({
-            {"course-a", "world", "a1", goal}, {"course-a", "world", "a2", goal}}, directory);
+            {"course-a", "world", "a1", goal}, {"course-a", "world", "a2", goal}}, scriptedBackend());
         rejects([&] { GRIMText::Training::executePhase2EnvironmentLoop(ctx); });
         assert(ctx.environment_session->position() == 0 && example_starts.size() == 2);
         assert(ctx.environment_session->taskEpisode().attempts[0]->grade.verdict == GRIM::Episodes::GradeVerdict::Passed);
         rejects([&] { ctx.environment_session->advanceExample(); });
         assert(example_starts.size() == 2);
     }
-    // Failed compilation in a new course preserves the prior world and result.
+    // A failed backend start preserves the prior assignment and result.
     clearPlan({{"answer", "Finished"}},
         {example_response("a1", "succeeded"), {{"ok", false}, {"error", "next world binding failed"}}});
     {
         GRIMText::Training::TrainingContext ctx;
         GRIM::ConceptBlockGoal goal; goal.target_state = "Reach the destination";
         ctx.environment_session = GRIM::Environment::prepareEnvironmentSession({
-            {"course-a", "world", "a1", goal}, {"course-b", "world-b", "b1", goal}}, directory);
+            {"course-a", "world", "a1", goal}, {"course-b", "world-b", "b1", goal}}, scriptedBackend());
         rejects([&] { GRIMText::Training::executePhase2EnvironmentLoop(ctx); });
         assert(ctx.environment_session->position() == 0 && example_starts.size() == 2);
-        assert(ctx.environment_session->environment().environmentId == "world");
+        assert(ctx.environment_session->currentAssignment().environment_id == "world");
         assert(ctx.environment_session->taskEpisode().task_id == "a1");
         assert(ctx.environment_session->taskEpisode().state == GRIM::Episodes::EpisodeState::Complete);
         rejects([&] { ctx.environment_session->advanceExample(); });
         assert(example_starts.size() == 2);
     }
-    for (const auto& entry : fs::directory_iterator(directory)) fs::remove(entry.path());
-    fs::remove(directory);
     std::cout << "Execute actions, Answer attempt submission, frozen grading and failure handling passed\n";
 } catch (const std::exception& error) {
     std::cerr << "Environment controller test failed: " << error.what() << '\n';

@@ -24,6 +24,18 @@ The model workspace schedules session updates on the system tick, including
 when the panel is hidden. Hiding stops new model turns. The session records
 the outcome of an accepted provider action when it settles.
 
+## Production and Sandbox
+
+The mode button selects the data source for provider commands. Production
+terminal and editor commands use local files. In Sandbox they share the
+session's copied drives. The terminal mounts those drives at `/profile`.
+Pass a path such as `D/Hartwell/notes.txt` to select a drive in the copy.
+
+On Windows the default extracted profile is
+`D:\GRIM-Sandbox-PCs\win_computer_000007`. Set `GRIM_SANDBOX_PROFILE` to
+select another directory containing `drives/` and `file_list.json`. A Goal
+assignment can supply its own profile. See [terminal image setup](TEXTWORLD_SETUP.md).
+
 ## Start with a course Goal
 
 Choose a course and Goal, then select **Start Goal**. The session returns to
@@ -77,9 +89,8 @@ checks. **Raw JSON** shows the original Ollama request and response bodies.
 
 ## Navigation and inspection
 
-Live resolves navigation and resource commands in the host session. Authored
-Play resolves native game actions in TextWorld. Both submit normalized commands
-and use the shared registry dispatcher for provider tools.
+Live resolves navigation and resource commands in the host session. It submits
+normalized provider commands through the shared registry dispatcher.
 
 The room paths use readable provider names, with a trailing `Plugin` label
 omitted and a numeric suffix added for path collisions. Use `go /UI` or `enter UI` to enter a

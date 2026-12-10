@@ -1,4 +1,4 @@
-"""Pure address tests; engine integration runs in test_world_worker.py."""
+"""Address tests for authored path documents."""
 import copy
 import sys
 import unittest

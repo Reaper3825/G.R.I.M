@@ -10,7 +10,6 @@
 #include "Startup/Batching/PlannedBatches.hpp"
 #include "Startup/Validation/StartupValidation.hpp"
 #include "Startup/Validation/Phase2Handoff.hpp"
-#include "Startup/EnvironmentReady.hpp"
 #include "../Subprocess/tokenizer_subprocess.hpp"
 #include "../../Shared/LogRecorder/LogRecorder.hpp"
 
@@ -66,6 +65,13 @@ Phase1Result executePhase1(GRIM::Config::AiConfigSnapshot config) {
             "Phase1 requires a TRAINING or INFERENCE execution_mode config root");
     }
 
+    if (execution_mode == GRIM::HyperParameters::ModelExecutionMode::TRAINING &&
+        GRIM::HyperParameters::snapshotTrainingConfigField<GRIM::HyperParameters::TrainingStage>(
+            config, "training_stage") == GRIM::HyperParameters::TrainingStage::RL) {
+        throw std::runtime_error(
+            "training_stage=rl has no configured environment backend. Use Live World for environment interaction.");
+    }
+
     TrainingContext ctx;
     ctx.config = std::move(config);
 
@@ -73,11 +79,7 @@ Phase1Result executePhase1(GRIM::Config::AiConfigSnapshot config) {
     HyperparametersReady(ctx);
     CheckpointPlanReady(ctx);
 
-    const bool preparing_environment =
-        execution_mode == GRIM::HyperParameters::ModelExecutionMode::TRAINING &&
-        GRIM::HyperParameters::dataLoadingHP(ctx.config).training_stage ==
-            GRIM::HyperParameters::TrainingStage::RL;
-    if (execution_mode == GRIM::HyperParameters::ModelExecutionMode::INFERENCE || preparing_environment) {
+    if (execution_mode == GRIM::HyperParameters::ModelExecutionMode::INFERENCE) {
         GRIM::Logging::EmitModuleInfo(
             GRIM::Logging::ModuleId::Training,
             "[Phase1] Loading generation tokenizer artifact bundle...",
@@ -113,13 +115,6 @@ Phase1Result executePhase1(GRIM::Config::AiConfigSnapshot config) {
             0);
         ModelAllocated(ctx, inference_vocab_size, ctx.rng.init_seed);
         CheckpointLoaded(ctx);
-        if (preparing_environment) {
-            validateAttentionOffByOne(ctx);
-            ctx.environment_tokenizer = std::move(inference_tokenizer);
-            EnvironmentReady(ctx);
-            Phase2HandoffReady(ctx);
-            return Phase1Result{Phase1Outcome::ready_for_environment, std::move(ctx)};
-        }
         ctx.start_time = std::chrono::steady_clock::now();
         Phase1Result result{Phase1Outcome::ready_for_inference, std::move(ctx)};
         result.inference_tokenizer = std::move(inference_tokenizer);

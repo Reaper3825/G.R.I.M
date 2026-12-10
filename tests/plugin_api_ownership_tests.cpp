@@ -13,9 +13,7 @@
 #include "core/plugin_resource_reply.hpp"
 #include "MMO/Core/HardwareInventory.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
-#include "resources/models/GRIM-text/Shared/Environment/EnvironmentInput.hpp"
 #include "world_lab/live_world_session.hpp"
-#include "world_lab/world_observation.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -141,19 +139,6 @@ void testWorldVerbArguments() {
     const auto copied = Json(*registry.getTool("fixture.raw")).get<RegisteredTool>();
     check(copied.worldArgumentType() == WorldArgumentType::Value && copied.usage == "fixture.raw <text>",
           "Snapshot lost world argument metadata");
-    Json state{{"admissible_commands", Json::array({"look"})}};
-    projectResourceCatalogActions(state, Json::object(), {}, registry.getRegisteredTools(), {});
-    check(state.at("admissible_commands") == Json::array({"look", "fixture.bare", "fixture.empty_json"}) &&
-          state.at("world_action_templates") == Json::array({"fixture.literal <value>", "fixture.raw <text>"}),
-          "TextWorld did not distinguish complete commands from value templates");
-    state["episode"] = {{"status", "active"}};
-    state["done"] = false;
-    const auto input = GRIM::Environment::buildEnvironmentInferenceInput({},
-        {{"ok", true}, {"result", {{"state", state}}}});
-    const auto context = input.reasoning_state.at("environment_context").get<std::string>();
-    check(context.find("fixture.bare") != std::string::npos && context.find("fixture.raw <text>") != std::string::npos,
-          "TextWorld model context lost the no-argument command or value template");
-
     LiveWorldSession live(ProviderRegistry::instance().snapshot().providers);
     check(!live.observation().contains("world_action_templates"),
           "Live advertised provider tools outside inventory");

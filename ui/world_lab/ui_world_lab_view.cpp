@@ -82,16 +82,6 @@ UIWorldLabView::UIWorldLabView(std::filesystem::path recoveryPath, std::filesyst
     button("+ Room",[this]{if(!apply())return;std::string id;const auto r=canvas_.visibleWorldRect();editor_.change([&](Document& d){id=d.addRoom(r.origin.x+r.size.x/2-115,r.origin.y+r.size.y/2-45);});canvas_.selected=id;refresh();});
     button("Fit",[this]{canvas_.fitWorld();});
     button("Recover",[this]{if(!apply())return;editor_.load(recoveryPath_);editor_.markUnsaved();canvas_.cancelInput();canvas_.selected=editor_.document().spawn;refresh();canvas_.fitWorld();status_="Recovered last autosave. Save to the chosen world file; Undo restores prior edits.";});
-    session_=std::make_unique<UIWorldSession>(editor_);
-    session_->onErrorEntity=[this](const std::string& id){canvas_.selected=id;status_="TextWorld validation points to "+id;refresh();};
-    session_->onState=[this](const nlohmann::json& state){canvas_.setPlayState(state);};
-    actions_.beforePrepare=[this]{return apply();};
-    actions_.onPrepare=[this](const std::string& command){
-        sessionVisible_=true;session_->setChallenge(false);session_->prepareCommand(command);
-    };
-    button("Goal",[this]{if(!apply())return;sessionVisible_=true;session_->setChallenge(true);});
-    button("Play",[this]{if(!apply())return;sessionVisible_=true;session_->setChallenge(false);});
-    button("Inspect",[this]{if(!apply())return;sessionVisible_=false;refresh();});
     button("Save copy",[this]{
         auto copy=std::filesystem::u8path(path_.getText());
         const auto stem=pathText(copy.filename().stem().stem());
@@ -148,13 +138,12 @@ UIWorldLabView::UIWorldLabView(std::filesystem::path recoveryPath, std::filesyst
 }
 std::vector<Widget*> UIWorldLabView::controls() {
     std::vector<Widget*> result{&path_,&title_,games_.get(),liveButton_.get()};
-    if(!sessionVisible_)for(auto* w:std::vector<Widget*>{&name_,&description_,&roomPath_,navigation_.get(),kind_.get(),location_.get(),state_.get(),doorState_.get(),doorKey_.get(),apply_.get(),add_.get(),spawn_.get(),erase_.get(),saveAsset_.get(),actionsShortcut_.get()})result.push_back(w);
+    for(auto* w:std::vector<Widget*>{&name_,&description_,&roomPath_,navigation_.get(),kind_.get(),location_.get(),state_.get(),doorState_.get(),doorKey_.get(),apply_.get(),add_.get(),spawn_.get(),erase_.get(),saveAsset_.get(),actionsShortcut_.get()})result.push_back(w);
     for(auto& b:toolbar_)result.push_back(b.get());
     return result;
 }
 UIWorldLabView::~UIWorldLabView() { hide(); }
 void UIWorldLabView::setGoalAccess(GoalAccess access) {
-    session_->setGoalAccess(access);
     liveGoalAccess_ = std::move(access);
     if (liveWorld_) liveWorld_->loadCourses(liveGoalAccess_);
 }
@@ -211,7 +200,6 @@ void UIWorldLabView::refresh() {
     }
     location_->setItems(labels);location_->setSelectedIndex(selected);
     if(e)state_->setSelectedIndex(e->state=="closed"?1:0);
-    if(session_)session_->refresh();
     actions_.select(canvas_.selected);
 }
 void UIWorldLabView::addObject() {
@@ -236,8 +224,8 @@ void UIWorldLabView::layout(const PanelRect& content) {
     const auto upper=librarySplit_.firstRect(),library=librarySplit_.secondRect();
     browser_->setPosition(library.origin);browser_->setSize(library.size);
     inspectorSplit_.setPosition(upper.origin);inspectorSplit_.setSize(upper.size);
-    inspectorSplit_.setMinimumSizes(160,sessionVisible_?340.f:268.f);
-    inspectorSplit_.setDefaultSecondSize(sessionVisible_?340.f:268.f);
+    inspectorSplit_.setMinimumSizes(160,268.f);
+    inspectorSplit_.setDefaultSecondSize(268.f);
     const auto canvas=inspectorSplit_.firstRect();inspector_=inspectorSplit_.secondRect();
     canvas_.setPosition(canvas.origin);canvas_.setSize(canvas.size);
     inspectorScroll_.setPosition(inspector_.origin);inspectorScroll_.setSize(inspector_.size);inspectorScroll_.setContentHeight(1040);
@@ -313,7 +301,6 @@ void UIWorldLabView::autosave() {
     auto copy=editor_;copy.save(recoveryPath_);recoveredSnapshot_=snapshot;
 }
 void UIWorldLabView::tickSessions() {
-    session_->tickSession();
     if (liveWorld_) liveWorld_->tickSession();
 }
 
@@ -328,8 +315,7 @@ void UIWorldLabView::update(const InputState& input,float dt,const PanelRect& co
     if(gamesTimer_>=2 && !games_->isExpanded()){gamesTimer_=0;act([this]{refreshGames();});}
     browser_->setPanelID(panel);browser_->update(clipped,dt);
     // Open dropdowns receive input before siblings so dismissals never click through.
-    std::vector<UIDropdown*> dropdowns=sessionVisible_?std::vector<UIDropdown*>{}:std::vector<UIDropdown*>{navigation_.get(),kind_.get(),location_.get(),state_.get(),doorState_.get(),doorKey_.get()};
-    dropdowns.insert(dropdowns.begin(),games_.get());
+    const std::vector<UIDropdown*> dropdowns{games_.get(),navigation_.get(),kind_.get(),location_.get(),state_.get(),doorState_.get(),doorKey_.get()};
     for(auto* dropdown:dropdowns)dropdown->setPanelID(panel);
     auto dropdownInput=[&](UIDropdown* dropdown){return dropdown==games_.get()?clipped:clipped.clipped(inspector_.origin,inspector_.size);};
     UIDropdown* expanded=nullptr;
@@ -343,12 +329,9 @@ void UIWorldLabView::update(const InputState& input,float dt,const PanelRect& co
     }
     // A popup may have closed above; don't process the same press twice.
     for(auto* dropdown:dropdowns)if(dropdown!=expanded && dropdown->isVisible())dropdown->update(dropdownInput(dropdown),dt);
-    if(sessionVisible_)session_->update(clipped,dt,inspector_);
-    else{
-        actions_.update(clipped.clipped(inspector_.origin,inspector_.size),dt,
-            {{inspector_.origin.x+10,inspector_.origin.y+500-inspectorScroll_.getScrollOffset()},{std::max(0.f,inspector_.size.x-36),530}},panel);
-        inspectorScroll_.setPanelID(panel);inspectorScroll_.update(clipped,dt);
-    }
+    actions_.update(clipped.clipped(inspector_.origin,inspector_.size),dt,
+        {{inspector_.origin.x+10,inspector_.origin.y+500-inspectorScroll_.getScrollOffset()},{std::max(0.f,inspector_.size.x-36),530}},panel);
+    inspectorScroll_.setPanelID(panel);inspectorScroll_.update(clipped,dt);
     canvas_.update(clipped,dt);
     recoveryTimer_+=std::max(0.f,dt);
     if(recoveryTimer_>=10){recoveryTimer_=0;act([this]{if(apply())autosave();});}
@@ -364,7 +347,6 @@ void UIWorldLabView::hide() {
     kind_->collapse();location_->collapse();state_->collapse();
     navigation_->collapse();
     doorState_->cancelInput();doorState_->collapse();doorKey_->cancelInput();doorKey_->collapse();
-    if(session_)session_->hide();
 }
 void UIWorldLabView::draw(OverlayRenderer& r,const PanelRect& content) {
     if(liveWorldVisible_){liveWorld_->draw(r,content);return;}
@@ -384,8 +366,6 @@ void UIWorldLabView::draw(OverlayRenderer& r,const PanelRect& content) {
     }
     r.drawText({content.origin.x+std::max(150.f,content.size.x-265),content.origin.y+14},editor_.dirty()||pending?"Unsaved changes":"Saved",editor_.dirty()||pending?Warning:Success,13);
     canvas_.drawOverlay(r,{});
-    if(sessionVisible_)session_->draw(r,inspector_);
-    else {
     r.pushClipRect(inspector_.origin,inspector_.size);
     inspectorScroll_.drawOverlay(r,{});
     const float x=inspector_.origin.x+10,y=inspector_.origin.y-inspectorScroll_.getScrollOffset();
@@ -413,12 +393,11 @@ void UIWorldLabView::draw(OverlayRenderer& r,const PanelRect& content) {
     actions_.draw(r,{{x,y+500},{std::max(0.f,inspector_.size.x-36),530}});
     for(auto* dropdown:{navigation_.get(),kind_.get(),location_.get(),state_.get(),doorState_.get(),doorKey_.get()})if(dropdown->isVisible() && dropdown->isExpanded())dropdown->drawExpandedList(r,{});
     r.popClipRect();
-    }
     librarySplit_.drawOverlay(r,{});inspectorSplit_.drawOverlay(r,{});
     browser_->drawOverlay(r,{});
     const float bottom=content.origin.y+content.size.y;
     r.drawText({content.origin.x+8,bottom-42},status_,TextSecondary,12);
-    r.drawText({content.origin.x+8,bottom-22},d.paths.empty()?"Drag rooms / objects  |  Drag compass handles to connect  |  Middle-drag to pan  |  Wheel to zoom":"Edit room paths in Inspect  |  Drag rooms / objects  |  Middle-drag to pan  |  Wheel to zoom",TextMuted,12);
+    r.drawText({content.origin.x+8,bottom-22},d.paths.empty()?"Drag rooms / objects  |  Drag compass handles to connect  |  Middle-drag to pan  |  Wheel to zoom":"Edit room paths in the inspector  |  Drag rooms / objects  |  Middle-drag to pan  |  Wheel to zoom",TextMuted,12);
     browser_->drawFloating(r);
     if(games_->isExpanded())games_->drawExpandedList(r,{});
     r.popClipRect();

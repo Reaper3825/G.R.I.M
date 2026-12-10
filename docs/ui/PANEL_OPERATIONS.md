@@ -206,7 +206,7 @@ visible `ui.panel` entities. It supplies the selected panel's stable key and
 runtime ID to the UI provider. `submitPanelRequest` checks that identity on the
 UI thread before applying the operation. A mismatch returns `stale_panel`.
 `GRIM_UI_CANCEL` and `ui.poll` with `cancel:true` release owned requests and
-cancel work that is still queued. See [World Lab actions](../WORLD_LAB.md#host-tool-actions-in-play).
+cancel work that is still queued. See [World Lab actions](../LIVE_WORLD.md#navigation-and-inspection).
 
 `DynamicSurfacePanel` uses its existing `UISurfaceSpec::surface_id` as its panel
 key. The renderer bridge addresses it by key, so different or renamed titles

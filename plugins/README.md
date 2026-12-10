@@ -23,7 +23,7 @@ API v3.13 adds guarded panel show and cancellation through the existing UI servi
 `ui.show` accepts optional `expected_runtime_id`; `ui.poll` accepts optional `cancel`.
 No table or registration layout changes. World Lab uses these to protect observed
 panel references and release interrupted requests. See
-[manual UI dispatch](../docs/WORLD_LAB.md#manual-ui-resource-discovery-and-dispatch).
+[manual UI dispatch](../docs/WORLD_LAB.md#live-provider-resources).
 
 Pair each provider library with a `<library-stem>.tools.json` sidecar.
 Set `TOOL_MANIFEST` on `grim_configure_plugin` to copy the manifest alongside
@@ -87,9 +87,9 @@ Build the Windows plugin with the existing toolchain:
     cmake -S plugins/terminal_plugin -B .codex-build/terminal-plugin -G "Visual Studio 17 2022" -A x64 -DGRIM_DEPLOY_PLUGINS=ON
     cmake --build .codex-build/terminal-plugin --config Release --target deploy_terminal_plugin
 
-For the temporary fixture, Docker and TextWorld integration tests:
+For the temporary fixture, Docker-backed Live Sandbox tests:
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_plugin_shutdown.ps1 -TestSandboxTextWorld
+    powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_plugin_shutdown.ps1 -TestLiveSandbox
 
 PluginManager discovers `terminal_plugin.dll` and `terminal_plugin.tools.json`
 in `deployed_plugins/terminal_plugin/` at startup. For an upgrade, move the

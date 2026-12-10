@@ -82,7 +82,7 @@ Phase2EnvironmentRunResult executePhase2EnvironmentInteraction(TrainingContext& 
             }
             if (boundary.phase == "execute") {
                 // Decode exactly one command from this Execute, excluding tags.
-                // Answer is a Goal-attempt submission and never reaches the worker.
+                // Answer submits the Goal attempt without dispatching an action.
                 GRIM::Tokenizer::DecodeRequest request(sequence.token_ids, sequence.atom_entry_ids,
                     sequence.context_atom_table.get(), sequence.token_numeric_values,
                     sequence.token_atom_mask, boundary.begin + 1);

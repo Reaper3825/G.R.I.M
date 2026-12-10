@@ -31,20 +31,8 @@ Determine/Answer text is authored by the generator; these are teacher
 demonstrations, not model rollouts. Each Answer is written only after full
 evidence success, but no native model-controller Answer grading run is claimed.
 
-## Regenerate and verify
+## Historical provenance
 
-From PowerShell in `D:\G.R.I.M`, using the existing image:
-
-```powershell
-docker run --rm --network none --mount 'type=bind,source=D:\G.R.I.M,target=/workspace' --workdir /workspace/scripts/textworld grim-textworld:1.7.0 python -B generate_internal_demonstrations.py --root /workspace
-docker run --rm --network none --mount 'type=bind,source=D:\G.R.I.M,target=/workspace,readonly' --workdir /workspace grim-textworld:1.7.0 python -B tests/test_internal_demonstrations.py
-```
-
-All witness validation and replay completes before output is written. If goals
-or witnesses change, first rerun `generate_internal_episodes.py`.
-
-These files create the requested examples and preserve action/feedback and
-supervision boundaries. They are not yet accepted by the native ConceptBlock
-compiler or trainer. Native recurrent ingestion, configured span encoding, and
-token-level supervision projection remain pending. Do not flatten these events
-into one scalar Execute or import the private verification rows as ConceptBlocks.
+These checked-in snapshots were produced by the former authored TextWorld
+replay pipeline. The generator and replay checks have been retired. Current
+environment interaction uses [Live World](../../../../docs/LIVE_WORLD.md).

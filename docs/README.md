@@ -37,7 +37,6 @@ categories:
 | Input tool parsing and native device execution | `plugins/input_plugin` | [Input provider boundary](../plugins/input_plugin/README.md) | [Malformed moves are rejected through the tool registry](../tests/input_plugin_tests.cpp#L22-L23) |
 | Perception acquisition, processing, and observation resources | `plugins/perception_plugin` | [Perception provider boundary](../plugins/perception_plugin/README.md#breaking-boundary), [worker and device lifecycle](../plugins/perception_plugin/README.md#lifecycle) | — |
 | Live world and Goal attempt | [`LiveWorldSession`](../world_lab/live_world_session.hpp) | [Live World](LIVE_WORLD.md) | [Live World tests](../tests/live_world_tests.cpp) and [editor provider integration](../tests/text_editor_plugin_tests.cpp) |
-| Authored-world state, interpreter, and Sandbox effect evaluation | TextWorld worker. The [native client](../world_lab/textworld_client.hpp) owns the worker process, request correlation, and stop receipts. | [World Lab](WORLD_LAB.md) | [Worker regression suite](../tests/test_world_worker.py) |
 | Provider verb eligibility and argument binding | [`WorldToolDispatch`](../world_lab/world_tool_dispatch.hpp). `ToolRegistry` owns invocation and providers own their handlers. | [Plugin API](PLUGIN_API.md) | [Application provider integration](../tests/application_plugin_tests.cpp) |
 
 ## Historical project reports

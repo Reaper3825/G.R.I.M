@@ -2,8 +2,6 @@
 #include "world_lab/environment_registry.hpp"
 #include "ui/world_lab/ui_world_canvas.hpp"
 #include "ui/world_lab/ui_world_lab_view.hpp"
-#include "ui/world_lab/ui_world_session.hpp"
-#include "world_lab/world_observation.hpp"
 #include "ui/input/ui_input_router.hpp"
 #include "ui/overlay_renderer.hpp"
 #include "core/input_parser.hpp"
@@ -26,53 +24,6 @@ void drag(UIWorldCanvas& canvas,Vec2 from,Vec2 to,bool cancel=false){
 }
 }
 void runWorldLabTests(){
-    {
-        Editor editor;UIWorldSession browser(editor);
-        std::vector<std::string> ids;for(int i=0;i<103;++i)ids.push_back("registered-"+std::to_string(i));
-        const nlohmann::json registry={
-            {"curriculums",nlohmann::json::array({
-                {{"id","curr"},{"name","Ordered curriculum"},{"course_ids",{"course","empty","broken"}}},
-                {{"id","other"},{"name","Other curriculum"},{"course_ids",nlohmann::json::array()}}})},
-            {"courses",nlohmann::json::array({
-                {{"id","course"},{"name","Ordered course"},{"concept_block_ids",ids}},
-                {{"id","empty"},{"name","Empty course"},{"concept_block_ids",nlohmann::json::array()}},
-                {{"id","broken"},{"name","Missing block"},{"concept_block_ids",{"missing"}}}})}};
-        std::vector<std::string> lookups;
-        browser.setGoalAccess({{},[&]{return registry;},[&](const std::string& id)->nlohmann::json{
-            lookups.push_back(id);
-            if(id=="missing")throw std::runtime_error("Missing block");
-            return {{"source_id",id},{"name","Block "+id},{"prompt","Task for "+id},{"goal",nullptr}};
-        }});
-        browser.reloadRegistry();browser.selectCurriculum(0);browser.selectCourse(0);
-        check(browser.selectedGoal().at("source_id")==ids[0] && browser.conceptBlockIndex()==0,"Course did not select its first registered block");
-        rejects([&]{browser.moveConceptBlock(-1);},"Back wrapped past course start");
-        for(int i=1;i<103;++i)browser.moveConceptBlock(1);
-        check(browser.selectedGoal().at("source_id")==ids.back() && lookups==ids,"Course browsing did not preserve exact IDs beyond search limit");
-        rejects([&]{browser.moveConceptBlock(1);},"Next wrapped past course end");
-        browser.moveConceptBlock(-1);check(browser.selectedGoal().at("source_id")==ids[101],"Back did not select preceding block");
-        check(browser.selectedGoal().at("prompt")=="Task for "+ids[101],"Course browsing lost the ConceptBlock prompt");
-        const auto previous=browser.selectedGoal();
-        rejects([&]{browser.selectCourse(2);},"Missing registered block accepted");
-        check(browser.selectedGoal()==previous && browser.conceptBlockIndex()==101,"Failed lookup changed selected block");
-        browser.reloadRegistry();check(browser.selectedGoal()==previous,"Registry refresh replaced the selected Goal snapshot");
-        browser.selectCurriculum(0);browser.selectCourse(0);
-        browser.selectCourse(1);check(browser.conceptBlockIndex()==-1 && browser.selectedGoal().at("source_id")=="","Empty course retained previous block");
-        rejects([&]{browser.moveConceptBlock(1);},"Empty course allowed navigation");
-        browser.selectCurriculum(1);rejects([&]{browser.selectCourse(0);},"Course from another curriculum remained available");
-        browser.selectCurriculum(0);browser.selectCourse(0);
-        OverlayRenderer renderer;router.beginFrame();router.currentPanel=90;
-        browser.setChallenge(false);browser.update({},0,{{0,0},{340,650}});browser.draw(renderer,{{0,0},{340,650}});router.endFrame();
-        check(browser.selectedGoal().at("source_id")==ids[0],"Switching views changed course selection");
-        auto browseClick=[&](float x){
-            InputState input;input.mousePos={x,84};input.mousePressed[0]=input.mouseDown[0]=true;
-            router.beginFrame();router.currentPanel=90;browser.update(input,0,{{0,0},{340,650}});router.endFrame();
-            input.mousePressed[0]=input.mouseDown[0]=false;input.mouseReleased[0]=true;
-            router.beginFrame();router.currentPanel=90;browser.update(input,0,{{0,0},{340,650}});router.endFrame();
-        };
-        browseClick(300);check(browser.selectedGoal().at("source_id")==ids[1],"Next button did not browse the course");
-        browseClick(220);check(browser.selectedGoal().at("source_id")==ids[0] && !browser.busy(),"Back button started an episode or failed to browse");
-        browser.hide();
-    }
     {
         Document d=Document::initial();const auto id=d.addObject(d.spawn,"container");
         d.find(id)->openProvider="tool_catalog";
@@ -298,19 +249,6 @@ void runWorldLabTests(){
     std::filesystem::remove(library/"environment_registry.json");
     std::filesystem::remove(library);
     std::filesystem::remove(directory/"recovery.json");std::filesystem::remove(directory);
-    Editor conditionEditor;
-    UIWorldSession challengePanel(conditionEditor);
-    GRIM::ConceptBlockGoal selectedGoal;
-    selectedGoal.target_state="Remain in the starting room.";
-    const nlohmann::json selection{{"source_id","goal-selection-test"},{"goal",GRIM::goalToJson(selectedGoal)}};
-    std::vector<nlohmann::json> database{selection};
-    challengePanel.setGoalAccess({[&](const std::string&){return database;}});
-    challengePanel.selectGoal(selection);
-    database[0]["goal"]["target_state"]="Changed in database";challengePanel.reloadGoals();
-    check(challengePanel.selectedGoal()==selection,"Database refresh mutated selected snapshot");
-    rejects([&]{challengePanel.selectGoal({{"source_id","bad"},{"goal",{{"constraints",{"legacy text"}}}}});},"Malformed Goal accepted");
-    auto challengeFrame=[&](const InputState& in){router.beginFrame();router.currentPanel=90;challengePanel.update(in,0,{{0,0},{340,600}});challengePanel.draw(renderer,{{0,0},{340,600}});router.endFrame();};
-    challengeFrame({});challengePanel.hide();
     // Catalog binding is typed and ID-based, independent of starting/live state.
     auto rule=[](const std::string& id)->nlohmann::json {
         for(const auto& a:actionCatalog()["actions"])if(a["id"]==id)return a;
@@ -331,13 +269,10 @@ void runWorldLabTests(){
     check(!actionRelevant(actionEditor.document(),rule("eat"),actionBox),"Unrelated action in inspector");
     check(actionRelevant(actionEditor.document(),rule("go/west"),actionDoor),"Reverse passage traversal missing");
     UIWorldActions actionView(actionEditor);actionView.select(actionBox);
-    std::string prepared;actionView.onPrepare=[&](const auto& value){prepared=value;};
     auto actionFrame=[&](const InputState& in){router.beginFrame();router.currentPanel=90;actionView.update(in,0,{{0,0},{260,530}},90);actionView.draw(renderer,{{0,0},{260,530}});router.endFrame();};
     auto actionClick=[&](Vec2 p){InputState in;in.mousePos=p;in.mousePressed[0]=in.mouseDown[0]=true;actionFrame(in);in.mousePressed[0]=in.mouseDown[0]=false;in.mouseReleased[0]=true;actionFrame(in);};
     actionFrame({}); // Sorted catalog starts with close/c for a container.
     check(actionView.command()=="close toolbox","Selection did not bind container parameter");
-    const auto actionBefore=actionEditor.document().json();actionClick({40,128});
-    check(prepared=="close toolbox" && actionEditor.document().json()==actionBefore,"Prepare changed world or failed");
     actionClick({40,36});actionClick({40,62}); // Full-width dropdown first row.
     check(actionView.command()=="close toolbox","Action dropdown lost selection binding");
     actionEditor.change([&](Document& d){d.find(actionBox)->name="supply box";});actionFrame({});
@@ -345,8 +280,5 @@ void runWorldLabTests(){
     actionEditor.change([&](Document& d){d.erase(actionBox);});actionFrame({});
     rejects([&]{actionView.command();},"Deleted selection left a usable stale action");
     actionView.hide();
-    challengePanel.setChallenge(false);challengePanel.prepareCommand("look");challengeFrame({});
-    check(challengePanel.preparedCommand()=="look","Play did not retain prepared command");
-    challengePanel.hide();
     std::cout<<"World Lab document, persistence, gesture, and lifecycle tests passed\n";
 }

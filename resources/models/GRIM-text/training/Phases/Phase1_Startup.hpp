@@ -261,9 +261,8 @@ struct TrainingContext {
 
     /** Registry metadata for the curriculum consumed by this training run. */
     std::optional<GRIM::CurriculumMetadata> current_curriculum_metadata;
-    // RL Phase1 handoff: frozen Goal schedule/cursor and live environment episode.
+    // Inputs for a caller that supplies an environment backend.
     std::unique_ptr<GRIM::Environment::EnvironmentSession> environment_session;
-    // Artifact-loaded tokenizer retained for the future environment dispatch loop.
     std::unique_ptr<GRIM::Tokenizer::UniByte> environment_tokenizer;
     
     // Optimizer and controllers
@@ -393,7 +392,6 @@ enum class Phase1Outcome : int {
     ready_for_training = 0,
     tokenizer_only_complete = 1,
     ready_for_inference = 2,
-    ready_for_environment = 3,
 };
 
 struct Phase1Result {

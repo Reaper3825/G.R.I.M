@@ -91,9 +91,6 @@ void runWorldLabTests();
 void runLiveWorldUITests();
 void runWorldAssetTests();
 #endif
-#ifdef GRIM_TEXTWORLD_INTEGRATION
-void runTextWorldClientTests();
-#endif
 int main(int argc, char** argv) try {
     runPanelOperationsTests();
     runCalendarPanelTests();
@@ -108,9 +105,6 @@ int main(int argc, char** argv) try {
     if (argc > 6) runNativeModelWorkspaceDllTests(argv[6]);
 #endif
     runSchedulePluginTests();
-#ifdef GRIM_TEXTWORLD_INTEGRATION
-    runTextWorldClientTests();
-#endif
 #ifdef GRIM_WORLD_LAB_TESTS
     runWorldLabTests();
     runLiveWorldUITests();
