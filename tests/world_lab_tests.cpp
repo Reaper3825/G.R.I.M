@@ -299,7 +299,7 @@ void runWorldLabTests(){
     std::filesystem::remove(library);
     std::filesystem::remove(directory/"recovery.json");std::filesystem::remove(directory);
     Editor conditionEditor;
-    UIWorldSession challengePanel(conditionEditor,directory/"episodes");
+    UIWorldSession challengePanel(conditionEditor);
     GRIM::ConceptBlockGoal selectedGoal;
     selectedGoal.target_state="Remain in the starting room.";
     const nlohmann::json selection{{"source_id","goal-selection-test"},{"goal",GRIM::goalToJson(selectedGoal)}};

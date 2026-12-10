@@ -22,7 +22,7 @@ def compact(value):
 
 
 def record_key(value):
-    # Match World Lab recordKey(identity.dump()) for its Check Saved lookup.
+    # Keep witness filenames stable for the generated episode manifests.
     result = 14695981039346656037
     for byte in compact(value).encode("utf-8"):
         result = ((result ^ byte) * 1099511628211) & ((1 << 64) - 1)

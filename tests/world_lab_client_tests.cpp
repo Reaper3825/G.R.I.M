@@ -89,8 +89,7 @@ void runTextWorldClientTests(){
     check(request(client,{{"op","compile"},{"document",d.gameJson()}}).contains("state"),"Client did not restart after cancellation");
     client.stop();wait(client);
     // Drive the actual play controls with routed input and the installed worker.
-    const auto records=std::filesystem::temp_directory_path()/("grim-episode-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    UIWorldSession panel(example,records);
+    UIWorldSession panel(example);
     std::ifstream configFile(std::filesystem::path(__FILE__).parent_path().parent_path()/"ai_config.json");
     nlohmann::json config;configFile>>config;
     const auto definitions=config.at("training").at("config").at("concept_spans").get<GRIM::NamedConceptSpanDefinitions>();
@@ -135,18 +134,18 @@ void runTextWorldClientTests(){
           panel.initialModelInput()->reasoning_state.at("unknowns").empty(),"Initial model state leaked evidence or retained intermediate state");
     // Preparing a typed action does not execute it. Dropdown selection cannot
     // click through to the Prepare button underneath its popup.
-    click(280,202); // Actions composer.
-    click(40,292);click(40,343); // Container parameter -> toolbox.
+    click(280,162); // Actions composer.
+    click(40,252);click(40,303); // Container parameter -> toolbox.
     check(panel.preparedCommand().empty(),"Parameter popup clicked through to Prepare");
-    click(40,354);
+    click(40,314);
     check(panel.preparedCommand()=="close toolbox","Play composer failed typed binding");
-    panel.prepareCommand("");click(280,202); // Close composer.
-    click(40,202);click(40,254); // Latest live available command.
+    panel.prepareCommand("");click(280,162); // Close composer.
+    click(40,162);click(40,214); // Latest live available command.
     check(!panel.preparedCommand().empty(),"Live available-command picker failed");
     panel.prepareCommand("");
-    click(40,86);ready();check(panel.status()=="Recording from the starting state.","Record did not reset the game");
+    click(180,48);ready();check(panel.status()=="Ready for a command.","Reset did not restart the game");
     check(panel.historyEntries().size()==1 && panel.initialModelText()==initialPreview,
-          "Record did not reset trajectory history to the new initial input");
+          "Reset did not replace trajectory history with the initial input");
     std::string expectedTrajectory=panel.initialModelText();
     for(const auto& command:solution){
         const auto before=panel.historyEntries().size();
@@ -154,7 +153,7 @@ void runTextWorldClientTests(){
         panel.selectHistory(0);
         check(panel.historyIndex()==0 && panel.historyModelText(0)==initialPreview,
               "History selection changed snapshot zero");
-        click(20,166);InputState input;input.textInput=command;frame(input);input.textInput.clear();input.keyPressed[VK_RETURN]=true;frame(input);
+        click(20,126);InputState input;input.textInput=command;frame(input);input.textInput.clear();input.keyPressed[VK_RETURN]=true;frame(input);
         expectedTrajectory+=GRIM::SpanText::renderInput({{"execute",command}},definitions);
         check(panel.historyEntries().size()==before+1 && panel.continuationStatus()=="awaiting_action_result" &&
               panel.historyModelText(before)==expectedTrajectory && panel.historyEntries().back().observation.empty(),
@@ -189,7 +188,7 @@ void runTextWorldClientTests(){
     panel.onState=[&](const auto& state){historicalState=state;};
     panel.selectHistory(0);
     check(historicalState.at("room_id")==d.spawn,"History selection did not project the historical canvas state");
-    panel.prepareCommand("look");click(280,166);
+    panel.prepareCommand("look");click(280,126);
     check(!panel.busy() && panel.status()=="Episode finished; reset to play again" && panel.historyEntries().size()==terminalCount,
           "Historical selection rewound the live terminal world");
     panel.prepareCommand("");panel.selectHistory(static_cast<int>(terminalCount)-1);
@@ -203,25 +202,15 @@ void runTextWorldClientTests(){
     check(renderedTestText.find("Preview tokens: 42")!=std::string::npos,
           "Trajectory footer retained the count for a different boundary");
     panel.selectHistory(static_cast<int>(terminalCount)-1);
-    click(270,126);frame({});renderedTestText.clear();panel.draw(historyRenderer,{{0,0},{340,650}});
+    click(270,86);frame({});renderedTestText.clear();panel.draw(historyRenderer,{{0,0},{340,650}});
     check(renderedTestText.find("Boundary status:")!=std::string::npos &&
           renderedTestText.find("Trajectory preview")==std::string::npos &&
           renderedTestText.find("Preview tokens:")==std::string::npos,"Host-details toggle did not select the separate inspection view");
-    click(270,126);renderedTestText.clear();panel.draw(historyRenderer,{{0,0},{340,650}});
+    click(270,86);renderedTestText.clear();panel.draw(historyRenderer,{{0,0},{340,650}});
     check(renderedTestText.find("Trajectory preview")!=std::string::npos &&
           renderedTestText.find("Host receipt (private)")==std::string::npos,"Trajectory view mixed private host details into model text");
     check(panel.historyIndex()==static_cast<int>(terminalCount)-1 && panel.historyModelText(terminalCount-1)==terminalPreview,
           "Host-details inspection changed the trajectory or selection");
-    click(130,86);ready();check(example.document().gameJson()==d.gameJson(),"Solution changed the compiled environment");
-    check(std::filesystem::is_directory(records),"Play panel did not save an episode record");
-    const auto recordFile=std::filesystem::directory_iterator(records)->path();
-    const auto record=readEpisodeRecord(recordFile);
-    check(panel.historyEntries().size()==terminalCount && panel.historyModelText(terminalCount-1)==terminalPreview,
-          "Independent verification created a live trajectory boundary");
-    check(record.at("commands")==solution && record.at("verified").get<bool>(),"Play panel did not save verified recording");
-    check(record.at("selection").at("prompt")==selection.at("prompt"),"Saved recording lost the task prompt");
-    auto legacyRecord=record;legacyRecord["selection"].erase("prompt");saveJsonFile(recordFile,legacyRecord);
-    click(250,86);ready();check(panel.status()=="Solution verified and saved for this environment/Goal pairing.","Saved witness replay failed");
     GRIM::ConceptBlockGoal initialGoal;
     initialGoal.target_state="Remain in the starting room.";
     initialGoal.success_criteria.push_back({"At starting room",GRIM::EvidenceCondition{"player_at",d.spawn,""}});
@@ -236,14 +225,12 @@ void runTextWorldClientTests(){
           panel.initialModelInput()->prompt.find(selection.at("prompt").get<std::string>())==std::string::npos,"Reset retained the previous block's prompt");
     check(panel.initialModelText().find("Stay in this room.")!=std::string::npos &&
           panel.initialModelText().find(selection.at("prompt").get<std::string>())==std::string::npos,"Reset retained the previous rendered span text");
-    click(40,86);ready();click(130,86);ready();
-    check(panel.status()=="Solution verified and saved for this environment/Goal pairing.","Zero-command solution was not saved");
-    panel.selectGoal({{"source_id",""},{"goal",nullptr}});click(40,86);ready();
+    panel.selectGoal({{"source_id",""},{"goal",nullptr}});click(180,48);ready();
     check(panel.initialModelInput() && panel.initialModelInput()->reasoning_state.at("goal").at("target_state")=="" &&
-          panel.initialModelInput()->reasoning_state.at("goal").at("success_criteria").empty(),"Recording a sandbox retained the previous Goal");
+          panel.initialModelInput()->reasoning_state.at("goal").at("success_criteria").empty(),"Resetting to Sandbox exploration retained the previous Goal");
     check(panel.initialModelInput()->prompt.empty(),"Sandbox retained an authored task prompt");
     panel.selectGoal(selection);click(50,48);ready();
-    panel.selectGoal(selection);panel.prepareCommand("look");click(280,166);
+    panel.selectGoal(selection);panel.prepareCommand("look");click(280,126);
     check(!panel.busy() && panel.historyEntries().empty() && panel.status()=="Start the selected Goal first",
           "Reselecting the active Goal allowed continuation without fresh history");
     click(180,48);ready();
@@ -253,7 +240,7 @@ void runTextWorldClientTests(){
     example.change([](Document& world){world.find(world.spawn)->description="Changed environment description.";});frame({});
     click(180,48);check(panel.status()=="Compile & Play the current world first","Play panel reused a stale compiled world");
     example.change([&](Document& world){world.find(world.spawn)->description=originalDescription;});frame({});
-    panel.prepareCommand("look");click(280,166);
+    panel.prepareCommand("look");click(280,126);
     check(panel.continuationStatus()=="awaiting_action_result","Fault test did not submit an action");
     const auto pendingFailurePreview=panel.historyModelText(panel.historyEntries().size()-1);
     failObservation=true;ready();failObservation=false;
@@ -262,14 +249,12 @@ void runTextWorldClientTests(){
           failedBoundary.receipt.at("status")=="completed" && failedBoundary.receipt.at("response").at("result").contains("state") &&
           failedBoundary.observation.empty() && panel.historyModelText(panel.historyEntries().size()-1)==pendingFailurePreview,
           "Post-dispatch render failure lost its receipt, invented feedback, or remained resumable");
-    const auto failedCount=panel.historyEntries().size();panel.prepareCommand("look");click(280,166);
+    const auto failedCount=panel.historyEntries().size();panel.prepareCommand("look");click(280,126);
     check(!panel.busy() && panel.historyEntries().size()==failedCount && panel.status()=="Compile & Play the current world first",
           "Infrastructure failure allowed implicit action resubmission");
     panel.hide();ready();
     check(!panel.initialModelInput() && panel.continuationStatus()=="terminated: stopped",
           "Hidden session retained live model input or a resumable status");
-    for(const auto& entry:std::filesystem::directory_iterator(records))std::filesystem::remove(entry.path());
-    std::filesystem::remove(records);
     check(sessions()==sessionsBefore,"TextWorld client leaked temporary session folders");
     std::cout<<"TextWorld client compile/play/reset/solution/cancellation integration passed\n";
 }

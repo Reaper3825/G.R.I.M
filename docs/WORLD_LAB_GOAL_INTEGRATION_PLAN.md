@@ -1,6 +1,6 @@
 # Goal-driven TextWorld episodes — implementation scope
 
-Status: implemented for manual Play and independent solution replay. Goal binding,
+Status: implemented for manual Play and independent replay used by data generation. Goal binding,
 controller termination, worker operations, database selection, environment
 documents, and separate version-1 episode records are in
 place. The [World Lab guide](WORLD_LAB.md) documents current usage. The separate
@@ -140,7 +140,7 @@ Do not create a second editable win/fail list alongside the selected Goal.
 
 Split native compatibility checks: environment changes invalidate compilation;
 Goal changes invalidate the active episode and saved verification for that Goal.
-Layout changes invalidate neither. Update Play completion, Reset, Record, and
+Layout changes invalidate neither. Update Play completion, Reset, and
 history handling to consume episode-controller status.
 
 The reusable world representation stores environment state. ConceptBlocks own
@@ -225,8 +225,8 @@ course game session.
    determines its test result. Reset test restarts that test; selecting another
    row alone must not reset or replace live play. Goal-only tests reuse compilation.
 5. Label the result as assignment playtest success/failure, separate from overall
-   course completion. Save course/assignment provenance with any new test records;
-   existing manual records remain readable and are not retroactively course credit.
+   course completion. Save course and assignment provenance with any new test
+   records.
 6. Preserve the current document and running test if course/environment loading,
    Goal lookup, or binding fails. Pending editor changes need explicit handling
    before loading a different world; do not silently discard them.

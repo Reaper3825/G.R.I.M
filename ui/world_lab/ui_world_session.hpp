@@ -14,7 +14,7 @@
 
 class UIWorldSession {
 public:
-    explicit UIWorldSession(GRIM::WorldLab::Editor&, std::filesystem::path recordsDirectory = {});
+    explicit UIWorldSession(GRIM::WorldLab::Editor&);
     void setGoalAccess(GRIM::WorldLab::GoalAccess access) { access_=std::move(access); }
     void selectGoal(nlohmann::json selection);
     void reloadGoals();
@@ -59,8 +59,6 @@ private:
     bool currentEpisode() const;
     void report(const std::function<void()>&);
     std::vector<Widget*> controls();
-    std::filesystem::path recordPath() const;
-    void saveWitness(const nlohmann::json&);
     void selectCourseBlock(int index);
     void refreshGoalChoices();
     void clearHistory();
@@ -68,10 +66,9 @@ private:
     void updatePreviewTokenCount();
     GRIM::WorldLab::Editor& editor_;
     GRIM::WorldLab::GoalAccess access_;
-    std::filesystem::path recordsDirectory_;
     UIWorldActions actions_;
     GRIM::WorldLab::TextWorldClient client_;
-    bool challenge_=true,recording_=false,live_=false,done_=false;
+    bool challenge_=true,live_=false,done_=false;
     std::string operation_,sentCommand_,details_,message_="Select a ConceptBlock Goal, then compile/start.";
     nlohmann::json compiled_,sentDocument_,lastDocument_,selected_,active_,sentGoal_,episode_;
     std::optional<GRIM::Environment::EnvironmentInferenceInput> initialModelInput_;
@@ -91,7 +88,7 @@ private:
     std::string blockName_;
     std::vector<nlohmann::json> choices_;
     std::size_t searchChoiceCount_=1;
-    std::vector<std::string> availableCommands_,recorded_;
+    std::vector<std::string> availableCommands_;
     bool catalogCompatible_=true,composerVisible_=false;
     std::vector<std::unique_ptr<UIButton>> challengeButtons_,playButtons_;
     std::string trajectory_,pendingExecute_,continuationStatus_="not_started";

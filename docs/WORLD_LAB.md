@@ -144,9 +144,9 @@ Any true constraint-violation check fails the episode, with failure taking
 precedence. Checks are not latched milestones. Sandbox/empty Goals never win by
 vacuous truth; Goals with only constraints can fail but cannot automatically win.
 
-Binding validity and compilation do not prove achievability. Manual playtests
-remain labelled unknown until successful isolated solution replay supplies a
-witness; an already satisfied Goal has a zero-command witness. A failed replay
+Play reports achievability as unknown unless the starting state already satisfies
+the Goal. The offline verifier produces witnesses through isolated solution
+replay and supports a zero-command witness for initial success. A failed replay
 proves neither impossibility nor general solvability. Only validated, achievable
 combinations qualify as verified challenges. A general validator/search that can
 prove contradictions or exhaust reachable states remains pending; bounded search
@@ -265,17 +265,15 @@ copy. **Stop** discards it.
    does not start/reset an episode; choose **Compile / Start** to play the selected
    Goal. **Reload Goals** also refreshes the registry selectors. Registry access
    uses the same DataHub database connection as Goal selection.
-5. **Reset** and **Record** start a fresh environment episode bound to the currently
-   selected ConceptBlock Goal, including after browsing to another block. Record
-   also begins recording commands. Successful Start/Reset/Record clears history,
-   recording commands, and the pending command together, and rebuilds the initial
-   model input using the same permitted observation/Goal projection as inference.
+5. **Reset** starts a fresh environment episode bound to the selected ConceptBlock
+   Goal, including after browsing to another block. A successful start or reset
+   clears history and the pending command, then rebuilds the initial model input
+   using the same permitted observation and Goal projection as inference.
    Initial Play history and the Goal panel show the selected ConceptBlock's prompt
    alongside its Goal target, success criteria, and constraints. The initial model
    input keeps only that authored text in `<prompt>` and places the cleaned live
-   observation in a separate `<environment_context>` span; resetting
-   or recording refreshes both from the selected block. Saved solution metadata
-   retains the prompt; older witnesses without prompt metadata remain replayable.
+   observation in a separate `<environment_context>` span. Reset refreshes both
+   from the selected block.
    After starting, the initial Play entry renders the complete supplied input
    through the shared inference renderer and current `concept_spans` configuration,
    including its configured delimiters and ignore policies. The live command
@@ -289,21 +287,15 @@ copy. **Stop** discards it.
    never changes the live world used by the next command. World termination is
    distinct from Answer submission. Stop/hide marks live continuation stopped;
    transport uncertainty retains its receipt and blocks commands without retrying.
-   Validation and independent replay do not add live history boundaries.
+   Validation leaves the active history intact.
    Verification evidence stays private. Selecting a different block invalidates
    the previous initial model input until a new attempt starts. This preview does
    not launch model generation or export SFT episodes.
-   **Save solution** independently replays them through the same evaluator and
-   saves a witness only on verified success. Zero-command solutions are supported
-   when initial success holds. **Check saved** replays the matching saved witness.
-   Stale pairings are rejected.
-   Replay never advances or resets the interactive episode.
 
-Episode records live in `models/games/episodes/*.grimepisode.json` (format
-`grim-episode`, version 1), separately from environments. Verified records contain
-Goal/source snapshot, environment content, commands, and the worker's witness
-identity. Atomic file replacement and bounded reads apply to both episode
-records and world files.
+The data-generation scripts use independent worker replay to verify solutions
+for their episode records in `models/games/episodes/*.grimepisode.json`. Verified
+records contain the Goal and source snapshot, environment content, commands,
+and the worker's witness identity.
 
 Stop or hiding/leaving World Lab cancels its worker. Requests remain single-flight
 with a 120-second timeout. Play supports 1000 commands and replay supports 0-1000.
@@ -393,10 +385,9 @@ is a single per-user snapshot, not a multi-process document library.
 - `ui/world_lab/ui_world_lab_view.*`: inspector, toolbar, and recovery.
 - `plugins/model_workspace_plugin/ui_training_panel.*`: World Lab registration, session tick, and Goal database callbacks.
 - `world_lab/world_tool_dispatch.hpp`: canonical provider verb selection, argument binding, and registry invocation.
-- `world_lab/world_goal.hpp`: Goal selection boundary,
-  bounded versioned episode-record reads, and safe record filenames.
+- `world_lab/world_goal.hpp`: Goal access callbacks shared by the workspace views.
 - `ui/world_lab/ui_world_session.*`: selection, immutable snapshots, Play lifecycle,
-  separate witness persistence, and progress display.
+  and progress display.
 - `scripts/textworld/goal_evaluator.py`: typed binding, native Quest evaluation, and episode
   status; bump its semantics identity when action/check behavior changes.
 - `scripts/textworld/world_worker.py`: questless compilation, typed-state adapter,
@@ -424,8 +415,8 @@ Run the host-only tests with the existing MSVC toolchain:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_ui_input_foundation.ps1 -WorldLab
 ```
 
-The suite covers Goal selection, world validation, episode-record
-persistence, round-trip and replacement saves, failed loads/saves, invalid
+The suite covers Goal selection, world validation, round-trip and replacement
+saves, failed loads and saves, invalid
 worlds, cascading deletion, history, cancelled gestures, room creation through
 ports, object relocation, inspector creation/type selection, recovery, and tab
 lifecycle. Rendering uses test sinks. Native visual QA requires a separately

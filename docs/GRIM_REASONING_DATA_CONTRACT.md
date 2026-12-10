@@ -254,8 +254,8 @@ the actual host response and never replays commands. A failed first attempt is
 The manual Play lifecycle remains separate. This change does not implement SFT
 episode serialization or RL optimizer updates.
 
-World Lab's manual Start, Reset, and Record bind the currently selected frozen
-ConceptBlock Goal while resetting the environment. Reset/Record use the worker's
+World Lab's manual Start and Reset bind the currently selected frozen
+ConceptBlock Goal while resetting the environment. Reset uses the worker's
 `start_episode` operation so a newly browsed Goal cannot inherit the previous
 episode's binding. After a successful start, the panel rebuilds its initial model
 input through `buildEnvironmentInferenceInput()`: the selected block's authored
@@ -266,7 +266,7 @@ as `/environment_context`. There is no added `Task:` label inside the prompt.
 Later feedback renders only the environment-context span and never repeats the task.
 The authored prompt cannot substitute for a missing active-world observation.
 DataHub's exact lookup and Goal search both retain the prompt in the frozen
-manual selection and saved solution metadata. The worker receives only Goal and
+manual selection. The worker receives only Goal and
 source identity; authored reasoning and answer fields are not projected.
 The Phase2 scheduled-Goal loader remains Goal-only. Initial Play history and the
 Goal panel display prompt and visible Goal text; evidence remains host-only. Selecting a
@@ -301,9 +301,9 @@ transport completion terminates live play and retains the error without retrying
 World success/failure stops commands but is labelled awaiting Answer, not as model
 submission. Manual Play does not generate or submit Answer. Selecting history only
 changes inspection and canvas highlights; commands use the latest live state.
-Successful Start/Reset/Record replace history; choosing another Goal clears it.
-Stop/hide retains historical inspection with a stopped live status. Independent
-validation and witness replay do not append live trajectory boundaries. Actual
+Successful Start and Reset replace history. Choosing another Goal clears it.
+Stop/hide retains historical inspection with a stopped live status. Validation
+leaves the live trajectory intact. Actual
 model generation, Answer submission, and EOS/overflow outcomes remain owned by
 the separate inference controller; the UI does not fabricate them.
 
@@ -755,9 +755,9 @@ workers/clients; existing compiled endings require recompilation and are never
 loaded as reusable artifacts. See [episode binding](WORLD_LAB.md#episode-evidence-binding)
 and [compilation/termination](WORLD_LAB.md#compilation-and-challenge-termination).
 
-Binding checks alone do not establish achievability. Current manual playtesting
-reports unknown until independent successful replay produces a witness; verified
-initial success has a zero-command witness. Saved witnesses include environment
+Binding checks alone leave achievability unknown. Manual Play can establish
+initial success, and the offline verifier supports both zero-command witnesses
+and witnesses from successful replay. Saved witnesses include environment
 content, initial state, source ID, Goal identity, and action/evaluator semantics.
 Stale witnesses are rejected. General contradiction/reachability proof and
 verified-challenge admission remain pending. Failed replay or compilation is not

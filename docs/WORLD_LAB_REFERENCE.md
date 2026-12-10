@@ -37,9 +37,7 @@ Other simulated UI and problem-solving mechanics remain future work.
 5. Select the starting room and choose **Set player start**.
 6. Choose Goal, search/reload database Goals, then select a ConceptBlock snapshot.
 7. Choose Play → Compile / Start, then enter commands to test the challenge.
-8. Optionally Record a successful run and choose Save solution.
-9. Save the world to retain environment edits. Verified solutions save separately
-   in episode records.
+8. Save the world to retain environment edits.
 
 The editor changes the authored starting state. Playing changes a separate
 interpreter state. Picking up an object during play does not move it in the saved
@@ -197,9 +195,6 @@ Custom action authoring and non-compass transitions remain future work.
 | Command field / Send / Enter | Sends one text command to the live game. |
 | Reset | Starts fresh environment state with the currently selected frozen Goal and rebuilds the initial model input. |
 | Stop | Stops the worker and cancels the session/request. Compile again to resume play. |
-| Record | Starts fresh with the selected Goal, rebuilds the initial model input, then records subsequent commands. |
-| Save solution | Independently replays commands using the Goal evaluator and saves a matching episode witness on success. |
-| Check saved | Replays a matching episode witness in an isolated interpreter. |
 | History | Displays an earlier observation; does not rewind gameplay. |
 
 Typical commands include `look`, `inventory`, `go east`, `open seed box`,
@@ -232,8 +227,8 @@ receipt, and boundary/live status separately from trajectory text. **Trajectory*
 returns to the preview. History inspection never rewinds gameplay. A transport
 failure retains its receipt and terminates live play without resubmission.
 Stop/hide marks live continuation stopped while retaining history. A successful
-fresh start replaces history; choosing another Goal clears it. Validate world and
-independent solution replay do not create trajectory entries. These are text
+fresh start replaces history; choosing another Goal clears it. Validate world
+leaves the trajectory intact. These are text
 preview boundaries, not model token positions or a persisted training export.
 
 The canvas highlights the current room and changed objects. Its cards and object
@@ -244,8 +239,7 @@ Changing environment content or dynamics requires recompilation. The editor
 keeps card positions and the document title outside the compiled environment.
 Selecting another Goal requires a fresh episode, using the same compiled game. Leaving/hiding/minimizing World Lab stops its worker;
 visiting Assets therefore ends the play session too. Save the world before
-closing the application. A solution is a command list, not a transcript or model
-training episode, and successful verification is evidence for the exact environment/starting-state/Goal pairing.
+closing the application.
 
 ## Assets and presets
 
@@ -385,7 +379,6 @@ directory and atomic destination replacement; failed writes preserve the old fil
 | Goal never wins | Check all win conditions together, direct vs nested location, and contradictory conditions. Objective prose is not a rule. |
 | World changed / recompile message | Compile & Play again after semantic edits. |
 | Commands unavailable after tab switch | The worker stopped on leaving World Lab; compile again. |
-| Save solution rejected | Record from reset, reach a win, and omit commands after the episode ends. |
 | Docker startup fails | Check the existing Docker Desktop Linux engine and `grim-textworld:1.7.0` image; consult TEXTWORLD_SETUP.md. |
 
 ## Terminology index
@@ -442,7 +435,7 @@ directory and atomic destination replacement; failed writes preserve the old fil
 | `ui/world_lab/ui_world_canvas.hpp`, `.cpp` | Cards, entity rows, selection, drag gestures, compass connections, highlights, selection-only asset mode. |
 | `world_lab/world_asset.hpp`, `.cpp` | Asset schema, extraction, validation, synthetic previews, insertion/remapping, naming, file discovery. |
 | `ui/world_lab/ui_world_assets_view.hpp`, `.cpp` | Independent asset editor, library controls, draft protection, save/copy/archive. |
-| `ui/world_lab/ui_world_session.hpp`, `.cpp` | Goal UI, play controls, async responses, command history and solution recording. |
+| `ui/world_lab/ui_world_session.hpp`, `.cpp` | Goal UI, play controls, async responses, and command history. |
 | `world_lab/world_actions.*`, `ui/world_lab/ui_world_actions.*` | Shared catalog access, typed ID binding, action inspection and command composition. |
 | `world_lab/textworld_action_catalog.generated.hpp` | Generated offline TextWorld rules; do not edit by hand. |
 | `scripts/textworld/action_catalog.py` | Exports native TextWorld rules for offline inspection and runtime compatibility checks. |
@@ -644,7 +637,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_ui_input_foundatio
 This uses renderer sinks, not the full application. Relevant suites:
 
 - `tests/world_lab_tests.cpp`: document validation, persistence, gestures,
-  inspector interactions, game library, recovery, Goal selection/import, snapshot isolation, and episode records.
+  inspector interactions, game library, recovery, Goal selection, and snapshot isolation.
 - `tests/world_asset_tests.cpp`: extraction, invalid trees, persistence, repeated
   insertion, fresh IDs/names, atomic undo, dirty protection, library and archive UI.
 - `tests/ui_input_foundation_tests.cpp`, `tests/ui_canvas_tests.cpp`: shared input,

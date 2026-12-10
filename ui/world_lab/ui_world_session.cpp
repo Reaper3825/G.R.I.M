@@ -24,9 +24,8 @@ uint32_t previewMarkerColor(std::string_view line) {
     return 0xFFC5A8DE;
 }
 }
-UIWorldSession::UIWorldSession(Editor& editor,std::filesystem::path recordsDirectory)
-    :editor_(editor),recordsDirectory_(std::move(recordsDirectory)),actions_(editor),selected_(sandbox()) {
-    if(recordsDirectory_.empty())recordsDirectory_=std::filesystem::current_path()/"resources/models/games/episodes";
+UIWorldSession::UIWorldSession(Editor& editor)
+    :editor_(editor),actions_(editor),selected_(sandbox()) {
     selected_.erase("name");
     transcriptText_.setReadOnly(true);
     command_.setPlaceholder("Type a game command");
@@ -76,10 +75,7 @@ UIWorldSession::UIWorldSession(Editor& editor,std::filesystem::path recordsDirec
     playButton("Compile / Start",compileOrStart);
     playButton("Reset",[this]{request("reset");});
     playButton("Stop",[this]{stop();});
-    playButton("Record",[this]{request("record");});
-    playButton("Save solution",[this]{request("verify_solution");});
     playButton("Send",[this]{request("step");});
-    playButton("Check saved",[this]{request("check_saved");});
     playButton("Actions",[this]{composerVisible_=!composerVisible_;actions_.hide();});
     choices_={sandbox()};refresh();
 }
@@ -93,7 +89,7 @@ void UIWorldSession::selectGoal(nlohmann::json selection){
         selection["goal"]=GRIM::goalToJson(GRIM::goalFromJson(selection["goal"]));
     }
     selection.erase("name"); // Display labels do not affect episode compatibility.
-    selected_=std::move(selection);recording_=false;blockIndex_=-1;blockName_.clear();
+    selected_=std::move(selection);blockIndex_=-1;blockName_.clear();
     initialModelInput_.reset();clearHistory();
     refreshGoalChoices();
     message_=currentGame()?"Goal selected. Compile / Start begins a fresh episode without recompiling.":"Goal selected. Compile / Start to play.";
@@ -216,19 +212,10 @@ bool UIWorldSession::currentGame() const{
     return live_ && (mode_==GRIM::MMO::ToolExecutionMode::Sandbox || compiled_==editor_.document().gameJson());
 }
 bool UIWorldSession::currentEpisode() const{return currentGame() && initialModelInput_ && !historyEntries_.empty() && active_==selected_;}
-std::filesystem::path UIWorldSession::recordPath() const {
-    return recordsDirectory_/(recordKey(episode_.at("identity").dump())+".grimepisode.json");
-}
-void UIWorldSession::saveWitness(const nlohmann::json& result){
-    if(selected_.at("goal").is_null())throw std::runtime_error("Sandbox has no verified Goal solution");
-    std::filesystem::create_directories(recordsDirectory_);
-    saveJsonFile(recordPath(),{{"format","grim-episode"},{"version",1},{"selection",active_},
-        {"environment",compiled_},{"commands",result.at("commands")},{"witness",result.at("witness")},{"verified",true}});
-}
 void UIWorldSession::request(const std::string& op){report([&]{
     if(client_.busy())throw std::runtime_error("Wait for the current request or press Stop");
     if(op!="compile" && op!="validate" && !currentGame())throw std::runtime_error("Compile & Play the current world first");
-    const bool beginsAttempt=op=="compile" || op=="start_episode" || op=="reset" || op=="record";
+    const bool beginsAttempt=op=="compile" || op=="start_episode" || op=="reset";
     if(!beginsAttempt && op!="validate" && !currentEpisode())throw std::runtime_error("Start the selected Goal first");
     nlohmann::json request{{"op",op}};
     sentGoal_=selected_;
@@ -253,19 +240,7 @@ void UIWorldSession::request(const std::string& op){report([&]{
     }
     // Rebind the selected frozen Goal and reset the world as one operation.
     // Worker reset alone intentionally retains its previous bound Goal.
-    if(op=="reset" || op=="record")request["op"]="start_episode";
-    if(op=="verify_solution"){
-        if(!recording_)throw std::runtime_error("Press Record to reset and record a solution first");
-        request["commands"]=recorded_;
-    }
-    if(op=="check_saved"){
-        request["op"]="verify_solution";
-        const auto record=readEpisodeRecord(recordPath());
-        auto recordSelection=record.at("selection");recordSelection.erase("name");recordSelection.erase("prompt");
-        auto activeBinding=active_;activeBinding.erase("prompt");
-        if(record.at("environment")!=compiled_ || recordSelection!=activeBinding)throw std::runtime_error("Saved solution is stale for this environment or Goal");
-        request["commands"]=record.at("commands");if(record.contains("witness"))request["witness"]=record.at("witness");
-    }
+    if(op=="reset")request["op"]="start_episode";
     if(op=="step" ? client_.submitCommand(sentCommand_,mode_) : client_.begin(std::move(request),mode_)){operation_=op;
         if(op=="step"){
             trajectory_+=pendingExecute_;pendingExecute_.clear();continuationStatus_="awaiting_action_result";
@@ -282,7 +257,7 @@ void UIWorldSession::tickSession(){
     try{
         if(!response->value("ok",false)){
             if(response->value("transport_error",false)){
-                live_=recording_=false;initialModelInput_.reset();
+                live_=false;initialModelInput_.reset();
                 if(continuationStatus_!="terminated: stopped")continuationStatus_="terminated: infrastructure_error";
                 if(onState)onState({});
             }else if(operation_=="step")continuationStatus_="action_rejected";
@@ -321,14 +296,9 @@ void UIWorldSession::tickSession(){
             return;
         }
         if(operation_=="validate")message_="World compiled/reset and Goal bound. Achievability: "+result.at("episode").at("achievability").get<std::string>()+".";
-        if(operation_=="verify_solution" || operation_=="check_saved"){
-            if(!currentEpisode()){message_="Environment or Goal changed during replay; start and verify again.";return;}
-            saveWitness(result);episode_["achievability"]="achievable";recording_=false;message_="Solution verified and saved for this environment/Goal pairing.";
-        }
         if(result.contains("state")){
-            // Only live start/action responses extend history. Validation and independent
-            // witness replay must not create a fake action or observation boundary.
-            const bool beginsAttempt=operation_=="compile" || operation_=="start_episode" || operation_=="reset" || operation_=="record";
+            // Only live start and action responses extend history.
+            const bool beginsAttempt=operation_=="compile" || operation_=="start_episode" || operation_=="reset";
             if(!beginsAttempt && operation_!="step")return;
             const auto& state = result.at("state");
             if (const auto action = state.find("host_action"); action != state.end() &&
@@ -350,11 +320,10 @@ void UIWorldSession::tickSession(){
                 modelInputText=access_.renderInput(supplied);
                 active_=sentGoal_;initialModelInput_=input;
                 clearHistory();trajectory_=std::move(modelInputText);
-                recorded_.clear();recording_=operation_=="record";command_.clear();
+                command_.clear();
             }else{
                 trajectory_+=observation;
             }
-            if(operation_=="step" && recording_)recorded_.push_back(sentCommand_);
             done_=state.at("done");episode_=state.at("episode");
             availableCommands_=state.value("admissible_commands",std::vector<std::string>{});
             const auto templates=state.value("world_action_templates",std::vector<std::string>{});
@@ -366,14 +335,14 @@ void UIWorldSession::tickSession(){
             appendHistory({operation_=="step"?sentCommand_:"Start",observation,continuationStatus_,state,*response,trajectory_.size()});
             if(operation_=="step")command_.clear();
             const auto status=episode_.at("status").get<std::string>();
-            message_=status=="succeeded"?"Won!":status=="failed"?"Goal failed.":status=="stopped"?"Episode stopped without verified Goal success.":recording_?"Recording from the starting state.":"Ready for a command.";
+            message_=status=="succeeded"?"Won!":status=="failed"?"Goal failed.":status=="stopped"?"Episode stopped without verified Goal success.":"Ready for a command.";
             if(!catalogCompatible_)message_+=" Catalog mismatch: composer disabled.";
         }
         if(mode_==GRIM::MMO::ToolExecutionMode::Production && (operation_=="compile" || operation_=="validate") &&
            sentDocument_!=editor_.document().gameJson())message_="World changed during compilation; compile again.";
     }catch(const std::exception& error){
         // Preserve the actual receipt even if projection/rendering fails after dispatch.
-        client_.stop();live_=recording_=false;initialModelInput_.reset();
+        client_.stop();live_=false;initialModelInput_.reset();
         continuationStatus_="terminated: infrastructure_error";
         if(operation_=="step" && !historyEntries_.empty()){
             auto state=historyEntries_.back().state;
@@ -400,7 +369,7 @@ void UIWorldSession::setToolExecutionMode(GRIM::MMO::ToolExecutionMode mode){
     if(client_.busy())throw std::runtime_error("Wait for the current request before switching modes");
     mode_=mode;
     modeButton_->setText(mode_==GRIM::MMO::ToolExecutionMode::Sandbox?"Sandbox mode":"Production mode");
-    live_=recording_=false;
+    live_=false;
     initialModelInput_.reset();
     clearHistory();
     command_.clear();
@@ -428,10 +397,10 @@ void UIWorldSession::layout(const PanelRect& area){
     place(*challengeButtons_[0],x,y+110,130);
     place(*challengeButtons_[1],x,y+146,140);place(*challengeButtons_[2],x+148,y+146,140);
     place(*playButtons_[0],x,y+36,140);place(*playButtons_[1],x+148,y+36,70);place(*playButtons_[2],x+226,y+36,65);
-    place(*playButtons_[3],x,y+74,75);place(*playButtons_[4],x+83,y+74,115);place(*playButtons_[6],x+206,y+74,100);
-    place(*history_,x,y+114,std::max(80.f,w-116));place(*historyView_,x+w-108,y+114,108);place(command_,x,y+154,std::max(80.f,w-74));place(*playButtons_[5],x+w-66,y+154,66);
-    place(*available_,x,y+190,w-92);place(*playButtons_[7],x+w-84,y+190,84);
-    const float transcriptY=challenge_?186.f:composerVisible_?390.f:226.f;
+    place(*history_,x,y+74,std::max(80.f,w-116));place(*historyView_,x+w-108,y+74,108);
+    place(command_,x,y+114,std::max(80.f,w-74));place(*playButtons_[3],x+w-66,y+114,66);
+    place(*available_,x,y+150,w-92);place(*playButtons_[4],x+w-84,y+150,84);
+    const float transcriptY=!challenge_ && composerVisible_?350.f:186.f;
     const float countFooterSpace = !challenge_ && !hostDetailsVisible_ && historyIndex_ >= 0 &&
         access_.countPreviewTokens ? 12.f : 0.f;
     transcript_={{x,y+transcriptY},{w,std::max(24.f,area.size.y-transcriptY-166-countFooterSpace)}};
@@ -465,12 +434,12 @@ void UIWorldSession::update(const InputState& input,float dt,const PanelRect& ar
     auto widgets=controls();Widget* popup=nullptr;
     for(auto* w:widgets)if(auto* d=dynamic_cast<UIDropdown*>(w);d && d->isVisible() && d->isExpanded()){popup=w;w->update(clipped,dt);break;}
     for(auto* w:widgets)if(w!=popup && w->isVisible())w->update(clipped,dt);
-    if(!challenge_ && composerVisible_)actions_.update(clipped,dt,{{area.origin.x+8,area.origin.y+342},{area.size.x-16,160}},GRIM::UI::InputRouter::get().currentPanel);
+    if(!challenge_ && composerVisible_)actions_.update(clipped,dt,{{area.origin.x+8,area.origin.y+302},{area.size.x-16,160}},GRIM::UI::InputRouter::get().currentPanel);
     updatePreviewTokenCount();
 }
 void UIWorldSession::stop() {
     client_.stop();
-    live_ = recording_ = false;
+    live_ = false;
     initialModelInput_.reset();
     continuationStatus_ = "terminated: stopped";
     message_ = "Stopping worker...";
@@ -531,7 +500,7 @@ void UIWorldSession::draw(OverlayRenderer& r,const PanelRect& area){
         }
     }
     transcriptText_.setText(text);for(auto* w:controls())if(w->isVisible())w->drawOverlay(r,{});
-    if(!challenge_ && composerVisible_)actions_.draw(r,{{area.origin.x+8,area.origin.y+342},{area.size.x-16,160}},false);
+    if(!challenge_ && composerVisible_)actions_.draw(r,{{area.origin.x+8,area.origin.y+302},{area.size.x-16,160}},false);
     for(auto* w:controls())if(auto* d=dynamic_cast<UIDropdown*>(w);d && d->isVisible() && d->isExpanded())d->drawExpandedList(r,{});
     if (!challenge_ && !hostDetailsVisible_ && historyIndex_ >= 0 && access_.countPreviewTokens) {
         std::string count = "Counting preview tokens...";
