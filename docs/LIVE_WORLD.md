@@ -40,7 +40,10 @@ demo asks Qwen to examine a working directory and return to System Hub.
 
 During a Qwen turn, **Available actions** displays the exact command and
 template strings in the request. The Goal and visible observations use the same
-projection as GRIM-text. Qwen may submit a final answer after up to 12 commands.
+projection as GRIM-text. The Qwen request includes a status for each success
+criterion. Criteria default to `pending` and use `satisfied` when the latest
+TextWorld evaluation confirms them. Qwen may submit a final answer after up to
+12 commands.
 Inspection results stay in the action history. After Qwen reads a tool contract
 or opens the tool catalog, that command is removed from later model choices.
 Argument-taking choices use the tool ID and a separate JSON object or text
@@ -50,7 +53,10 @@ argument. The displayed template shows the argument syntax.
 **Save capture** includes TextWorld observations, the staged profile name,
 provider receipts, the answer, and the attempt verdict. TextWorld evidence
 determines the verdict. Goals with prose-only criteria remain unverified and
-cannot produce passing captures through this path.
+cannot produce passing captures through this path. A Sandbox Goal can use
+`file_written` evidence with a drive-relative document path as its subject.
+When the editor saves that file, the next model turn shows the criterion as
+`satisfied`, based on the confirmed write in the captured host receipt.
 
 For Qwen runs, **Save capture** also writes `ollama-capture-*.json` alongside
 the world transcript. Each numbered turn holds the exact HTTP request and raw

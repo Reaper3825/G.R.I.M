@@ -134,7 +134,10 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
                         std::string requirements;
                         for (const auto& entry : value.value(list, Json::array())) {
                             if (!requirements.empty()) requirements += '\n';
-                            requirements += "- " + asText(entry.at(item));
+                            requirements += "- ";
+                            if (const auto status = entry.find("status"); status != entry.end())
+                                requirements += asText(*status) + " | ";
+                            requirements += asText(entry.at(item));
                         }
                         if (!requirements.empty()) section(label, requirements);
                     };

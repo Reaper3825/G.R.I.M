@@ -676,7 +676,8 @@ execution result, or a model-generated justification.
 ```
 
 - `predicate` identifies the supported check.
-- `subject` identifies the world entity being checked, using its stable world ID.
+- `subject` identifies the checked entity by its stable world ID or by the
+  predicate's documented Sandbox identity.
 - `target` identifies a second entity when the predicate requires one. It may
   be omitted or empty for unary checks; for example, `in` needs a container
   target, whereas `carrying` does not.
@@ -689,7 +690,8 @@ execution result, or a model-generated justification.
   projection. Actual observations may enter permitted feedback or knowns under
   their own availability rules; they do not replace this condition definition.
 
-World Lab binds authored predicates to typed TextWorld propositions:
+The shared condition registry in `scripts/textworld/goal_conditions.py` binds
+authored predicates to typed TextWorld propositions:
 `player_at` becomes `at(P, room)`, `carrying` becomes `in(object, I)`, and
 `eaten`, `open`, `closed`, `locked`, `at`, `in`, and `on` map to corresponding
 facts. The shared worker binder validates support, stable entity references,
@@ -697,6 +699,16 @@ argument types, and arity. Unary checks reject non-empty targets, binary checks
 require a correctly typed target, and passage-state checks require a named door.
 Binding errors include source ConceptBlock ID, requirement collection/index, and
 entity reference when available. A non-sandbox Goal requires a source ID.
+
+Sandbox Goals can use `{"predicate":"file_written","subject":"C/Workspace/readme.txt"}`
+to check for a committed write during the attempt. The subject uses the same
+drive-relative spelling as the provider receipt. The editor reports the path
+and revision after a successful save. The host keeps the typed effect on the
+receipt and submits it to the worker with the pending action ID. The worker adds
+the fact to the current episode and evaluates it alongside interpreter facts on
+that turn. Reset or a new Goal starts with an empty set of provider facts. The
+condition establishes that a write occurred. Exact contents and readback are
+separate checks.
 
 Attaching evidence does not insert facts or change entity state: carrying a key
 is checked, never granted. The environment owns entities, initial state, and
@@ -710,7 +722,8 @@ states through the same binder and TextWorld-native `Quest`/`Event`/
 `QuestProgression` adapter. All success evidence is combined into one win Event
 (native win Events are alternatives); each executable constraint supplies a
 separate fail Event. Each episode owns fresh progression using the compiled
-game's knowledge base, updated from authoritative interpreter facts. Requirement
+game's knowledge base, updated from authoritative interpreter facts and any
+confirmed provider effects for the attempt. Requirement
 display uses native `Event.is_triggering` for current-state checks. An incomplete
 verification envelope creates no win Event, while executable failure checks remain
 active. No native Quest is created for an empty/sandbox Goal. Condition-only Events
@@ -719,8 +732,9 @@ Any true constraint-violation check
 fails the episode before success is considered. Automatic whole-Goal success
 requires at least one success criterion, all success checks true simultaneously,
 and valid executable evidence for every criterion and constraint. Missing
-evidence is unverified, never a pass. Checks do not encode alternative event
-groups or temporal milestones. No Goal/empty success lists never win vacuously;
+evidence is unverified, never a pass. The condition registry currently supports
+current-state predicates and the attempt-scoped `file_written` fact.
+No Goal/empty success lists never win vacuously;
 constraint-only Goals can fail. Engine termination and command limits stop an
 otherwise active episode without establishing success or inventing a violation.
 
@@ -735,7 +749,8 @@ Quest progression supplies success/failure; the controller applies coverage guar
 failure precedence when both native results are true, and non-Goal stop limits.
 Quest replacement needs no compilation because compiled endings remain empty.
 The `grim-textworld-native-quest-v2` semantics identity invalidates earlier custom
-evaluator witnesses. Protocol 2 rejects stale
+evaluator witnesses. Goals with receipt-backed conditions use
+`grim-textworld-provider-effects-v1`. Protocol 2 rejects stale
 workers/clients; existing compiled endings require recompilation and are never
 loaded as reusable artifacts. See [episode binding](WORLD_LAB.md#episode-evidence-binding)
 and [compilation/termination](WORLD_LAB.md#compilation-and-challenge-termination).
@@ -1503,7 +1518,9 @@ cases. Live Qwen runs use the shared EnvironmentSession and TextWorld step
 transport with the provider-room document and a staged Sandbox profile. The
 external answer is stored as text on the attempt. Captures retain the frozen
 environment result and verdict without inventing native token offsets. Prose-only
-requirements remain unverified and cannot earn a passing verdict.
+requirements remain unverified and cannot earn a passing verdict. The Live Qwen
+adapter adds a status to each visible success criterion. It displays `pending`
+until the latest evaluator result shows `satisfied`.
 
 `scripts/textworld/generate_internal_demonstrations.py` replays the verified GRIM
 internal witnesses into `DataCollection/curated/grim_internal_state_v1/demonstrations`.

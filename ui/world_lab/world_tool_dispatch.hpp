@@ -65,6 +65,10 @@ public:
             {.mode = mode, .expected_registry_version = revision, .require_canonical_model = true,
              .wait_for_completion = true, .sandbox_root = sandboxRoot});
         output["status"] = result.at("status");
+        if (mode == MMO::ToolExecutionMode::Sandbox && output.at("status") == "completed") {
+            if (const auto effects = result.find("effects"); effects != result.end())
+                output["effects"] = *effects;
+        }
         const auto message = result.find("message");
         output["message"] = message != result.end() && message->is_string() ? *message : nlohmann::json("");
         const auto& payload = result.at("payload");

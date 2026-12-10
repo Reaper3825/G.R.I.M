@@ -311,6 +311,10 @@ void runLiveWorldUITests() {
         const auto worldPath = captureDirectory / filename;
         const auto firstRequest = request({{"current_location_path", "/"}, {"available_commands", {"go " + path}}});
         const auto secondRequest = request({{"current_location_path", path}, {"observation", "Visible directory"},
+                                            {"goal", {{"success_criteria", Json::array({
+                                                {{"criterion", "Arrive in the fixture room."}, {"status", "satisfied"}},
+                                                {{"criterion", "Find the directory"}, {"status", "pending"}}
+                                            })}}},
                                             {"next_requested_action", "Submit final answer"}, {"callable_tools", {"Submit final answer"}}});
         const Json trace{{"format", "grim-ollama-transport-trace"}, {"version", 1}, {"capture", filename},
                          {"turns", Json::array({{{"turn", 1}, {"request_body", firstRequest},
@@ -338,7 +342,9 @@ void runLiveWorldUITests() {
               outcome.find("unverified | Find the directory") != std::string::npos,
               "Saved turns did not link the reply to the world action and verdict");
         check(raw.find(firstRequest) != std::string::npos && input.find("Current room path\n" + path) != std::string::npos &&
-              input.find("Observation\nVisible directory") != std::string::npos && input.find("Fixture instructions") != std::string::npos,
+              input.find("Observation\nVisible directory") != std::string::npos && input.find("Fixture instructions") != std::string::npos &&
+              input.find("satisfied | Arrive in the fixture room.") != std::string::npos &&
+              input.find("pending | Find the directory") != std::string::npos,
               "Viewer lost the original or decoded model input");
         check(input.find("Response schema") == std::string::npos && raw.find("\"format\":{\"type\":\"object\"}") != std::string::npos,
               "The response schema must appear only in the raw request view");

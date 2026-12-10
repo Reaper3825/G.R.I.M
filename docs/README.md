@@ -29,6 +29,14 @@ categories:
 - [Plateau investigation](PLATEAU_BUG_INVESTIGATION.md): historical run evidence,
   not current architecture. Its established root reference is retained.
 
+## Subsystem ownership
+
+| Responsibility | Owner | Contract | Focused regression |
+|---|---|---|---|
+| User application aliases, discovery, and catalog | `plugins/application_plugin` | [Alias configuration and compatibility](../plugins/application_plugin/README.md#configuration-and-compatibility), [application discovery and provider resources](APPLICATION_DISCOVERY.md) | [A failed reload preserves the last valid aliases](../tests/application_alias_tests.cpp#L33-L35) |
+| Input tool parsing and native device execution | `plugins/input_plugin` | [Input provider boundary](../plugins/input_plugin/README.md) | [Malformed moves are rejected through the tool registry](../tests/input_plugin_tests.cpp#L22-L23) |
+| Perception acquisition, processing, and observation resources | `plugins/perception_plugin` | [Perception provider boundary](../plugins/perception_plugin/README.md#breaking-boundary), [worker and device lifecycle](../plugins/perception_plugin/README.md#lifecycle) | — |
+
 ## Historical project reports
 
 - [April 3-9, 2026](reports/Weekly_Report_April_3-9_2026.md)

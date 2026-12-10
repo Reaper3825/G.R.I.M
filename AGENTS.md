@@ -8,6 +8,14 @@
 - Keep builds scoped to the explicitly requested target; do not build unrelated training or runtime targets as a side effect.
 - Do not perform package installation or dependency mutation unless the user explicitly requests it. Existing toolchains and installed dependencies may be used for permitted builds.
 
+## Architecture
+
+When changing dispatch, shared state, or resource lifetimes, trace the existing
+entry point and identify the component that owns the behavior. Make the change
+at that boundary and use its established interface from callers. Consult the
+[subsystem ownership index](docs/README.md#subsystem-ownership) and flag any
+conflict between the documented contract and the current code.
+
 ## Retired agent tools
 
 - `reload_nlp`, `clear_context`, `grim_ai`, `test_intent`, `test_nlp`, `nlp_stats`, `nlp_learn`, `nlp_save`, `settings`, `question`, and `ai_backend` are retired from agent tool registration. Do not re-register them, migrate them into tool plugins, or advertise them as available agent tools unless the user explicitly requests their reintroduction.

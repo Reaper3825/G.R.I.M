@@ -194,6 +194,8 @@ class Session:
         self.live_catalog_tools = set()
         self.provider_commands = {}
         self.working_directories = {}
+        self.pending_host_action = None
+        self.last_host_completion = None
 
     @property
     def done(self):
@@ -203,6 +205,8 @@ class Session:
         if self.env:
             self.env.close()
         self.env = None
+        self.pending_host_action = None
+        self.last_host_completion = None
 
     @staticmethod
     def open_game(path):
@@ -520,10 +524,28 @@ class Session:
             self.close()
             self.env, self.episode = candidate, episode
             return {"state": self.observation(state), "build_id": self.build_id, "environment_id": self.environment_id}
+        if op == "complete_host_action":
+            action_id = request.get("action_id")
+            effects = request.get("effects")
+            need(mode == ToolExecutionMode.Sandbox and type(action_id) is int and action_id > 0,
+                 "A Sandbox host action ID is required")
+            if self.last_host_completion != (action_id, effects):
+                need(not self.done and action_id == self.pending_host_action,
+                     "Effects must belong to the pending Sandbox host action")
+                self.episode.record_provider_effects(raw_facts(self.env.state), effects)
+                self.pending_host_action = None
+                self.last_host_completion = (action_id, effects)
+            result = self.observation(self.env.state)
+            result.pop("observation_request", None)
+            return {"state": result}
         if op == "step":
             need(not self.done, "Episode is finished; reset or start another Goal")
             command = self.command(request.get("command", ""))
+            self.pending_host_action = None
+            self.last_host_completion = None
             if self.is_host_tool_action(command, host_tools):
+                if mode == ToolExecutionMode.Sandbox:
+                    self.pending_host_action = request.get("id")
                 result = self.observation(self.env.state)
                 result.pop("observation_request", None)
                 # Echo the host's exact input before native trimming changes a resource name.

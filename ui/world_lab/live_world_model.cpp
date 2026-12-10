@@ -257,6 +257,17 @@ void LiveWorldModelRun::requestTurn() {
     input["action_results"] = std::move(history);
     input["current_location_path"] = state.at("location_path");
     input["goal"] = projected.reasoning_state.at("goal");
+    auto& criteria = input["goal"]["success_criteria"];
+    for (auto& criterion : criteria)
+        criterion["status"] = "pending";
+    const auto& episode = state.at("episode");
+    if (const auto checks = episode.find("requirements"); checks != episode.end()) {
+        for (const auto& check : *checks) {
+            if (check.at("collection") != "success_criteria" || check.at("status") != "satisfied") continue;
+            const auto index = check.at("index").get<std::size_t>();
+            criteria.at(index)["status"] = "satisfied";
+        }
+    }
     input["observation"] = projected.reasoning_state.at("environment_context");
     input["prompt"] = projected.prompt;
     input["remaining_actions"] = remaining;

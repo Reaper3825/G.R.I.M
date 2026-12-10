@@ -4,9 +4,12 @@ import copy
 import hashlib
 import json
 
-# Bump when action/binding/evaluation semantics change, invalidating witnesses.
+from goal_conditions import CONDITIONS, provider_facts
+
+# Native goals retain their witness identity. Receipt-backed goals use their own
+# semantics identity so changes to those conditions can invalidate their witnesses.
 SEMANTICS = "grim-textworld-native-quest-v2"
-PORTABLE = {"object", "key", "food"}
+PROVIDER_EFFECT_SEMANTICS = "grim-textworld-provider-effects-v1"
 
 
 class GoalError(ValueError):
@@ -37,6 +40,7 @@ class BoundGoal:
         self.goal = copy.deepcopy(goal) if goal is not None else None
         self.source_id = source_id
         self.checks = []
+        self.uses_provider_facts = False
         if not isinstance(source_id, str):
             raise GoalError("Goal source_id must be a string")
         if goal is None:
@@ -67,29 +71,13 @@ class BoundGoal:
                         if not all(isinstance(v, str) for v in (pred, subject, target)):
                             raise ValueError("Evidence arguments must be strings")
                         entity_id = subject
-                        entity = entities.get(subject)
-                        if entity is None:
-                            raise ValueError("Evidence references a missing entity or door")
-                        kind, symbol = entity["kind"], tuple(entity["symbol"])
-                        if pred in ("player_at", "carrying", "eaten", "open", "closed", "locked"):
-                            if target:
-                                raise ValueError("Unary evidence must not have a target")
-                            required = {"player_at": {"room"}, "carrying": PORTABLE, "eaten": {"food"},
-                                        "open": {"container", "door"}, "closed": {"container", "door"},
-                                        "locked": {"container", "door"}}[pred]
-                            if kind not in required:
-                                raise ValueError("Invalid subject type for " + pred)
-                            fact = (("at", (tuple(player), symbol)) if pred == "player_at" else
-                                    ("in", (symbol, tuple(inventory))) if pred == "carrying" else
-                                    (pred, (symbol,)))
-                        elif pred in ("at", "in", "on"):
-                            holder = entities.get(target)
-                            entity_id = target or subject
-                            if kind not in PORTABLE or holder is None or holder["kind"] != {"at": "room", "in": "container", "on": "supporter"}[pred]:
-                                raise ValueError("Invalid subject/target types for " + pred)
-                            fact = (pred, (symbol, tuple(holder["symbol"])))
-                        else:
+                        condition = CONDITIONS.get(pred)
+                        if condition is None:
                             raise ValueError("Unsupported evidence predicate: " + pred)
+                        if getattr(condition, "target_kind", "") and subject in entities:
+                            entity_id = target or subject
+                        fact = condition.bind(subject, target, entities, player, inventory)
+                        self.uses_provider_facts |= hasattr(condition, "from_effect")
                     self.checks.append(Check(collection, index, entry[text_key], fact))
                 except (ValueError, TypeError, KeyError) as error:
                     raise GoalError(str(error), source_id, collection, index, entity_id) from error
@@ -148,22 +136,31 @@ class Episode:
         self.bound = bound
         self.native = NativeGoal(bound, kb)
         self.commands = []
+        self.provider_facts = set()
         self.witness_verified = False
         self.identity = {"environment": environment_id, "starting_state": identity(sorted(initial_facts)),
-                         "source_id": bound.source_id, "goal": identity(bound.goal), "semantics": SEMANTICS}
+                         "source_id": bound.source_id, "goal": identity(bound.goal),
+                         "semantics": PROVIDER_EFFECT_SEMANTICS if bound.uses_provider_facts else SEMANTICS}
         self.result = {}
         self.advance(initial_facts)
+
+    def record_provider_effects(self, facts, effects):
+        if self.result["status"] != "active":
+            raise GoalError("Episode is finished; reset or start another Goal")
+        self.provider_facts.update(provider_facts(effects))
+        return self.advance(facts)
 
     def advance(self, facts, engine_done=False, command=None):
         if command is not None:
             if self.result.get("status") != "active":
                 raise GoalError("Episode is finished; reset or start another Goal")
             self.commands.append(command)
-        self.result = self.native.evaluate(facts)
+        self.result = self.native.evaluate(set(facts) | self.provider_facts)
         if self.result["status"] == "active" and (engine_done or len(self.commands) >= 1000):
             self.result.update(status="stopped", reason="engine_terminated" if engine_done else "command_limit")
         self.result["identity"] = self.identity
         # Initial success has a zero-command witness. Other episodes acquire a
         # reusable achievability witness through isolated solution replay.
-        self.result["achievability"] = "achievable" if self.witness_verified or (self.result["status"] == "succeeded" and not self.commands) else "unknown"
+        initial_success = self.result["status"] == "succeeded" and not self.commands and not self.provider_facts
+        self.result["achievability"] = "achievable" if self.witness_verified or initial_success else "unknown"
         return copy.deepcopy(self.result)

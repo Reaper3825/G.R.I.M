@@ -309,6 +309,16 @@ std::pair<size_t, size_t> editRange(std::string_view id, const Json& arguments, 
     return {start, end};
 }
 
+GrimToolReply savedFileReply(const char* message, Json payload, bool sandbox) {
+    auto result = GRIM::MMO::makeToolResult(true, message, "ERR_NONE", "text editing", std::move(payload));
+    if (sandbox) {
+        const auto& saved = result.at("payload");
+        result["effects"] = Json::array({{{"type", "file_written"}, {"path", saved.at("document")},
+                                          {"revision", saved.at("revision")}}});
+    }
+    return grim::toolReply(result);
+}
+
 GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char* root) {
     const auto arguments = Json::parse(call.arguments, call.arguments + call.arguments_size);
     if (!arguments.is_object()) throw Failure("ERR_EDITOR_ARGUMENTS", "Enter a JSON argument object.");
@@ -320,9 +330,9 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
     if (id == "create") {
         const auto& bytes = arguments.at("text").get_ref<const std::string&>();
         validateText(bytes);
-        const Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};
+        Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};
         save(path, bytes, false);
-        return grim::toolReply(true, "Created and saved the file.", "ERR_NONE", "text editing", result);
+        return savedFileReply("Created and saved the file.", std::move(result), root != nullptr);
     }
 
     const auto file = openTextFile(path);
@@ -358,9 +368,9 @@ GrimToolReply execute(std::string_view id, const GrimToolCall& call, const char*
                                {{"document", name}, {"bytes", bytes.size()}, {"revision", currentRevision}});
     bytes.replace(bomSize + start, end - start, replacement);
     validateText(bytes);
-    const Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};
+    Json result{{"document", name}, {"bytes", bytes.size()}, {"revision", revision(bytes)}};
     save(path, bytes, true);
-    return grim::toolReply(true, "Saved the edit.", "ERR_NONE", "text editing", result);
+    return savedFileReply("Saved the edit.", std::move(result), root != nullptr);
 }
 
 GrimToolReply dispatch(const char* tool, const GrimToolCall* call, const char* root) {
