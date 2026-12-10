@@ -14,8 +14,7 @@ from test_path_navigation import path_world
 
 
 def puzzle():
-    return {"format": "grim-world", "version": 2, "spawn": "r1", "title": "Key puzzle",
-            "objective": "Carry the brass key to the hall.",
+    return {"format": "grim-world", "spawn": "r1",
             "entities": [
                 {"id": "r1", "name": "Workshop", "kind": "room", "parent": ""},
                 {"id": "r2", "name": "Hall", "kind": "room", "parent": ""},
@@ -23,19 +22,20 @@ def puzzle():
                 {"id": "k1", "name": "brass key", "kind": "key", "parent": "c1"},
                 {"id": "f1", "name": "apple", "kind": "food", "parent": "r1"}],
             "passages": [{"id": "p1", "from": "r1", "to": "r2", "direction": "east",
-                          "door_name": "oak door", "door_state": "locked", "key": "k1"}],
-            "win_conditions": [{"predicate": "player_at", "subject": "r2"}, {"predicate": "carrying", "subject": "k1"}],
-            "fail_conditions": [{"predicate": "eaten", "subject": "f1"}]}
+                          "door_name": "oak door", "door_state": "locked", "key": "k1"}]}
 
 
-def goal(document):
-    return {"target_state": document.get("objective", "Challenge"),
-            "success_criteria": [{"criterion": "Win check", "evidence": c} for c in document.get("win_conditions", [])],
-            "constraints": [{"constraint": "Do not violate", "evidence": c} for c in document.get("fail_conditions", [])]}
+def goal():
+    return {"target_state": "Carry the brass key to the hall.",
+            "success_criteria": [
+                {"criterion": "Reach the hall.", "evidence": {"predicate": "player_at", "subject": "r2"}},
+                {"criterion": "Carry the key.", "evidence": {"predicate": "carrying", "subject": "k1"}}],
+            "constraints": [
+                {"constraint": "Leave the apple uneaten.", "evidence": {"predicate": "eaten", "subject": "f1"}}]}
 
 
 def compile_request(document):
-    return {"op": "compile", "document": document, "source_id": "test-goal", "goal": goal(document)}
+    return {"op": "compile", "document": document, "source_id": "test-goal", "goal": goal()}
 
 
 SOLUTION = ["open toolbox", "take brass key from toolbox", "unlock oak door with brass key", "open oak door", "go east"]
@@ -74,7 +74,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.session.handle(completion)["state"], after)
 
     def test_virtual_tools_require_unambiguous_accessible_catalogs(self):
-        world = {"format": "grim-world", "version": 3, "spawn": "room", "entities": [
+        world = {"format": "grim-world", "spawn": "room", "entities": [
             {"id": "room", "name": "Office", "kind": "room"},
             {"id": "hidden", "name": "hidden catalog", "kind": "container", "parent": "room", "state": "closed", "open_provider": "tool_catalog"},
             {"id": "visible", "name": "visible catalog", "kind": "container", "parent": "room", "state": "closed", "open_provider": "tool_catalog"}],
@@ -97,7 +97,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(step("examine foo")["observation_request"]["entity_id"], "hidden")
 
     def test_virtual_tools_scope_collisions_updates_and_replay(self):
-        world = {"format": "grim-world", "version": 3, "spawn": "r1", "entities": [
+        world = {"format": "grim-world", "spawn": "r1", "entities": [
             {"id": "r1", "name": "Entry", "kind": "room"},
             {"id": "r2", "name": "Office", "kind": "room"},
             {"id": "ledger", "name": "capability ledger", "kind": "container", "parent": "r2",
@@ -142,7 +142,7 @@ class WorkerTests(unittest.TestCase):
                                             "witness": verified["witness"], "catalog_tools": []})["verified"])
 
     def test_host_open_uses_native_target_and_visibility(self):
-        world = {"format": "grim-world", "version": 3, "spawn": "r1", "entities": [
+        world = {"format": "grim-world", "spawn": "r1", "entities": [
             {"id": "r1", "name": "Entry", "kind": "room"},
             {"id": "r2", "name": "Office", "kind": "room"},
             {"id": "renamed_id", "name": "capability ledger", "kind": "container", "parent": "r2",
@@ -300,14 +300,17 @@ class WorkerTests(unittest.TestCase):
             lambda d: d["entities"][0].update(name='Bad " room'),
             lambda d: d["entities"][2].update(parent="c1"),
             lambda d: d["passages"][0].update(key="f1"),
-            lambda d: d["win_conditions"][0].update(subject="missing"),
             lambda d: d["entities"][1].update(name="Workshop"),
             lambda d: d["entities"][2].update(description="[some Inform substitution]"),
         ):
             world = puzzle()
             mutate(world)
-            with self.assertRaises((WorldError, GoalError)):
+            with self.assertRaises(WorldError):
                 self.session.handle(compile_request(world))
+        request = compile_request(puzzle())
+        request["goal"]["success_criteria"][0]["evidence"]["subject"] = "missing"
+        with self.assertRaises(GoalError):
+            self.session.handle(request)
 
     def test_reuses_one_compilation_for_two_database_goals(self):
         from textworld.generator.game import Quest, QuestProgression
@@ -370,7 +373,7 @@ class WorkerTests(unittest.TestCase):
         self.assertIs(self.session.env, previous)
         self.assertEqual(self.session.handle({"op": "step", "command": "look"})["state"]["room_id"], "r1")
         self.assertEqual(self.session.episode.result["achievability"], "achievable")
-        changed = goal(puzzle())
+        changed = goal()
         changed["success_criteria"] = [{"criterion": "Eat", "evidence": {"predicate": "eaten", "subject": "f1"}}]
         self.session.handle({"op": "start_episode", "source_id": "different", "goal": changed})
         changed["success_criteria"].clear()
@@ -389,20 +392,21 @@ class WorkerTests(unittest.TestCase):
         self.session.handle({"op": "start_episode", "source_id": "manual", "goal": {"success_criteria": [{"criterion": "Review manually"}]}})
         self.assertEqual(self.session.handle({"op": "step", "command": "look"})["state"]["episode"]["coverage"], "unverified")
 
-    def test_win_all_fail_any_and_legacy_sandbox(self):
+    def test_win_all_fail_any_and_unbound_sandbox(self):
         world = puzzle()
         world["passages"][0]["door_state"] = "open"
-        world["fail_conditions"].append({"predicate": "closed", "subject": "p1"})
-        self.session.handle(compile_request(world))
+        request = compile_request(world)
+        request["goal"]["constraints"].append(
+            {"constraint": "Keep the door open.", "evidence": {"predicate": "closed", "subject": "p1"}})
+        self.session.handle(request)
         state = self.session.handle({"op": "step", "command": "go east"})["state"]
         self.assertFalse(state["won"])  # Correct room alone does not satisfy ALL.
         self.session.handle({"op": "reset"})
         state = self.session.handle({"op": "step", "command": "close oak door"})["state"]
         self.assertTrue(state["lost"])  # Second failure condition alone is enough.
-        world["version"] = 1
-        world.pop("win_conditions")
-        world.pop("fail_conditions")
-        result = self.session.handle(compile_request(world))
+        with self.assertRaisesRegex(WorldError, "store Goals and solutions separately"):
+            self.session.handle({"op": "compile", "document": dict(world, win_conditions=[])})
+        result = self.session.handle({"op": "compile", "document": world})
         self.assertTrue(result["warnings"])
         self.assertFalse(self.session.handle({"op": "step", "command": "look"})["state"]["done"])
 

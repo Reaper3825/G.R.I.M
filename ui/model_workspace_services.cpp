@@ -16,7 +16,6 @@ std::string modelWorkspaceServerURL() { return GRIMTextServerManager::getInstanc
 WorldLab::GoalAccess modelWorkspaceGoalAccess() {
     const auto catalog = DataCollection::runtimeDatasetCatalog();
     return {[catalog](const std::string& query){return catalog->goalSelections(query);},
-            [catalog](const nlohmann::json& value){catalog->importGoal(value);},
             [catalog]{return catalog->curriculumRegistry();},
             [catalog](const std::string& id){return catalog->conceptBlock(id);},
             [](const nlohmann::json& input){

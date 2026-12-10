@@ -45,7 +45,7 @@ inline WorldResourceResult performWorldAction(const WorldResourceAction& action)
 
         const auto providerFeedback = result.value("model_feedback", std::string{});
         std::ostringstream feedback;
-        feedback << (providerFeedback.empty() ? resource.name : providerFeedback);
+        feedback << (resource.kind == applicationCatalogKind || providerFeedback.empty() ? resource.name : providerFeedback);
         if (resource.kind == applicationCatalogKind) {
             const auto total = resource.state.at("total").get<size_t>();
             feedback << "\nDiscovered applications: " << total;

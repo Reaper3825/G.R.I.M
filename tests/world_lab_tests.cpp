@@ -38,7 +38,7 @@ void runWorldLabTests(){
                 {{"id","empty"},{"name","Empty course"},{"concept_block_ids",nlohmann::json::array()}},
                 {{"id","broken"},{"name","Missing block"},{"concept_block_ids",{"missing"}}}})}};
         std::vector<std::string> lookups;
-        browser.setGoalAccess({{}, {},[&]{return registry;},[&](const std::string& id)->nlohmann::json{
+        browser.setGoalAccess({{},[&]{return registry;},[&](const std::string& id)->nlohmann::json{
             lookups.push_back(id);
             if(id=="missing")throw std::runtime_error("Missing block");
             return {{"source_id",id},{"name","Block "+id},{"prompt","Task for "+id},{"goal",nullptr}};
@@ -86,7 +86,7 @@ void runWorldLabTests(){
         Editor paths;const auto root=paths.document().spawn;std::string child,leaf;
         paths.change([&](Document& d){d.enablePathNavigation(root);child=d.addRoom(300,0);d.setRoomPath(child,"/alpha");leaf=d.addRoom(600,0);d.setRoomPath(leaf,"/alpha/leaf");});
         const auto snapshot=paths.document().json();
-        check(snapshot.at("version")==4 && Document::parse(snapshot).json()==snapshot,"Path world roundtrip failed");
+        check(!snapshot.contains("version") && Document::parse(snapshot).json()==snapshot,"Path world roundtrip failed");
         check(paths.document().roomPath(root)=="/" && paths.document().roomPath(leaf)=="/alpha/leaf","Wrong derived path");
         bool pathRule=false;
         const auto pathCatalog=actionCatalog(paths.document());
@@ -114,7 +114,7 @@ void runWorldLabTests(){
         check(paths.document().entities.empty() && paths.document().paths.empty(),"Root deletion left navigation data");
         auto invalid=snapshot;invalid["navigation"]["rooms"][1]["parent"]="missing";
         rejects([&]{Document::parse(invalid);},"Dangling navigation parent accepted");
-        invalid=snapshot;invalid["version"]=3;rejects([&]{Document::parse(invalid);},"Legacy world accepted ignored navigation");
+        invalid=snapshot;invalid["navigation"]=nullptr;rejects([&]{Document::parse(invalid);},"Invalid navigation accepted");
     }
     Editor editor;
     const auto initialEnvironment=editor.document().environmentId;
@@ -134,19 +134,17 @@ void runWorldLabTests(){
     check(editor.undo()&&editor.document().json()==original,"Undo did not restore deletion atomically");
     check(editor.redo()&&!editor.document().find(room),"Redo failed");editor.undo();
     editor.change([&](Document& d){d.find(key)->name="Brass key";});check(!editor.canRedo(),"New edit did not clear redo");
-    auto invalid=editor.document().json();invalid["version"]=9;rejects([&]{Document::parse(invalid);},"Future format accepted");
-    auto legacy=original;legacy["version"]=1;legacy.erase("objective");legacy.erase("solution");legacy.erase("win_conditions");legacy.erase("fail_conditions");
-    for(auto& p:legacy["passages"]){p.erase("door_name");p.erase("door_state");p.erase("key");}
-    check(Document::parse(legacy).winConditions.empty(),"Version-1 world migration failed");
+    auto invalid=editor.document().json();invalid["format"]="unknown";rejects([&]{Document::parse(invalid);},"Unknown world format accepted");
+    invalid=original;invalid["win_conditions"]=nlohmann::json::array();
+    rejects([&]{Document::parse(invalid);},"World accepted embedded Goal conditions");
     Editor challenge;
-    std::string door,goal,doorKey;
-    challenge.change([&](Document& d){goal=d.addRoom(400,80);doorKey=d.addObject(d.spawn,"key");door=d.connect(d.spawn,goal,"east");auto& p=d.passages.back();p.doorName="Oak door";p.doorState="locked";p.key=doorKey;d.winConditions={{"player_at",goal,""},{"carrying",doorKey,""}};});
-    auto game=challenge.document().gameJson();challenge.change([&](Document& d){d.moveRoom(goal,500,100);d.solution={"look"};});
-    check(challenge.document().gameJson()==game,"Editor layout/solution invalidated compiled game");
-    rejects([&]{challenge.change([&](Document& d){d.winConditions.push_back({"carrying",goal,""});});},"Invalid condition accepted");
+    std::string goal,doorKey;
+    challenge.change([&](Document& d){goal=d.addRoom(400,80);doorKey=d.addObject(d.spawn,"key");d.connect(d.spawn,goal,"east");auto& p=d.passages.back();p.doorName="Oak door";p.doorState="locked";p.key=doorKey;});
+    auto game=challenge.document().gameJson();challenge.change([&](Document& d){d.moveRoom(goal,500,100);});
+    check(!game.contains("version") && challenge.document().gameJson()==game,"Editor layout changed the compiled world");
     challenge.change([&](Document& d){d.erase(doorKey);});
-    check(challenge.document().passages.front().doorState=="closed" && challenge.document().winConditions.size()==1,"Deleting key left dangling door/condition");
-    challenge.undo();check(challenge.document().passages.front().key==doorKey && challenge.document().winConditions.size()==2,"Challenge undo lost references");
+    check(challenge.document().passages.front().doorState=="closed" && challenge.document().passages.front().key.empty(),"Deleting key left dangling door reference");
+    challenge.undo();check(challenge.document().passages.front().key==doorKey,"Undo lost door key");
     invalid=original;invalid["entities"][1]["id"]=room;rejects([&]{Document::parse(invalid);},"Duplicate ID accepted");
     invalid=original;invalid["editor"]["rooms"][0]["x"]=1e20;rejects([&]{Document::parse(invalid);},"Out-of-range geometry accepted");
     invalid=original;invalid["spawn"]="missing";rejects([&]{Document::parse(invalid);},"Dangling spawn accepted");
@@ -199,16 +197,12 @@ void runWorldLabTests(){
         auto mismatched=loadJsonFile(movedPath);mismatched["environment_id"]="wrong-id";saveJsonFile(movedPath,mismatched);
         rejects([&]{registry.resolve(id);},"Registry accepted mismatched file ID");
         rejects([&]{registry.resolveByName("Renamed environment");},"Name lookup accepted mismatched file ID");
-        const auto legacyPath=root/"legacy.grimworld.json";
-        auto legacy=environment.document().json();legacy.erase("environment_id");saveJsonFile(legacyPath,legacy);
-        Editor migrated;migrated.load(legacyPath);
-        check(migrated.dirty() && !migrated.document().environmentId.empty(),"Legacy ID migration not marked unsaved");
-        rejects([&]{registry.registerFile(legacyPath);},"Legacy file registered without persisted ID");
-        check(!loadJsonFile(legacyPath).contains("environment_id"),"Legacy load rewrote source");
-        migrated.save(legacyPath);registry.registerFile(legacyPath);
-        check(registry.load(migrated.document().environmentId).environmentId==migrated.document().environmentId,"Migrated ID not resolvable");
+        const auto missingIdPath=root/"missing-id.grimworld.json";
+        auto missingId=environment.document().json();missingId.erase("environment_id");saveJsonFile(missingIdPath,missingId);
+        rejects([&]{Editor{}.load(missingIdPath);},"Editor accepted a world without an environment ID");
+        rejects([&]{registry.registerFile(missingIdPath);},"World registered without a persisted ID");
         saveJsonFile(registry.file(),{{"format","corrupt"}});
-        rejects([&]{registry.registerFile(legacyPath);},"Corrupt registry silently overwritten");
+        rejects([&]{registry.registerFile(copyPath);},"Corrupt registry silently overwritten");
         for(const auto& entry:std::filesystem::directory_iterator(root))std::filesystem::remove(entry.path());
         std::filesystem::remove(root);
     }
@@ -305,38 +299,18 @@ void runWorldLabTests(){
     std::filesystem::remove(library);
     std::filesystem::remove(directory/"recovery.json");std::filesystem::remove(directory);
     Editor conditionEditor;
-    conditionEditor.change([](Document& d){
-        const auto key=d.addObject(d.spawn,"key");
-        d.objective="Find the key";d.winConditions={{"carrying",key,""}};d.solution={"take New key"};
-    });
-    const auto legacyDocument=conditionEditor.document().json();
-    check(legacyDocument.at("version")==2,"Legacy document preservation failed");
-    const auto environment=conditionEditor.document().gameJson();
-    check(!environment.contains("win_conditions") && !environment.contains("objective") && environment.at("version")==3,"Environment still owns challenge conditions");
     UIWorldSession challengePanel(conditionEditor,directory/"episodes");
-    std::vector<nlohmann::json> database;
-    bool failImport=true;
-    challengePanel.setGoalAccess({[&](const std::string&){return database;},[&](const nlohmann::json& selection){
-        if(failImport)throw std::runtime_error("simulated database save failure");
-        database.push_back(selection);
-    }});
-    rejects([&]{challengePanel.importLegacyGoal();},"Failed import unexpectedly succeeded");
-    check(conditionEditor.document().json()==legacyDocument,"Failed import discarded legacy world data");
-    failImport=false;challengePanel.importLegacyGoal();
-    check(database.size()==1 && database.front().at("goal").at("success_criteria")[0].at("evidence").at("predicate")=="carrying","Legacy evidence was not imported into database Goal");
-    check(!hasLegacyChallenge(conditionEditor.document()) && conditionEditor.document().json().at("version")==3,"Imported world did not become environment-only");
-    check(conditionEditor.document().gameJson()==environment,"Attaching Goal changed environment facts");
-    const auto selection=challengePanel.selectedGoal();
-    const auto archive=readEpisodeRecord(directory/"episodes"/("legacy-"+recordKey(selection.at("source_id"))+".grimepisode.json"));
-    check(archive.at("commands")==legacyDocument.at("solution") && !archive.at("verified").get<bool>(),"Legacy solution archive lost commands or claimed verification");
+    GRIM::ConceptBlockGoal selectedGoal;
+    selectedGoal.target_state="Remain in the starting room.";
+    const nlohmann::json selection{{"source_id","goal-selection-test"},{"goal",GRIM::goalToJson(selectedGoal)}};
+    std::vector<nlohmann::json> database{selection};
+    challengePanel.setGoalAccess({[&](const std::string&){return database;}});
+    challengePanel.selectGoal(selection);
     database[0]["goal"]["target_state"]="Changed in database";challengePanel.reloadGoals();
     check(challengePanel.selectedGoal()==selection,"Database refresh mutated selected snapshot");
     rejects([&]{challengePanel.selectGoal({{"source_id","bad"},{"goal",{{"constraints",{"legacy text"}}}}});},"Malformed Goal accepted");
     auto challengeFrame=[&](const InputState& in){router.beginFrame();router.currentPanel=90;challengePanel.update(in,0,{{0,0},{340,600}});challengePanel.draw(renderer,{{0,0},{340,600}});router.endFrame();};
     challengeFrame({});challengePanel.hide();
-    conditionEditor.undo();check(conditionEditor.document().json()==legacyDocument,"Legacy conversion was not undoable");
-    for(const auto& entry:std::filesystem::directory_iterator(directory/"episodes"))std::filesystem::remove(entry.path());
-    std::filesystem::remove(directory/"episodes");std::filesystem::remove(directory);
     // Catalog binding is typed and ID-based, independent of starting/live state.
     auto rule=[](const std::string& id)->nlohmann::json {
         for(const auto& a:actionCatalog()["actions"])if(a["id"]==id)return a;

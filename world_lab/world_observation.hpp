@@ -1,5 +1,4 @@
 #pragma once
-#include "world_application_feedback.hpp"
 #include "world_resource_actions.hpp"
 #include <map>
 #include <set>
@@ -128,18 +127,18 @@ inline nlohmann::json resolveResourceCatalogObservation(nlohmann::json& state,
         }
         if (result.data.is_object()) {
             result.data["entity_id"] = entity;
+            auto modelFeedback = result.data.value("model_feedback", std::string{"Application catalog summary unavailable."});
             if (action.operation == GRIM_RESOURCE_OPEN) {
                 const auto& name = visible.at(entity).get_ref<const std::string&>();
-                state["model_feedback"] = modelApplicationCatalogFeedback(result.data, name);
+                if (!result.data.at("next_offset").is_null())
+                    modelFeedback += "\nFor more applications, use " + TextWorldCommands::live().format("next/catalog", {name});
                 appendCatalogPageGuidance(result, name);
                 pages.insert_or_assign(entity, result.data);
                 state["resource_catalog"] = std::move(result.data);
             } else {
-                if (const auto feedback = result.data.find("model_feedback"); feedback != result.data.end() && feedback->is_string())
-                    state["model_feedback"] = *feedback;
-                else state["model_feedback"] = modelApplicationCatalogFeedback(result.data, {});
                 state["resource_inspection"] = std::move(result.data);
             }
+            state["model_feedback"] = std::move(modelFeedback);
         } else {
             if (operation == "open" || operation == "next") pages.erase(entity);
             state["observation_error"] = "Resource unavailable";

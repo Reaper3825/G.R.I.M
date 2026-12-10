@@ -39,7 +39,6 @@ struct Passage {
     std::string id, from, to, direction;
     std::string doorName, doorState = "open", key;
 };
-struct Condition { std::string predicate, subject, target; };
 struct Document {
     std::string environmentId = makeEnvironmentId();
     std::string title = "Untitled world", spawn;
@@ -47,11 +46,8 @@ struct Document {
     std::vector<Entity> entities;
     std::vector<RoomLayout> layout;
     std::vector<Passage> passages;
-    // Separate from object containment. Empty means legacy compass navigation.
+    // Separate from object containment. Compass worlds use passages.
     std::vector<RoomPath> paths;
-    std::string objective;
-    std::vector<Condition> winConditions, failConditions;
-    std::vector<std::string> solution;
 
     const Entity* find(const std::string& id) const;
     Entity* find(const std::string& id);
@@ -65,8 +61,7 @@ struct Document {
     std::string roomPath(const std::string& id) const;
     void setRoomPath(const std::string& id, const std::string& path);
     void validate() const;
-    void validateCondition(const Condition&) const;
-    // The compiled game excludes editor positions and recorded solution metadata.
+    // The compiled game excludes editor metadata.
     nlohmann::json gameJson() const;
     nlohmann::json json() const;
     static Document parse(const nlohmann::json& value);

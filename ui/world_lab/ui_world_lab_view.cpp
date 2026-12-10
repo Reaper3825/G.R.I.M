@@ -278,11 +278,10 @@ void UIWorldLabView::refreshGames() {
 }
 void UIWorldLabView::openGame(const std::filesystem::path& file) {
     if(!apply())return;
-    const auto raw=loadJsonFile(file);(void)Document::parse(raw);
-    if(raw.contains("environment_id"))EnvironmentRegistry(gamesDirectory_).registerFile(file);
+    EnvironmentRegistry(gamesDirectory_).registerFile(file);
     editor_.load(file);path_.setText(pathText(file));
     canvas_.cancelInput();canvas_.selected=editor_.document().spawn;
-    refresh();canvas_.fitWorld();status_=raw.contains("environment_id")?"Opened world. Undo restores previous edits.":"Opened legacy world. Save to persist its new environment ID and register it.";
+    refresh();canvas_.fitWorld();status_="Opened world. Undo restores previous edits.";
 }
 void UIWorldLabView::saveEnvironment(const std::filesystem::path& file,bool independentCopy) {
     if(!apply())return;

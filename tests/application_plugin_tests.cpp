@@ -42,6 +42,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             fs::remove(folder / "application_plugin/application_plugin.dll", error);
             fs::remove(folder / "application_plugin/application_plugin.tools.json", error);
             fs::remove(folder / "application_aliases.json", error);
+            fs::remove(folder / "test-catalog.exe", error);
             fs::remove(folder / "application_plugin", error);
             for (const auto* session : {"sandbox-one", "sandbox-two"}) {
                 fs::remove(folder / session / "profile/applications.json", error);
@@ -109,6 +110,10 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     };
     const auto firstApps = sandboxIdentities(firstRoot);
     const auto secondApps = sandboxIdentities(secondRoot);
+    const auto firstPage = sandboxRequest(R"(applications.list {"limit":1})", firstRoot);
+    check(firstPage.at("status") == "completed" &&
+          firstPage.at("model_feedback").get<std::string>().find(R"(applications.list {"offset":1})") != std::string::npos,
+          "Provider model feedback omitted the next page command");
     const auto inspectSandbox = [&](const std::string& args, const std::string& root) {
         return sandboxRequest("applications.inspect " + args, root);
     };
@@ -224,14 +229,6 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(listing.at("feedback").get<std::string>().find("launch_target") != std::string::npos,
               "Provider application listing was changed by the model view");
         expectCompactApplication(modelObservation(listing));
-        auto more = listing.at("host_action").at("payload");
-        more["value"]["next_offset"] = 1;
-        more["value"]["complete"] = false;
-        more["value"]["errors"] = json::array({{{"message", "private/scan/path"}}});
-        const auto next = modelApplicationToolFeedback(more);
-        check(next && next->find(R"(applications.list {"offset":1})") != std::string::npos &&
-              next->find("Discovery incomplete.") != std::string::npos && next->find("private/scan/path") == std::string::npos,
-              "Model listing lost the page command or exposed backend diagnostics");
         json toolState{{"observation_request", {{"provider", "tool_details"}, {"entity_id", "tool_catalog"},
             {"tool_id", "applications.launch"}}}, {"location_path", "/Application"}};
         resolveToolCatalogObservation(toolState);
@@ -253,14 +250,15 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             projectResourceCatalogActions(state, visible, pages, verbs, resourceCatalogEntities(pages));
             return state;
         };
+        const auto root = catalogAction("inspect_catalog", false);
+        check(modelObservation(root).find("Discovered applications: 1\nOpen the catalog to browse applications.") != std::string::npos,
+              "Catalog inspection lost the provider summary");
         const auto page = catalogAction("open", true);
         expectCompactApplication(modelObservation(page));
+        check(page.at("feedback").get<std::string>().starts_with("Application Catalog\nDiscovered applications: 1"),
+              "Host catalog feedback lost its detailed summary");
         check(modelObservation(page).find(launchCommand) != std::string::npos,
               "Opening the catalog lost the executable launch command from model feedback");
-        auto pagedCatalog = page.at("resource_catalog");
-        pagedCatalog["next_offset"] = 1;
-        check(modelApplicationCatalogFeedback(pagedCatalog, "software shelf").find("next software shelf") != std::string::npos,
-              "Model catalog pagination lost the authored catalog name");
         check(page.at("resource_actions") == json::array({"applications.inspect Test editor", launchCommand, "applications.list"}) &&
               page.at("resource_entities").at(0).at("resource_id") == applicationId &&
               page.at("resource_entities").at(0).at("kind") == "application" &&
@@ -314,6 +312,30 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             check(WorldToolDispatch::execute(submitted, 2, resourceCatalogEntities(pages))
                       .at("status") == "failed", "An out-of-scope launch reached the provider");
         }
+
+        const auto aliasFile = folder / "application_aliases.json";
+        const auto aliasTarget = folder / "test-catalog.exe";
+        std::ofstream(aliasTarget).put('\n');
+        auto aliases = json::object();
+        const auto targetUtf8 = aliasTarget.u8string();
+        const std::string target(targetUtf8.begin(), targetUtf8.end());
+        for (unsigned index = 0; index < 25; ++index)
+            aliases["test application " + std::to_string(index)] = target;
+        std::ofstream(aliasFile) << json{{"version", 1}, {"aliases", std::move(aliases)}}.dump();
+        check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Paged catalog refresh failed");
+        const auto firstCatalogPage = catalogAction("open", true);
+        const auto firstFeedback = modelObservation(firstCatalogPage);
+        check(firstFeedback.find("Applications: 25 of 26") != std::string::npos &&
+              firstFeedback.find("For more applications, use next software shelf") != std::string::npos,
+              "Model catalog pagination lost the provider summary or authored catalog name");
+        const auto lastCatalogPage = catalogAction("next", true);
+        const auto lastFeedback = modelObservation(lastCatalogPage);
+        check(lastFeedback.find("Applications: 1 of 26") != std::string::npos &&
+              lastFeedback.find("For more applications") == std::string::npos,
+              "The last catalog page reported the wrong count or offered another page");
+        fs::remove(aliasFile);
+        fs::remove(aliasTarget);
+        check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Restoring the catalog failed");
     }
 #ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
     {
@@ -333,7 +355,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
             throw std::runtime_error("TextWorld application request timed out during " + operation);
         };
         const auto step = [&](const std::string& command) { return request({{"op", "step"}, {"command", command}}); };
-        const json document{{"format", "grim-world"}, {"version", 3}, {"spawn", "room"},
+        const json document{{"format", "grim-world"}, {"spawn", "room"},
             {"entities", json::array({
                 {{"id", "room"}, {"name", "Applications"}, {"kind", "room"}},
                 {{"id", "hall"}, {"name", "Hall"}, {"kind", "room"}},
@@ -459,6 +481,18 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
 #endif
     check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Application refresh failed");
     check(registry.invoke("applications.inspect", "{}").at("status") == "failed", "Malformed inspect accepted");
+    const auto aliasFile = folder / "application_aliases.json";
+    std::ofstream(aliasFile) << "{}";
+    check(registry.invoke("applications.refresh", "{}").at("status") == "completed", "Incomplete catalog refresh failed");
+    const auto incomplete = GRIM::WorldLab::WorldToolDispatch::execute("applications.list", 1);
+    const auto diagnostics = incomplete.at("payload").at("value").at("errors").at(0).at("message").get<std::string>();
+    const auto modelFeedback = incomplete.at("model_feedback").get<std::string>();
+    check(!diagnostics.empty() && modelFeedback.find("Discovery incomplete.") != std::string::npos &&
+          modelFeedback.find(diagnostics) == std::string::npos, "Provider model feedback exposed backend diagnostics");
+    const auto resourceFeedback = openCatalog().at("model_feedback").get<std::string>();
+    check(resourceFeedback.find("Discovery incomplete.") != std::string::npos &&
+          resourceFeedback.find(diagnostics) == std::string::npos, "Catalog resource feedback exposed backend diagnostics");
+    fs::remove(aliasFile);
     PluginManager::shutdownBatch();
     // Start a new host lifecycle and launch using the matching application IDs.
     PluginManager::loadBatch(folder);

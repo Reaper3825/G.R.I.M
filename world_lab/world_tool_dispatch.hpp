@@ -1,6 +1,5 @@
 #pragma once
 #include "world_action_binding.hpp"
-#include "world_application_feedback.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/ToolResultJson.hpp"
 
@@ -80,8 +79,6 @@ public:
                 : MMO::formatToolResult(payload);
         if (const auto feedback = result.find("model_feedback"); feedback != result.end() && feedback->is_string())
             output["model_feedback"] = *feedback;
-        else if (auto modelFeedback = modelApplicationToolFeedback(payload))
-            output["model_feedback"] = std::move(*modelFeedback);
         return output;
     }
 };

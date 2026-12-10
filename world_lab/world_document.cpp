@@ -177,11 +177,6 @@ void Document::erase(const std::string& id) {
     for (const auto& p : passages) if (removed.count(p.from) || removed.count(p.to)) removed.insert(p.id);
     passages.erase(std::remove_if(passages.begin(),passages.end(),[&](const auto& p){return removed.count(p.id)||removed.count(p.from)||removed.count(p.to);}),passages.end());
     for (auto& p : passages) if (removed.count(p.key)) { p.key.clear(); if(p.doorState=="locked")p.doorState="closed"; }
-    for (auto* conditions : {&winConditions, &failConditions}) {
-        conditions->erase(std::remove_if(conditions->begin(), conditions->end(), [&](const auto& c) {
-            return removed.count(c.subject) || removed.count(c.target);
-        }), conditions->end());
-    }
     if (removed.count(spawn)) spawn = layout.empty() ? "" : layout.front().id;
 }
 void Document::validate() const {
@@ -228,7 +223,6 @@ void Document::validate() const {
     }
     for(const auto& e:entities) if(e.kind=="room") require(positions.count(e.id)!=0, "Room has no layout");
     if(!paths.empty()) {
-        require(objective.empty() && winConditions.empty() && failConditions.empty() && solution.empty(),"Path worlds store Goals and solutions separately");
         require(passages.empty(),"Path worlds cannot contain compass passages");
         std::set<std::string> pathIds,addresses;size_t roots=0;
         for(const auto& p:paths) {
@@ -256,29 +250,9 @@ void Document::validate() const {
         require(p.key.empty() || (find(p.key) && find(p.key)->kind=="key"), "Door must reference a key");
         require(p.doorName.empty() ? (p.key.empty() && p.doorState=="open") : (p.doorState!="locked" || !p.key.empty()), "Locked doors need a name and matching key");
     }
-    require(objective.size()<=4096 && winConditions.size()<=64 && failConditions.size()<=64, "Challenge is too large");
-    for(const auto* conditions : {&winConditions,&failConditions})for(const auto& c:*conditions)validateCondition(c);
-    require(solution.size()<=1000,"Solution exceeds 1000 commands");
-    for(const auto& command:solution)require(!command.empty() && command.size()<=512 && command.find_first_of("\r\n\0",0,3)==std::string::npos,"Invalid solution command");
-}
-void Document::validateCondition(const Condition& c) const {
-    const auto* e=find(c.subject);
-    const bool portable=e && (e->kind=="object" || e->kind=="key" || e->kind=="food");
-    const bool door=std::any_of(passages.begin(),passages.end(),[&](const auto& p){return p.id==c.subject && !p.doorName.empty();});
-    const auto* target=find(c.target);
-    bool valid=false;
-    if(c.predicate=="player_at")valid=room(e) && c.target.empty();
-    else if(c.predicate=="carrying")valid=portable && c.target.empty();
-    else if(c.predicate=="eaten")valid=e && e->kind=="food" && c.target.empty();
-    else if(c.predicate=="open" || c.predicate=="closed" || c.predicate=="locked")valid=(door || (e && e->kind=="container")) && c.target.empty();
-    else if(c.predicate=="at")valid=portable && room(target);
-    else if(c.predicate=="in")valid=portable && target && target->kind=="container";
-    else if(c.predicate=="on")valid=portable && target && target->kind=="supporter";
-    require(valid,"Invalid "+c.predicate+" condition for "+c.subject);
 }
 nlohmann::json Document::json() const {
-    const bool legacy=!objective.empty() || !winConditions.empty() || !failConditions.empty() || !solution.empty();
-    nlohmann::json j={{"format","grim-world"},{"version",paths.empty()?(legacy?2:3):4},{"title",title},{"spawn",spawn},{"next_id",nextId},
+    nlohmann::json j={{"format","grim-world"},{"title",title},{"spawn",spawn},{"next_id",nextId},
         {"entities",nlohmann::json::array()},{"passages",nlohmann::json::array()},{"editor",{{"rooms",nlohmann::json::array()}}}};
     j["environment_id"]=environmentId;
     if(!paths.empty()) {
@@ -288,25 +262,19 @@ nlohmann::json Document::json() const {
     for(const auto& e:entities)j["entities"].push_back(e);
     for(const auto& p:passages) j["passages"].push_back({{"id",p.id},{"from",p.from},{"to",p.to},{"direction",p.direction},{"door_name",p.doorName},{"door_state",p.doorState},{"key",p.key}});
     for(const auto& p:layout) j["editor"]["rooms"].push_back({{"id",p.id},{"x",p.x},{"y",p.y}});
-    if(legacy){
-    j["objective"]=objective;j["solution"]=solution;
-    j["win_conditions"]=nlohmann::json::array();j["fail_conditions"]=nlohmann::json::array();
-    for(const auto& c:winConditions)j["win_conditions"].push_back({{"predicate",c.predicate},{"subject",c.subject},{"target",c.target}});
-    for(const auto& c:failConditions)j["fail_conditions"].push_back({{"predicate",c.predicate},{"subject",c.subject},{"target",c.target}});
-    }
     return j;
 }
 nlohmann::json Document::gameJson() const {
     auto j=json();
-    for(const auto* field:{"editor","next_id","objective","solution","win_conditions","fail_conditions","title","environment_id"})j.erase(field);
-    j["version"]=paths.empty()?3:4;return j;
+    for(const auto* field:{"editor","next_id","title","environment_id"})j.erase(field);
+    return j;
 }
 Document Document::parse(const nlohmann::json& j) {
-    require(j.at("format")=="grim-world" && (j.at("version")==1 || j.at("version")==2 || j.at("version")==3 || j.at("version")==4), "Unsupported world file format/version");
+    require(j.at("format")=="grim-world","Unsupported world file format");
     Document d;
-    if(j.contains("environment_id"))d.environmentId=j.at("environment_id").get<std::string>();
-    if(j.at("version")==3 || j.at("version")==4)for(const auto* field:{"objective","solution","win_conditions","fail_conditions"})
-        require(!j.contains(field),"Version-3 worlds cannot contain challenge metadata; import legacy version-2 data explicitly");
+    d.environmentId=j.at("environment_id").get<std::string>();
+    for(const auto* field:{"objective","solution","win_conditions","fail_conditions"})
+        require(!j.contains(field),"Worlds store Goals and solutions separately");
     d.title=j.at("title").get<std::string>(); d.spawn=j.at("spawn").get<std::string>();
     require(j.at("next_id").is_number_integer(),"Invalid next ID");
     const auto next=j.at("next_id").get<int64_t>(); require(next>0 && next<1000000000,"Invalid next ID"); d.nextId=static_cast<unsigned>(next);
@@ -315,18 +283,12 @@ Document Document::parse(const nlohmann::json& j) {
         d.entities.push_back(e.get<Entity>());
     }
     for(const auto& p:j.at("passages")) d.passages.push_back({p.at("id"),p.at("from"),p.at("to"),p.at("direction"),p.value("door_name",std::string{}),p.value("door_state",std::string{"open"}),p.value("key",std::string{})});
-    if(j.at("version")==2) {
-        require(j.at("solution").is_array() && j.at("win_conditions").is_array() && j.at("fail_conditions").is_array(),"Expected challenge arrays");
-        d.objective=j.at("objective");d.solution=j.at("solution").get<std::vector<std::string>>();
-        for(const auto& c:j.at("win_conditions"))d.winConditions.push_back({c.at("predicate"),c.at("subject"),c.at("target")});
-        for(const auto& c:j.at("fail_conditions"))d.failConditions.push_back({c.at("predicate"),c.at("subject"),c.at("target")});
-    }
     for(const auto& p:j.at("editor").at("rooms")) d.layout.push_back({p.at("id"),p.at("x"),p.at("y")});
-    if(j.at("version")==4) {
+    if(j.contains("navigation")) {
         const auto& navigation=j.at("navigation");
         require(navigation.at("mode")=="path" && navigation.at("rooms").is_array() && !navigation.at("rooms").empty(),"Invalid path navigation");
         for(const auto& p:navigation.at("rooms"))d.paths.push_back({p.at("id"),p.at("parent"),p.at("segment")});
-    } else require(!j.contains("navigation"),"Path navigation requires world version 4");
+    }
     d.validate(); return d;
 }
 Document Document::initial() { Document d; auto id=d.addRoom(80,80); d.find(id)->name="Starting room"; return d; }
@@ -385,7 +347,6 @@ void Editor::load(const std::filesystem::path& path) {
     const auto source=loadJsonFile(path);
     auto candidate=Document::parse(source);
     change([&](Document& d){d=candidate;}); saved_=candidate.json();
-    if(!source.contains("environment_id"))markUnsaved();
 }
 void Editor::newWorld() { change([](Document& d){d=Document::initial();}); saved_=nullptr; }
 void Editor::copyWorld() { change([](Document& d){d.environmentId=makeEnvironmentId();});markUnsaved(); }

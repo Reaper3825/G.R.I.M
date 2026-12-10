@@ -73,8 +73,8 @@ and never fall back to another environment. Unresolved course assignments remain
 visible until repaired or explicitly reassigned. Corrupt registries are not
 silently replaced. Registry discovery validates as a batch before writing.
 
-Legacy world files without IDs load with a new ID and remain unsaved until an
-explicit Save persists it. Discovery skips those files; it does not migrate them.
+Every saved world has a persistent environment ID. Discovery validates each
+world before updating the registry.
 Recovery snapshots retain identity but are not registered as playable locations.
 World and registry saves are individually atomic. If a registry write fails
 after the world file saves, the editor retains its pre-save state and reports the
@@ -200,8 +200,8 @@ termination and rejects commands after any terminal result. Returned `done`,
 `won`, `lost`, and challenge `score` reflect native Quest results with coverage
 guards, failure precedence, and controller stop limits; raw engine status is
 separate under `state.engine`. Goal-only changes reuse compilation. Environment
-changes require recompilation; layout, document title, and legacy challenge
-metadata do not alter compiled identity.
+changes require recompilation. Layout and document title stay outside the
+compiled environment.
 
 Mailbox protocol 3 rejects stale clients/workers. Existing workers must restart
 and recompile their environment; old binaries with embedded endings are not
@@ -245,21 +245,13 @@ copy. **Stop** discards it.
    DataHub's database. Search by ID, name, target, or requirement text (first
    100 matches). Select one to load a snapshot. Edit its requirement text
    and optional condition JSON in DataHub, not in a second World Lab condition
-   list. A database load/migration failure blocks selection/import rather than
-   overwriting that database. No whole ConceptBlock or database access enters
-   the Docker worker: only source identity and Goal JSON are transmitted.
-3. For a version-2 world such as `examples/world_lab/locked_door.grimworld.json`,
-   choose **Import legacy** explicitly. This creates a ConceptBlock Goal from
-   the existing structured conditions and readable deterministic labels. It
-   archives the old solution as unverified in a separate episode record, then
-   clears legacy metadata in one undoable document edit. Failed persistence
-   preserves the original world data. Save the world to persist version 3.
-   Legacy conditions are otherwise inactive and never mixed into a selected Goal.
-4. **Compile / Start** compiles a changed environment; if it is already current,
+   list. A database load failure blocks selection. The Docker worker receives
+   the source identity and Goal JSON.
+3. **Compile / Start** compiles a changed environment; if it is already current,
    it starts the selected Goal from fresh state without recompiling. Goal view
    shows requirements, binding diagnostics, coverage, and live evaluation results.
    **Validate world** checks a candidate, not general solvability.
-5. Choose **Play** and submit one command with Send/Enter. History inspects prior
+4. Choose **Play** and submit one command with Send/Enter. History inspects prior
    observations without rewinding the interpreter; available commands use the
    latest live state. Canvas highlights reflect the selected observation while
    cards still describe the authored initial world.
@@ -273,7 +265,7 @@ copy. **Stop** discards it.
    does not start/reset an episode; choose **Compile / Start** to play the selected
    Goal. **Reload Goals** also refreshes the registry selectors. Registry access
    uses the same DataHub database connection as Goal selection.
-6. **Reset** and **Record** start a fresh environment episode bound to the currently
+5. **Reset** and **Record** start a fresh environment episode bound to the currently
    selected ConceptBlock Goal, including after browsing to another block. Record
    also begins recording commands. Successful Start/Reset/Record clears history,
    recording commands, and the pending command together, and rebuilds the initial
@@ -303,16 +295,15 @@ copy. **Stop** discards it.
    not launch model generation or export SFT episodes.
    **Save solution** independently replays them through the same evaluator and
    saves a witness only on verified success. Zero-command solutions are supported
-   when initial success holds. **Check saved** replays the matching saved witness
-   or verifies an imported unverified command list. Stale pairings are rejected.
+   when initial success holds. **Check saved** replays the matching saved witness.
+   Stale pairings are rejected.
    Replay never advances or resets the interactive episode.
 
 Episode records live in `models/games/episodes/*.grimepisode.json` (format
 `grim-episode`, version 1), separately from environments. Verified records contain
 Goal/source snapshot, environment content, commands, and the worker's witness
-identity. Imported records retain legacy commands with `verified: false` until
-successful replay. Atomic file replacement and bounded reads apply to these
-records as to world files. A solution is never an unqualified environment field.
+identity. Atomic file replacement and bounded reads apply to both episode
+records and world files.
 
 Stop or hiding/leaving World Lab cancels its worker. Requests remain single-flight
 with a 120-second timeout. Play supports 1000 commands and replay supports 0-1000.
@@ -402,7 +393,7 @@ is a single per-user snapshot, not a multi-process document library.
 - `ui/world_lab/ui_world_lab_view.*`: inspector, toolbar, and recovery.
 - `plugins/model_workspace_plugin/ui_training_panel.*`: World Lab registration, session tick, and Goal database callbacks.
 - `world_lab/world_tool_dispatch.hpp`: canonical provider verb selection, argument binding, and registry invocation.
-- `world_lab/world_goal.hpp`: Goal selection boundary, legacy conversion,
+- `world_lab/world_goal.hpp`: Goal selection boundary,
   bounded versioned episode-record reads, and safe record filenames.
 - `ui/world_lab/ui_world_session.*`: selection, immutable snapshots, Play lifecycle,
   separate witness persistence, and progress display.
@@ -411,11 +402,8 @@ is a single per-user snapshot, not a multi-process document library.
 - `scripts/textworld/world_worker.py`: questless compilation, typed-state adapter,
   transactional episode startup, command handling, and isolated replay.
 
-The JSON format is identified by `format: "grim-world"`. New environment-only
-files save as version 3. Version-1 and version-2 files remain readable; pending
-legacy challenge data saves as version 2 until explicitly converted, preventing
-silent loss. Version-3 files reject challenge/solution fields.
-Entities and
+The JSON format uses `format: "grim-world"` and a persistent `environment_id`.
+Goals live in ConceptBlocks and solutions live in episode records. Entities and
 passages use stable IDs; `spawn` references a room. Parent references represent
 containment. `editor.rooms` holds layout independently of passage directions and
 entity state. Validation rejects duplicate IDs, dangling references, invalid
@@ -423,10 +411,8 @@ holders, containment cycles, conflicting exits, missing layouts, and nonfinite o
 out-of-range positions. Files are limited to 16 MB, 10,000 entities and 20,000
 passages. This is structural validation, not proof that a puzzle is solvable.
 
-Version 2 introduced door fields and embedded challenge/solution metadata.
-Version 3 retains door fields but separates challenge data into ConceptBlock
-Goals and episode records. Deleting entities still cleans pending legacy
-references atomically. Model episodes run through the Phase2 controller;
+Deleting entities clears dangling door and key references atomically.
+Model episodes run through the Phase2 controller;
 curriculum generation remains pending. Importing arbitrary TextWorld games is
 not supported.
 
@@ -438,7 +424,7 @@ Run the host-only tests with the existing MSVC toolchain:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_ui_input_foundation.ps1 -WorldLab
 ```
 
-The suite covers Goal selection/import, legacy preservation, episode-record
+The suite covers Goal selection, world validation, episode-record
 persistence, round-trip and replacement saves, failed loads/saves, invalid
 worlds, cascading deletion, history, cancelled gestures, room creation through
 ports, object relocation, inspector creation/type selection, recovery, and tab
@@ -604,7 +590,7 @@ names and object containment are independent of navigation addresses. Renaming
 a parent updates descendant paths while preserving entity IDs. Deleting a room
 deletes its navigation subtree and contained objects; Undo restores it.
 
-Path worlds save as `grim-world` version 4, with a separate navigation tree:
+Path worlds save a separate `navigation` tree:
 
 ```json
 "navigation": {
@@ -620,9 +606,8 @@ Every room must occur exactly once; exactly one root has an empty segment.
 Nonroot segments contain 1–80 ASCII letters, digits, underscores or hyphens.
 Paths are case-sensitive, unique, and limited to 509 bytes (leaving room for
 `go ` in the command limit). Missing parents, cycles, and compass passages are
-rejected. Goals and episode recordings remain separate from version-4 worlds.
-Older version-1/2/3 compass files retain their existing semantics. Switching
-back to Compass removes address metadata in one undoable edit.
+rejected. Compass worlds use passages. Switching back to Compass removes
+address metadata in one undoable edit.
 
 Commands:
 

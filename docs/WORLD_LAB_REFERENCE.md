@@ -11,7 +11,7 @@ Physical navigation is the current pilot. The broader direction includes other
 navigation/action tasks, such as simulated UI workflows and problem solving.
 Generic hierarchical path navigation is also available, independently of any
 specific environment. See [the path navigation primitive](WORLD_LAB.md#path-navigation-primitive)
-for the version-4 schema, authoring workflow, command rules, and validation.
+for the schema, authoring workflow, command rules, and validation.
 Other simulated UI and problem-solving mechanics remain future work.
 
 ## Contents
@@ -36,7 +36,6 @@ Other simulated UI and problem-solving mechanics remain future work.
 4. Add objects using Inspect, or insert presets from Assets.
 5. Select the starting room and choose **Set player start**.
 6. Choose Goal, search/reload database Goals, then select a ConceptBlock snapshot.
-   Use Import legacy for old world-owned conditions.
 7. Choose Play → Compile / Start, then enter commands to test the challenge.
 8. Optionally Record a successful run and choose Save solution.
 9. Save the world to retain environment edits. Verified solutions save separately
@@ -69,7 +68,7 @@ space permits; shrinking the outer panel does not erase the preferred sizes.
 | Fit | Frames all rooms. |
 | Recover | Loads the per-user recovery snapshot and marks it unsaved. Save it to the intended world path. |
 | Inspect | Shows properties for the selected room, object, or passage. |
-| Goal | Searches/selects database Goals, imports legacy conditions, and displays verification progress. |
+| Goal | Searches and selects database Goals and displays verification progress. |
 | Play | Shows manual playtest controls and command history. |
 
 **Canvas interactions**
@@ -146,14 +145,6 @@ text and optional structured evidence are edited in DataHub. World Lab has no
 second editable condition list. The Goal view shows coverage, per-requirement
 results, and binding diagnostics. Missing evidence stays unverified.
 
-Legacy version-2 worlds can be converted using **Import legacy**. Existing typed
-conditions become criterion/constraint evidence in a new database ConceptBlock,
-and the original solution is archived separately as unverified. Successful
-persistence precedes one undoable clearing of the document's legacy metadata;
-failed persistence preserves it. Save the world afterward to persist version 3.
-Without explicit import, legacy conditions are inactive. They are never mixed
-with a selected database Goal.
-
 Supported predicates are `player_at` (room), `carrying` (portable object),
 `eaten` (food), `open`/`closed`/`locked` (container or named door), and
 `at`/`in`/`on` (portable object plus room/container/supporter). Unary checks reject
@@ -208,7 +199,7 @@ Custom action authoring and non-compass transitions remain future work.
 | Stop | Stops the worker and cancels the session/request. Compile again to resume play. |
 | Record | Starts fresh with the selected Goal, rebuilds the initial model input, then records subsequent commands. |
 | Save solution | Independently replays commands using the Goal evaluator and saves a matching episode witness on success. |
-| Check saved | Replays a matching episode witness or verifies imported legacy commands; never changes the live interpreter. |
+| Check saved | Replays a matching episode witness in an isolated interpreter. |
 | History | Displays an earlier observation; does not rewind gameplay. |
 
 Typical commands include `look`, `inventory`, `go east`, `open seed box`,
@@ -249,8 +240,8 @@ The canvas highlights the current room and changed objects. Its cards and object
 lists still represent the authored world. History selection can show highlights
 from an older observation; the next command always acts on the live state.
 
-Changing environment dynamics/content requires recompilation. Moving cards,
-renaming the document title, or changing legacy challenge metadata does not.
+Changing environment content or dynamics requires recompilation. The editor
+keeps card positions and the document title outside the compiled environment.
 Selecting another Goal requires a fresh episode, using the same compiled game. Leaving/hiding/minimizing World Lab stops its worker;
 visiting Assets therefore ends the play session too. Save the world before
 closing the application. A solution is a command list, not a transcript or model
@@ -337,7 +328,7 @@ stated otherwise. In this checkout that directory is `D:\G.R.I.M\resources`.
 
 | Data | Location / format |
 |---|---|
-| Games | `models/games/*.grimworld.json`; environment-only version 3 with persistent `environment_id`. Versions 1/2 load; unconverted legacy data remains version 2 on save. |
+| Games | `models/games/*.grimworld.json` stores the environment and its persistent `environment_id`. |
 | Environment registry | `models/games/environment_registry.json`; format `grim-environments`, version 1; maps ID to title and absolute UTF-8 world-file path. |
 | Episodes | `models/games/episodes/*.grimepisode.json`; format `grim-episode`, version 1; Goal/source snapshot, environment, commands, and optional verified witness. |
 | Room templates | `models/world_assets/rooms/*.grimasset.json`; format `grim-world-asset`, version 1. |
@@ -470,11 +461,11 @@ World selection → Asset.capture → independent asset draft → `.grimasset.js
 Asset.insert → one destination Editor transaction. The original game, library file,
 and inserted instance do not share mutable state.
 
-Version-3 world JSON stores `format`, `version`, `environment_id`, `title`, `spawn`, `next_id`,
-`entities`, `passages`, and `editor.rooms`. Entities retain `id`, `name`, `kind`,
+World JSON stores `format`, `environment_id`, `title`, `spawn`, `next_id`,
+`entities`, `passages`, and `editor.rooms`. Path worlds also store `navigation`.
+Entities retain `id`, `name`, `kind`,
 `parent`, `description`, and `state`; passages retain endpoints, direction, and
-door/key data. Version-2 challenge fields remain read-only conversion input and
-are preserved on save until explicitly imported. Version 3 rejects those fields.
+door/key data.
 Goal JSON lives in the ConceptBlock database. Episode records store selection,
 environment, commands, verified status, and optional witness identity.
 
@@ -482,9 +473,8 @@ Asset JSON stores `format`, `version`, `name`, `root`, and `entities`. IDs in an
 asset are local to that asset and must be remapped on insertion. The synthetic
 preview room is editor scaffolding, never part of an object template on disk.
 
-`environment_id` is additive for supported world versions. Older files without
-it receive a new ID in memory and are marked unsaved; explicit Save persists the
-ID and registers the path. Loading does not rewrite the source. New and Save copy
+`environment_id` is required in saved worlds. Saving registers the path.
+New and Save copy
 allocate independent IDs; regular edits and Save retain identity. Duplicate live
 files with the same ID are rejected. Recovery files retain ID without registration.
 
@@ -499,8 +489,8 @@ no fallback to a different world is allowed. World and registry writes are each
 atomic; registry failure after world save reports the partial save and retains
 the editor's pre-save state. Open the saved file and retry Save after repair.
 
-`gameJson()` excludes the persistent environment ID, editor coordinates, next-ID bookkeeping, document title,
-and all legacy challenge/solution fields, and uses version 3. Native compilation
+`gameJson()` excludes the persistent environment ID, editor coordinates,
+next-ID bookkeeping, and document title. Native compilation
 compatibility compares this environment representation. Episode compatibility
 also compares the selected frozen Goal snapshot.
 Keep that boundary accurate when adding fields: gameplay changes must invalidate
@@ -541,10 +531,7 @@ old sessions, while purely visual edits should not.
 | New tab/control | Registration, update/draw layout, focus/capture lifecycle, hide/minimize handling, host input tests. |
 | New worker operation | Client request lifecycle, worker protocol, structured error handling, timeout/cancel behavior, stale-world responses, integration tests. |
 
-New worlds save as version 3. Version-1/2 input remains supported; pending legacy
-challenge data saves as version 2 until explicit conversion prevents data loss.
-Asset format is separately versioned at 1. Do not silently reinterpret older files
-when changing semantics. Preserve user-authored games/assets and unrelated changes.
+Asset format is separately versioned at 1.
 
 The Phase2 controller runs model-driven gameplay for every selected course example. Training episode
 export, curriculum generation,

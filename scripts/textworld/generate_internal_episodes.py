@@ -31,8 +31,7 @@ def record_key(value):
 
 def game_document(document):
     return {key: value for key, value in document.items() if key not in {
-        "editor", "next_id", "objective", "solution", "win_conditions",
-        "fail_conditions", "title", "environment_id"}}
+        "editor", "next_id", "title", "environment_id"}}
 
 
 def state_key(state):

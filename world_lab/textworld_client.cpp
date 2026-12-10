@@ -416,9 +416,11 @@ struct TextWorldClient::Impl {
                         });
                     });
                     if (cancelled) throw std::runtime_error("TextWorld request cancelled");
+                    
                     const auto root = sandbox ? (directory / "profile" / "drives").u8string() : std::u8string{};
                     auto action = WorldToolDispatch::execute(command, requestId, observedEntities,
                         verb->provider.instance, mode, std::string(root.begin(), root.end()));
+
                     if (const auto effects = action.find("effects"); effects != action.end() &&
                             !(effects->is_array() && effects->empty())) {
                         // Keep the receipt even if the evaluator cannot confirm the effects.

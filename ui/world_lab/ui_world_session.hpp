@@ -23,7 +23,6 @@ public:
     void selectCourse(int index);
     void moveConceptBlock(int delta);
     int conceptBlockIndex() const { return blockIndex_; }
-    void importLegacyGoal();
     void setChallenge(bool value);
     void tickSession();
     void update(const InputState&,float,const PanelRect&);

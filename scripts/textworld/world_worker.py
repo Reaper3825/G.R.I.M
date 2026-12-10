@@ -56,12 +56,10 @@ def build_world(document):
     import textworld
 
     need(textworld.__version__ == "1.7.0", "World Lab requires TextWorld 1.7.0")
-    need(document.get("format") == "grim-world" and document.get("version") in (1, 2, 3, 4), "Unsupported world format")
+    need(document.get("format") == "grim-world", "Unsupported world format")
+    need(not any(field in document for field in ("objective", "solution", "win_conditions", "fail_conditions")),
+         "Worlds store Goals and solutions separately")
     navigation = PathNavigation(document)
-    need(document.get("version") != 4 or navigation.rooms, "Version-4 worlds require path navigation")
-    if navigation.rooms:
-        need(not any(field in document for field in ("objective", "solution", "win_conditions", "fail_conditions")),
-             "Path worlds store Goals and solutions separately")
     entities = document.get("entities", [])
     passages = document.get("passages", [])
     need(isinstance(entities, list) and 0 < len(entities) <= 1000, "Playable worlds support 1-1000 entities")
@@ -446,15 +444,13 @@ class Session:
             sources.update({p["id"]: {"kind": "door"} for p in document.get("passages", []) if p.get("door_name")})
             bindings = {ident: {"kind": sources[ident]["kind"], "symbol": (entity.id, entity.type)}
                         for ident, entity in mapping.items()}
-            # Goals travel separately; document-owned legacy endings are never applied.
+            # Bind the Goal supplied alongside the environment.
             bound = BoundGoal(request.get("goal"), request.get("source_id", ""), bindings)
             game_file = maker.compile(str(path))
             env_id = environment_identity(document)
             candidate, state, episode = self.candidate_episode(game_file, bound, env_id)
             warnings = (["Achievability unknown until a successful replay; manual playtest only."]
                         if episode.result["achievability"] == "unknown" else [])
-            if document.get("win_conditions") or document.get("fail_conditions"):
-                warnings.append("Legacy world conditions ignored. Import them as a ConceptBlock Goal explicitly.")
             if op == "validate":
                 candidate.close()
                 return {"validated": True, "warnings": warnings, "episode": episode.result}

@@ -175,7 +175,7 @@ void runUIPluginTests(const std::filesystem::path& directory) {
         live.submitCommand("go " + live.providerPath(provider->identity.instance));
         check(live.observation().at("resource_actions") == json::array({"ui.bring_to_front Settings", "ui.hide Settings",
               "ui.inspect Settings", "ui.show Settings"}), "Live did not offer bound panel verbs");
-        const json document{{"format", "grim-world"}, {"version", 3}, {"spawn", "room"},
+        const json document{{"format", "grim-world"}, {"spawn", "room"},
             {"entities", json::array({
                 {{"id", "room"}, {"name", "Room"}, {"kind", "room"}},
                 {{"id", "panel"}, {"name", "Settings console"}, {"kind", "object"}, {"parent", "room"},

@@ -12,7 +12,7 @@ from path_navigation import PathNavigation
 
 def path_world():
     rooms = [("root", "", ""), ("a", "root", "alpha"), ("b", "root", "beta"), ("c", "a", "child")]
-    return {"format": "grim-world", "version": 4, "spawn": "root", "passages": [],
+    return {"format": "grim-world", "spawn": "root", "passages": [],
             "entities": [{"id": ident, "kind": "room", "name": "Room " + ident, "parent": ""}
                          for ident, _, _ in rooms],
             "navigation": {"mode": "path", "rooms": [dict(id=ident, parent=parent, segment=segment)
@@ -45,7 +45,8 @@ class PathTests(unittest.TestCase):
             lambda d: d["navigation"]["rooms"][1].update(segment=".."),
             lambda d: d["navigation"]["rooms"][1].update(segment="a/b"),
             lambda d: d["navigation"]["rooms"][1].update(segment="café"),
-            lambda d: d.update(version=3),
+            lambda d: d["navigation"].update(mode="compass"),
+            lambda d: d.update(navigation=None),
             lambda d: d.update(passages=[{}]),
         ):
             document = copy.deepcopy(path_world())

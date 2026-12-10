@@ -13,14 +13,14 @@ ENTER_CHILD = "enter {r}"
 
 class PathNavigation:
     def __init__(self, document):
-        navigation = document.get("navigation")
         self.rooms = {}
         self.paths = {}
         self.by_path = {}
-        if navigation is None:
+        if "navigation" not in document:
             return
-        if document.get("version") != 4 or not isinstance(navigation, dict) or navigation.get("mode") != "path":
-            raise ValueError("Path navigation requires a version-4 path world")
+        navigation = document["navigation"]
+        if not isinstance(navigation, dict) or navigation.get("mode") != "path":
+            raise ValueError("Invalid path navigation")
         if document.get("passages"):
             raise ValueError("Path worlds cannot contain compass passages")
         entries = navigation.get("rooms")

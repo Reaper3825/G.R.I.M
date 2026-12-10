@@ -32,10 +32,10 @@ public:
         if(id.empty())throw std::runtime_error("Course has no environment assigned");
         for(auto entry:entries())if(entry.id==id) {
             if(!std::filesystem::is_regular_file(entry.path))throw std::runtime_error("Environment file missing for "+id+"; open its new location in World Lab or reassign the course");
-            const auto raw=loadJsonFile(entry.path);
-            if(!raw.contains("environment_id") || raw.at("environment_id")!=id)
+            const auto document=Document::parse(loadJsonFile(entry.path));
+            if(document.environmentId!=id)
                 throw std::runtime_error("Environment ID mismatch for "+id);
-            entry.title=Document::parse(raw).title;return entry;
+            entry.title=document.title;return entry;
         }
         throw std::runtime_error("Environment not registered: "+id);
     }
@@ -63,28 +63,21 @@ public:
     void checkDestination(const Document& document,const std::filesystem::path& path) const {
         document.validate();auto values=entries();merge(values,{document.environmentId,document.title,normalized(path)});
         if(std::filesystem::exists(path)) {
-            const auto raw=loadJsonFile(path);
-            (void)Document::parse(raw); // Never overwrite another kind of JSON file.
-            // Legacy files may receive their first ID on explicit save.
-            if(raw.contains("environment_id") && raw.at("environment_id")!=document.environmentId)
+            const auto existing=Document::parse(loadJsonFile(path));
+            if(existing.environmentId!=document.environmentId)
                 throw std::runtime_error("Destination belongs to another environment; choose a new file path");
         }
     }
     void registerFile(const std::filesystem::path& path) const {
-        const auto raw=loadJsonFile(path);
-        if(!raw.contains("environment_id"))throw std::runtime_error("Save this legacy world in World Lab to persist its environment ID first");
-        const auto document=Document::parse(raw);auto values=entries();
+        const auto document=Document::parse(loadJsonFile(path));auto values=entries();
         merge(values,{document.environmentId,document.title,normalized(path)});write(values);
     }
-    // Discover saved IDs without migrating legacy files. Batch validation avoids
-    // partially changing the index on malformed files or duplicate identities.
+    // Validate the batch before publishing the updated index.
     void indexDirectory() const {
         auto values=entries();const auto before=valuesJson(values);
         if(std::filesystem::exists(directory_))for(const auto& entry:std::filesystem::directory_iterator(directory_)) {
             if(!entry.is_regular_file() || !text(entry.path().filename()).ends_with(".grimworld.json"))continue;
-            const auto raw=loadJsonFile(entry.path());
-            if(!raw.contains("environment_id"))continue;
-            const auto document=Document::parse(raw);
+            const auto document=Document::parse(loadJsonFile(entry.path()));
             merge(values,{document.environmentId,document.title,normalized(entry.path())});
         }
         if(valuesJson(values)!=before)write(values);

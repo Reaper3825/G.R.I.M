@@ -87,8 +87,7 @@
       ]
     },
     "passages": [],
-    "spawn": "hub",
-    "version": 4
+    "spawn": "hub"
   },
   "format": "grim-episode",
   "selection": {

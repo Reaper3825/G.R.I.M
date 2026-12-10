@@ -77,11 +77,10 @@ void runWorldAssetTests() {
     source.find(box)->openProvider="tool_catalog";
     const auto key=source.addObject(box,"key");source.find(key)->name="brass key";
     const auto other=source.addRoom(400,80);source.connect(room,other,"east");
-    source.winConditions.push_back({"carrying",key,""});
     const auto original=source.json();
     auto roomAsset=Asset::capture(source,room,"Garden shed");
     auto objectAsset=Asset::capture(source,box,"Seed box");
-    check(roomAsset.entities.size()==3 && roomAsset.preview().passages.empty() && roomAsset.preview().winConditions.empty(),"Room asset copied external game data");
+    check(roomAsset.entities.size()==3 && roomAsset.preview().passages.empty(),"Room asset copied external game passages");
     check(objectAsset.entities.size()==2 && objectAsset.entities.front().parent.empty(),"Object asset lost contents or kept external parent");
     check(Asset::parse(objectAsset.json()).json()==objectAsset.json(),"Asset round trip changed data");
     check(Asset::parse(objectAsset.json()).preview().find(box)->openProvider=="tool_catalog",

@@ -40,10 +40,35 @@ void runTextWorldClientTests(){
     };
     const auto sessionsBefore=sessions();
     Editor example;
-    example.load(std::filesystem::path(__FILE__).parent_path().parent_path()/"examples/world_lab/locked_door.grimworld.json");
+    std::string hall, key, apple;
+    example.change([&](Document& world) {
+        auto* workshop = world.find(world.spawn);
+        workshop->name = "Workshop";
+        workshop->description = "A quiet workshop with a toolbox.";
+        hall = world.addRoom(440, 80);
+        world.find(hall)->name = "Hall";
+        const auto toolbox = world.addObject(world.spawn, "container");
+        world.find(toolbox)->name = "toolbox";
+        world.find(toolbox)->state = "closed";
+        key = world.addObject(toolbox, "key");
+        world.find(key)->name = "brass key";
+        apple = world.addObject(world.spawn, "food");
+        world.find(apple)->name = "apple";
+        world.connect(world.spawn, hall, "east");
+        auto& passage = world.passages.back();
+        passage.doorName = "oak door";
+        passage.doorState = "locked";
+        passage.key = key;
+    });
     const Document d=example.document();
-    auto selection=legacyGoal(d);
-    selection["prompt"]="Find the brass key and carry it through the oak door.";
+    const GRIM::ConceptBlockGoal goal{
+        "Carry the brass key to the hall.",
+        {{"Reach the hall.", GRIM::EvidenceCondition{"player_at", hall, ""}},
+         {"Carry the brass key.", GRIM::EvidenceCondition{"carrying", key, ""}}},
+        {{"Leave the apple uneaten.", GRIM::EvidenceCondition{"eaten", apple, ""}}}
+    };
+    const nlohmann::json selection{{"source_id","workshop-delivery-test"},
+        {"prompt","Find the brass key and carry it through the oak door."},{"goal",GRIM::goalToJson(goal)}};
     TextWorldClient client;
     auto start=request(client,{{"op","compile"},{"document",d.gameJson()},
         {"source_id",selection.at("source_id")},{"goal",selection.at("goal")}});
@@ -64,14 +89,13 @@ void runTextWorldClientTests(){
     check(request(client,{{"op","compile"},{"document",d.gameJson()}}).contains("state"),"Client did not restart after cancellation");
     client.stop();wait(client);
     // Drive the actual play controls with routed input and the installed worker.
-    example.change([](Document& world){world.solution.clear();});
     const auto records=std::filesystem::temp_directory_path()/("grim-episode-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     UIWorldSession panel(example,records);
     std::ifstream configFile(std::filesystem::path(__FILE__).parent_path().parent_path()/"ai_config.json");
     nlohmann::json config;configFile>>config;
     const auto definitions=config.at("training").at("config").at("concept_spans").get<GRIM::NamedConceptSpanDefinitions>();
     bool failObservation=false;
-    panel.setGoalAccess({{}, {}, {}, {},[&](const nlohmann::json& supplied){
+    panel.setGoalAccess({{}, {}, {},[&](const nlohmann::json& supplied){
         if(failObservation && supplied.contains("environment_context"))throw std::runtime_error("Injected observation rendering failure");
         return GRIM::SpanText::renderInput(supplied,definitions);
     }, [](std::string text) {
@@ -188,7 +212,7 @@ void runTextWorldClientTests(){
           renderedTestText.find("Host receipt (private)")==std::string::npos,"Trajectory view mixed private host details into model text");
     check(panel.historyIndex()==static_cast<int>(terminalCount)-1 && panel.historyModelText(terminalCount-1)==terminalPreview,
           "Host-details inspection changed the trajectory or selection");
-    click(130,86);ready();check(example.document().solution.empty(),"Solution leaked back into environment document");
+    click(130,86);ready();check(example.document().gameJson()==d.gameJson(),"Solution changed the compiled environment");
     check(std::filesystem::is_directory(records),"Play panel did not save an episode record");
     const auto recordFile=std::filesystem::directory_iterator(records)->path();
     const auto record=readEpisodeRecord(recordFile);
@@ -223,8 +247,8 @@ void runTextWorldClientTests(){
     check(!panel.busy() && panel.historyEntries().empty() && panel.status()=="Start the selected Goal first",
           "Reselecting the active Goal allowed continuation without fresh history");
     click(180,48);ready();
-    example.change([](Document& world){world.objective="A changed objective.";});frame({});
-    click(180,48);ready();check(panel.status()=="Ready for a command.","Legacy metadata incorrectly invalidated environment compilation");
+    example.change([](Document& world){world.title="Renamed workshop.";});frame({});
+    click(180,48);ready();check(panel.status()=="Ready for a command.","Editor title incorrectly invalidated environment compilation");
     const auto originalDescription=example.document().find(example.document().spawn)->description;
     example.change([](Document& world){world.find(world.spawn)->description="Changed environment description.";});frame({});
     click(180,48);check(panel.status()=="Compile & Play the current world first","Play panel reused a stale compiled world");

@@ -66,7 +66,6 @@ UIWorldSession::UIWorldSession(Editor& editor,std::filesystem::path recordsDirec
     actions_.onPrepare=[this](const auto& command){if(!catalogCompatible_)throw std::runtime_error("Action catalog changed; refresh the bundled catalog first");prepareCommand(command);};
     auto goalButton=[&](const auto& name,std::function<void()> fn){challengeButtons_.push_back(std::make_unique<UIButton>(name,[this,fn]{report(fn);}));};
     goalButton("Reload Goals",[this]{if(access_.registry)reloadRegistry();reloadGoals();});
-    goalButton("Import legacy",[this]{importLegacyGoal();});
     const auto compileOrStart=[this]{
         const bool restart = currentGame() && mode_==GRIM::MMO::ToolExecutionMode::Production;
         request(restart?"start_episode":"compile");
@@ -183,23 +182,6 @@ void UIWorldSession::refreshGoalChoices(){
     }
     goals_->collapse();goals_->setItems(labels);goals_->setSelectedIndex(selected);
 }
-void UIWorldSession::importLegacyGoal(){
-    if(client_.busy())throw std::runtime_error("Wait for the current request before importing");
-    if(!hasLegacyChallenge(editor_.document()))throw std::runtime_error("This world has no legacy challenge to import");
-    if(!access_.import)throw std::runtime_error("ConceptBlock database import is unavailable");
-    const auto selection=legacyGoal(editor_.document());
-    const auto record=nlohmann::json{{"format","grim-episode"},{"version",1},{"selection",selection},
-        {"environment",editor_.document().gameJson()},{"commands",editor_.document().solution},{"verified",false}};
-    std::filesystem::create_directories(recordsDirectory_);
-    // Preserve the old solution before clearing any document metadata. Both
-    // writes are idempotent; a failed database save leaves the legacy world intact.
-    saveJsonFile(recordsDirectory_/("legacy-"+recordKey(selection.at("source_id"))+".grimepisode.json"),record);
-    access_.import(selection);
-    editor_.change([](Document& d){d.objective.clear();d.winConditions.clear();d.failConditions.clear();d.solution.clear();});
-    goalSearch_.setText(selection.at("source_id").get<std::string>());
-    reloadGoals();selectGoal(selection);refresh();
-    message_="Imported ConceptBlock Goal and archived solution. Save the world to persist its environment-only format.";
-}
 void UIWorldSession::clearHistory(){
     ++previewRevision_;
     historyEntries_.clear();trajectory_.clear();pendingExecute_.clear();historyIndex_=-1;
@@ -278,9 +260,7 @@ void UIWorldSession::request(const std::string& op){report([&]{
     }
     if(op=="check_saved"){
         request["op"]="verify_solution";
-        const auto saved=recordPath();
-        const auto legacy=recordsDirectory_/("legacy-"+recordKey(selected_.at("source_id"))+".grimepisode.json");
-        const auto record=readEpisodeRecord(std::filesystem::exists(saved)?saved:legacy);
+        const auto record=readEpisodeRecord(recordPath());
         auto recordSelection=record.at("selection");recordSelection.erase("name");recordSelection.erase("prompt");
         auto activeBinding=active_;activeBinding.erase("prompt");
         if(record.at("environment")!=compiled_ || recordSelection!=activeBinding)throw std::runtime_error("Saved solution is stale for this environment or Goal");
@@ -445,8 +425,8 @@ void UIWorldSession::layout(const PanelRect& area){
     place(*courses_,x,area.origin.y+72,std::max(80.f,w-144));
     place(*previousBlock_,x+w-136,area.origin.y+72,64);place(*nextBlock_,x+w-64,area.origin.y+72,64);
     place(goalSearch_,x,y+38,w);place(*goals_,x,y+74,w);
-    place(*challengeButtons_[0],x,y+110,130);place(*challengeButtons_[1],x+138,y+110,130);
-    place(*challengeButtons_[2],x,y+146,140);place(*challengeButtons_[3],x+148,y+146,140);
+    place(*challengeButtons_[0],x,y+110,130);
+    place(*challengeButtons_[1],x,y+146,140);place(*challengeButtons_[2],x+148,y+146,140);
     place(*playButtons_[0],x,y+36,140);place(*playButtons_[1],x+148,y+36,70);place(*playButtons_[2],x+226,y+36,65);
     place(*playButtons_[3],x,y+74,75);place(*playButtons_[4],x+83,y+74,115);place(*playButtons_[6],x+206,y+74,100);
     place(*history_,x,y+114,std::max(80.f,w-116));place(*historyView_,x+w-108,y+114,108);place(command_,x,y+154,std::max(80.f,w-74));place(*playButtons_[5],x+w-66,y+154,66);
@@ -522,7 +502,6 @@ void UIWorldSession::draw(OverlayRenderer& r,const PanelRect& area){
             for(const auto& c:goal.at("success_criteria"))text+="Success: "+c.at("criterion").get<std::string>()+"\n";
             for(const auto& c:goal.at("constraints"))text+="Constraint: "+c.at("constraint").get<std::string>()+"\n";
         }else text+=selected_.at("source_id").get<std::string>().empty()?"Sandbox exploration; no automatic Goal success.\n":"This ConceptBlock has no Goal; no automatic Goal success.\n";
-        if(hasLegacyChallenge(editor_.document()))text+="\nLegacy conditions are inactive. Import legacy to create a database Goal.\n";
         if(currentEpisode() && episode_.is_object()){
             text+="\nCoverage: "+episode_.value("coverage",std::string{})+" / achievability: "+episode_.value("achievability",std::string{})+"\n";
             for(const auto& check:episode_.at("requirements")){

@@ -1,8 +1,8 @@
 # Goal-driven TextWorld episodes — implementation scope
 
 Status: implemented for manual Play and independent solution replay. Goal binding,
-controller termination, protocol-2 worker operations, database selection/import,
-version-3 environment documents, and separate version-1 episode records are in
+controller termination, worker operations, database selection, environment
+documents, and separate version-1 episode records are in
 place. The [World Lab guide](WORLD_LAB.md) documents current usage. The separate
 Phase2 single-Goal controller now dispatches Execute commands, grades Answer submissions, and inserts permitted
 feedback. Its outer loop now runs all selected course examples, resetting each to
@@ -143,15 +143,8 @@ Goal changes invalidate the active episode and saved verification for that Goal.
 Layout changes invalidate neither. Update Play completion, Reset, Record, and
 history handling to consume episode-controller status.
 
-Old version-2 world files retain their structured win/fail conditions only as
-legacy import input. Provide an explicit conversion that creates a ConceptBlock
-Goal using those existing conditions as evidence, with deterministic readable
-requirement text; do not infer checks from objective prose. Keep the original
-file intact until conversion/save succeeds. The reusable world representation
-then excludes challenge conditions and solution commands. Preserve converted
-challenge/solution data in separate Goal/assignment records, with a versioned
-serialization and rollback-safe saves. A database-selected Goal must never be
-combined implicitly with legacy conditions.
+The reusable world representation stores environment state. ConceptBlocks own
+Goal requirements and evidence. Episode records own solution commands.
 
 ### 5. Move solution verification onto the same evaluator
 
@@ -181,8 +174,8 @@ Also cover every supported predicate and invalid type/reference/arity; doors
 versus doorless passages; an ineffective command; simultaneous success checks;
 any-failure behavior; initial success/failure; failure precedence; missing
 evidence; empty/sandbox Goals; rejected post-terminal commands; reset; frozen
-snapshots; failed candidate preservation; stale witness rejection; independent
-replay; and legacy import preservation. Confirm that attaching evidence never
+snapshots; failed candidate preservation; stale witness rejection; and independent
+replay. Confirm that attaching evidence never
 changes initial world facts.
 
 Binding validity is not achievability. This phase may report achievable only
@@ -203,7 +196,7 @@ manual integration from the separate model controller and pending reachability w
 Environment foundation status: implemented. World documents persist independent
 IDs; `environment_registry.json` maps IDs to validated files; World Lab saves/opens
 register locations; DataHub offers course Environment assignment and discovery
-refresh. Explicit Save persists legacy IDs; Save copy creates a new identity.
+refresh. Save copy creates a new identity.
 Missing files, mismatches, duplicates, and malformed registries produce errors.
 See [assignment and resolution](WORLD_LAB.md#assign-and-resolve-an-environment).
 The remaining work separates selected-assignment authoring from the overall

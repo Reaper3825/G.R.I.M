@@ -55,6 +55,6 @@ def profile_world(profile):
             entity["parent"] = parent
         entities.append(entity)
 
-    return {"format": "grim-world", "version": 4, "spawn": "profile",
+    return {"format": "grim-world", "spawn": "profile",
             "entities": entities, "passages": [],
             "navigation": {"mode": "path", "rooms": rooms}}
