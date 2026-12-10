@@ -8,7 +8,7 @@
 #include "ui/primitives/ui_dropdown.hpp"
 #include "ui/primitives/ui_scrollbox.hpp"
 #include "ui_world_session.hpp"
-#include "world_asset.hpp"
+#include "world_lab/world_asset.hpp"
 #include "ui_world_actions.hpp"
 #include "ui_world_asset_browser.hpp"
 #include "ui/primitives/ui_split_pane.hpp"
@@ -21,6 +21,7 @@ public:
     GRIM_HOST_API ~UIWorldLabView();
     const GRIM::WorldLab::Document& document() const { return editor_.document(); }
     GRIM_HOST_API void update(const InputState&, float dt, const PanelRect&, uint64_t panel);
+    GRIM_HOST_API void tickSessions();
     GRIM_HOST_API void draw(OverlayRenderer&, const PanelRect&);
     GRIM_HOST_API void hide();
     GRIM_HOST_API void setGoalAccess(GRIM::WorldLab::GoalAccess access);

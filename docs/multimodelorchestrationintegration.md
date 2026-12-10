@@ -62,7 +62,7 @@ assumptions in earlier plan revisions.
 
 ## Action boundary: commands and plugin system (body validates, then invokes)
 
-The model does **not** output a raw command or a custom action JSON. The body’s **commands** and **plugin system** are the hook: semantic intent from grim-text must resolve to either a **ToolRegistry-backed tool selection** or a structured **tool-gap proposal**. If a tool is selected, the body pins the matching registry entry/version and uses that allowlisted tool surface as the only legal execution path. **No action JSON** — registry-backed commands and plugins **are** the action interface.
+The model does **not** output a raw command or a custom action JSON. The body’s **commands** and **plugin system** are the hook: semantic intent from grim-text must resolve to either a **ToolRegistry-backed tool selection** or a structured **tool-gap proposal**. If a tool is selected, the body selects the registered handler and uses that allowlisted tool surface as the only legal execution path. **No action JSON** — registry-backed commands and plugins **are** the action interface.
 
 Each command/plugin has its own signature, args, and (where applicable) sandbox/risk policy; the body enforces those before invocation.
 
@@ -932,7 +932,7 @@ Source-verified boundaries; this is not runtime/build certification.
 ## Remaining integration gaps (do not recreate implemented foundations)
 
 - **Enforced routing:** current direct backend paths do not meet the universal single-path target; make any future cutover explicit rather than reviving deleted routing helpers.
-- **Model-selected actions:** use existing registry revision/provider checks and caller-owned policy/Training Wheels; verify the entire selection-to-invocation path, not historical `ai_interpret()` wiring.
+- **Model-selected actions:** use existing registry and provider checks and caller-owned policy/Training Wheels; verify the entire selection-to-invocation path, not historical `ai_interpret()` wiring.
 - **Rolling personalization:** tokenizer-measured retirement, immutable boundary/candidate manifests, durable queue, bounded training/evaluation, inference artifact export/publication, adapter identity health, and coordinated reload remain future.
 - **RL optimization:** scheduled environment interaction is implemented, but policy/reference replay, retries, group loss/backward/update, and EMA/receipt publication are not.
 - **There is no guarded tool-creation pipeline yet.** The repo can hot-load DLL plugins, but it does not yet have a body-owned ToolSpec → scaffold → build → load flow for user-approved tool creation.

@@ -1,7 +1,7 @@
 #include "core/plugin_manager.hpp"
-#include "ui/world_lab/live_world_session.hpp"
+#include "world_lab/live_world_session.hpp"
 #ifdef GRIM_SANDBOX_TEXTWORLD_TESTS
-#include "ui/world_lab/textworld_client.hpp"
+#include "world_lab/textworld_client.hpp"
 #endif
 #include <chrono>
 #include <filesystem>

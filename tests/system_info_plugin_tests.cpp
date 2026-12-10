@@ -4,7 +4,7 @@
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/HardwareInventoryJson.hpp"
 #include "commands/command_result.hpp"
-#include "ui/world_lab/live_world_session.hpp"
+#include "world_lab/live_world_session.hpp"
 #include <chrono>
 #include <filesystem>
 #include <iostream>

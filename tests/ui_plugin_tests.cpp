@@ -1,10 +1,10 @@
 #ifndef GRIM_NATIVE_UI_TEST_HOST
 #include "plugin_batch_fixture.hpp"
-#include "ui/world_lab/live_world_session.hpp"
-#include "ui/world_lab/world_observation.hpp"
-#include "ui/world_lab/world_tool_dispatch.hpp"
+#include "world_lab/live_world_session.hpp"
+#include "world_lab/world_observation.hpp"
+#include "world_lab/world_tool_dispatch.hpp"
 #ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
-#include "ui/world_lab/textworld_client.hpp"
+#include "world_lab/textworld_client.hpp"
 #include <thread>
 #endif
 #include "core/plugin_manager.hpp"
@@ -153,7 +153,7 @@ void runUIPluginTests(const std::filesystem::path& directory) {
     auto listed = invoke("ui.poll", nlohmann::json{{"request_id", listing.at("request_id")}}.dump());
     check(listed.at("result").at("panels")[0].at("panel_id") == "settings", "UI discovery result was lost");
     completeOnSubmit = true;
-    const auto modelList = GRIM::WorldLab::WorldToolDispatch::execute("ui.list", 1, registry.version());
+    const auto modelList = GRIM::WorldLab::WorldToolDispatch::execute("ui.list", 1);
     completeOnSubmit = false;
     const auto modelPanels = nlohmann::json::parse(modelList.at("feedback").get<std::string>());
     check(modelList.at("status") == "completed" && modelPanels.at("panels")[0].at("panel_id") == "settings" &&
@@ -186,11 +186,11 @@ void runUIPluginTests(const std::filesystem::path& directory) {
         completeOnSubmit = true;
         for (const auto* command : {"ui.inspect Settings console", "ui.bring_to_front Settings console",
                                     "ui.hide Settings console", "ui.show Settings console"})
-            check(WorldToolDispatch::execute(command, 1, registry.version(), entities).at("status") == "completed",
+            check(WorldToolDispatch::execute(command, 1, entities).at("status") == "completed",
                   "Panel verb did not invoke the guarded UI handler");
         entities.front().runtime_id = 41;
         for (const auto* command : {"ui.inspect Settings console", "ui.bring_to_front Settings console"})
-            check(WorldToolDispatch::execute(command, 1, registry.version(), entities).at("status") == "failed",
+            check(WorldToolDispatch::execute(command, 1, entities).at("status") == "failed",
                   "Panel operation accepted a stale runtime identity");
 #ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
         TextWorldClient client;

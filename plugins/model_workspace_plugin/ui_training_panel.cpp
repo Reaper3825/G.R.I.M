@@ -5,6 +5,7 @@
 #include "world_lab/ui_world_assets_view.hpp"
 #include "training_panel/ui_training_tools_view.hpp"
 #include "resources.hpp"
+#include <stdexcept>
 
 using namespace GRIMText;
 using namespace UITheme;
@@ -14,7 +15,7 @@ using namespace UITrainingPanelDetail;
 // Constructor
 // ============================================================
 
-UITrainingPanel::UITrainingPanel()
+UITrainingPanel::UITrainingPanel(const grim::PluginHost& api)
     : UIPanel("GRIM-text Training Control", true, "training_control", false)
 {
     position = { 200, 80 };
@@ -246,6 +247,10 @@ UITrainingPanel::UITrainingPanel()
     tokenizerScrollBox_ = std::make_shared<UIScrollBox>();
     tokenizerScrollBox_->setSize(600.0f, 300.0f);
     setVisible(false);
+    if (api->subscribe_system_tick(api.instance(), [](double, double, void* context) {
+            static_cast<UIWorldLabView*>(context)->tickSessions();
+        }, worldLab_.get()) != GRIM_OK)
+        throw std::runtime_error("Could not schedule World Lab session updates");
 }
 
 UITrainingPanel::~UITrainingPanel() {

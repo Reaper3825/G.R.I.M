@@ -3,7 +3,7 @@
 #include "DataCollection/dataset_catalog.hpp"
 #include "DataCollection/dataset_creation_service.hpp"
 #include "DataCollection/pipeline/pipeline_orchestrator.hpp"
-#include "ui/world_lab/environment_registry.hpp"
+#include "world_lab/environment_registry.hpp"
 
 namespace GRIM::UI::DataHub {
 struct Statistics {

@@ -1,4 +1,4 @@
-#include "ui/world_lab/world_asset.hpp"
+#include "world_lab/world_asset.hpp"
 #include "ui/world_lab/ui_world_assets_view.hpp"
 #include "ui/world_lab/ui_world_lab_view.hpp"
 #include "ui/input/ui_input_router.hpp"

@@ -1,4 +1,4 @@
-#include "ui/world_lab/environment_registry.hpp"
+#include "world_lab/environment_registry.hpp"
 #include <iostream>
 int main(int argc,char** argv) {
     try {

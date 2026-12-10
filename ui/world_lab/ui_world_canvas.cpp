@@ -1,5 +1,5 @@
 #include "ui_world_canvas.hpp"
-#include "world_card_layout.hpp"
+#include "world_lab/world_card_layout.hpp"
 #include "core/input_parser.hpp"
 #include "ui/overlay_renderer.hpp"
 #include <algorithm>

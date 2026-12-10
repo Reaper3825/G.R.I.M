@@ -14,8 +14,8 @@
 #include "MMO/Core/HardwareInventory.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "resources/models/GRIM-text/Shared/Environment/EnvironmentInput.hpp"
-#include "ui/world_lab/live_world_session.hpp"
-#include "ui/world_lab/world_observation.hpp"
+#include "world_lab/live_world_session.hpp"
+#include "world_lab/world_observation.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -33,13 +33,6 @@ void notifyPopupActivity() {}
 void showPopup() {}
 std::vector<std::string> pluginNotifications;
 void publishPluginNotification(const std::string& title,const std::string& message) { pluginNotifications.push_back(title+": "+message); }
-std::string normalizeWord(const std::string& word) { return word; }
-namespace GRIMInput {
-std::pair<std::string, std::string> parseInput(const std::string& text) {
-    const auto space = text.find(' ');
-    return {text.substr(0, space), space == std::string::npos ? "" : text.substr(space + 1)};
-}
-}
 
 namespace {
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
@@ -130,8 +123,8 @@ void testWorldVerbArguments() {
         });
 
     auto& registry = ToolRegistry::instance();
-    const auto invoke = [&](const std::string& command) {
-        return WorldToolDispatch::execute(command, 1, registry.version());
+    const auto invoke = [](const std::string& command) {
+        return WorldToolDispatch::execute(command, 1);
     };
     const auto arguments = [&](const std::string& command) {
         const auto result = invoke(command);

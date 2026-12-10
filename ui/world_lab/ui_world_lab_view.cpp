@@ -1,5 +1,5 @@
 #include "ui_world_lab_view.hpp"
-#include "environment_registry.hpp"
+#include "world_lab/environment_registry.hpp"
 #include "ui/overlay_renderer.hpp"
 #include "core/input_parser.hpp"
 #include <algorithm>
@@ -163,7 +163,6 @@ void UIWorldLabView::act(const std::function<void()>& action) {
 }
 bool UIWorldLabView::apply() {
     try {
-        if(session_ && !session_->apply())return false;
         const auto id=canvas_.selected;
         editor_.change([&](Document& d){
             d.title=title_.getText();
@@ -314,9 +313,13 @@ void UIWorldLabView::autosave() {
     std::filesystem::create_directories(recoveryPath_.parent_path());
     auto copy=editor_;copy.save(recoveryPath_);recoveredSnapshot_=snapshot;
 }
+void UIWorldLabView::tickSessions() {
+    session_->tickSession();
+    if (liveWorld_) liveWorld_->tickSession();
+}
+
 void UIWorldLabView::update(const InputState& input,float dt,const PanelRect& content,uint64_t panel) {
     if(liveWorldVisible_){liveWorld_->update(input,dt,content,panel);return;}
-    if(liveWorld_)liveWorld_->tickSession();
     layout(content);canvas_.setPanelID(panel);
     const auto clipped=input.clipped(content.origin,content.size);
     librarySplit_.setPanelID(panel);inspectorSplit_.setPanelID(panel);
@@ -373,7 +376,7 @@ void UIWorldLabView::draw(OverlayRenderer& r,const PanelRect& content) {
     liveButton_->drawOverlay(r,{});
     games_->drawOverlay(r,{});path_.drawOverlay(r,{});title_.drawOverlay(r,{});
     const auto& d=editor_.document();
-    bool pending=title_.getText()!=d.title || session_->hasPendingEdits() || (d.find(canvas_.selected) && (name_.getText()!=d.find(canvas_.selected)->name || description_.getText()!=d.find(canvas_.selected)->description));
+    bool pending=title_.getText()!=d.title || (d.find(canvas_.selected) && (name_.getText()!=d.find(canvas_.selected)->name || description_.getText()!=d.find(canvas_.selected)->description));
     if(roomPath_.isVisible())pending|=roomPath_.getText()!=d.roomPath(canvas_.selected);
     for(const auto& p:d.passages)if(p.id==canvas_.selected){
         const int key=doorKey_->getSelectedIndex();

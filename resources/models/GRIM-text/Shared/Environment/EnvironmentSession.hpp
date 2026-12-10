@@ -2,8 +2,8 @@
 
 #include "../DataLoader/ConceptBlockCorpusReader.hpp"
 #include "../Episode/TaskEpisode.hpp"
-#include "../../../../../ui/world_lab/textworld_client.hpp"
-#include "../../../../../ui/world_lab/world_document.hpp"
+#include "world_lab/textworld_client.hpp"
+#include "world_lab/world_document.hpp"
 
 #include <memory>
 

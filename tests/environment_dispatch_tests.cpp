@@ -3,7 +3,7 @@
 #include "resources/models/GRIM-text/Shared/Environment/EnvironmentBoundary.hpp"
 #include "resources/models/GRIM-text/Shared/ConceptBlock/SpanTextRenderer.hpp"
 #include "resources/models/GRIM-text/Shared/UnigramByte/TokenLayout.hpp"
-#include "ui/world_lab/environment_registry.hpp"
+#include "world_lab/environment_registry.hpp"
 #include <cassert>
 #include <chrono>
 #include <deque>

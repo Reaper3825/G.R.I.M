@@ -14,7 +14,7 @@ There are 21 commands in total. No Define/Update phases are manufactured.
   not a filesystem access control.
 - `host_fixture.json` explicitly supplies an empty model-tool registry. Native
   catalog opening produces a provider request; its feedback is resolved using
-  the empty-registry branch of `ui/world_lab/world_observation.hpp`. This is a
+  the empty-registry branch of `world_lab/world_observation.hpp`. This is a
   fixture response, not a recording of the currently running host registry.
 - `manifest.json` records example identities, counts, and integration status.
 

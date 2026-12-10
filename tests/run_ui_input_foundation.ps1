@@ -32,14 +32,14 @@ if ($DataHub) {
     $sources += 'tests/data_hub_panel_tests.cpp', 'tests/data_hub_host_stubs.cpp', 'ui/data_hub_services.cpp', 'ui/primitives/ui_action_menu.cpp'
     $sources += 'DataCollection/dataset_stream.cpp', 'DataCollection/dataset_catalog.cpp', 'DataCollection/dataset_target.cpp', 'DataCollection/dataset_creation_service.cpp', 'DataCollection/concept_generator.cpp', 'DataCollection/io/dataset_io_json.cpp', 'DataCollection/io/concept_block_io_flatbuffer.cpp'
     if (-not $ModelWorkspace) { $sources += 'MMO/Core/Registries/ModelRegistry.cpp', 'ui/primitives/ui_progress_bar.cpp' }
-    if (-not ($WorldLab -or $TextWorld)) { $sources += 'ui/world_lab/world_document.cpp' }
+    if (-not ($WorldLab -or $TextWorld)) { $sources += 'world_lab/world_document.cpp' }
 }
 if ($WorldLab -or $TextWorld) {
-    $sources += 'ui/world_lab/world_actions.cpp', 'ui/world_lab/ui_world_actions.cpp'
+    $sources += 'world_lab/world_actions.cpp', 'ui/world_lab/ui_world_actions.cpp'
     $sources += 'resources/models/GRIM-text/Shared/Environment/EnvironmentInput.cpp', 'resources/models/GRIM-text/Shared/Environment/EnvironmentSession.cpp'
-    $sources += 'ui/world_lab/world_asset.cpp', 'ui/world_lab/ui_world_assets_view.cpp', 'ui/world_lab/world_document.cpp', 'ui/world_lab/ui_world_canvas.cpp', 'ui/world_lab/ui_world_lab_view.cpp', 'ui/world_lab/ui_world_session.cpp', 'ui/world_lab/textworld_client.cpp', 'tests/world_lab_tests.cpp', 'tests/world_asset_tests.cpp'
+    $sources += 'world_lab/world_asset.cpp', 'ui/world_lab/ui_world_assets_view.cpp', 'world_lab/world_document.cpp', 'ui/world_lab/ui_world_canvas.cpp', 'ui/world_lab/ui_world_lab_view.cpp', 'ui/world_lab/ui_world_session.cpp', 'world_lab/textworld_client.cpp', 'tests/world_lab_tests.cpp', 'tests/world_asset_tests.cpp'
     $arguments += '/DGRIM_WORLD_LAB_TESTS'
-    $sources += 'tests/live_world_ui_tests.cpp', 'ui/primitives/ui_grid.cpp', 'ui/world_lab/live_world_model.cpp'
+    $sources += 'tests/live_world_ui_tests.cpp', 'ui/primitives/ui_grid.cpp', 'world_lab/live_world_model.cpp'
 }
 if ($TextWorld) {
     $sources += 'tests/world_lab_client_tests.cpp'

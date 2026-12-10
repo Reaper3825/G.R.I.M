@@ -20,6 +20,10 @@ uses the provider instance as its update ID. Retirement clears that instance's
 tools and resources. Its room and the player's location stay in place. A provider
 loaded after startup has no room in the current session.
 
+The model workspace schedules session updates on the system tick, including
+when the panel is hidden. Hiding stops new model turns. The session records
+the outcome of an accepted provider action when it settles.
+
 ## Start with a course Goal
 
 Choose a course and Goal, then select **Start Goal**. The session returns to
@@ -78,7 +82,7 @@ Play resolves native game actions in TextWorld. Both submit normalized commands
 and use the shared registry dispatcher for provider tools.
 
 The room paths use readable provider names, with a trailing `Plugin` label
-omitted and a numeric suffix added for path collisions. Use `go /UI` to enter a
+omitted and a numeric suffix added for path collisions. Use `go /UI` or `enter UI` to enter a
 room and `back` to return to the hub before entering another room. Clicking a
 room previews its resources. **Available actions** lists navigation, inspection,
 and resource commands for the current location. Type a command in the field

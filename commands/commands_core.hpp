@@ -15,16 +15,7 @@ extern std::filesystem::path g_currentDir;
 // Core functions
 // ====================================================
 
-// Parse user input into (command, argument)
-std::pair<std::string, std::string> parseInput(const std::string& input);
-
 // Process raw model input and return the response to the owning surface.
 CommandResult handleCommand(const std::string& line);
 GRIM_HOST_API CommandResult handleCommand(const std::string& line, const std::string& session_id,
                             std::optional<GRIM::ReasoningState> reasoning_state = std::nullopt);
-
-// ====================================================
-// NLP normalization helpers
-// ====================================================
-std::string normalizeWord(const std::string& word);
-std::string normalizeLine(const std::string& line);

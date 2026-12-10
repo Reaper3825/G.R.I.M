@@ -31,6 +31,8 @@ list(FILTER ui_SOURCES EXCLUDE REGEX "ui_DataCollection_OLD\\.cpp$")
 list(FILTER ui_SOURCES EXCLUDE REGEX "ui_model_panel\\.cpp$")
 list(FILTER ui_SOURCES EXCLUDE REGEX "\\.bak$")
 file(GLOB_RECURSE ui_HEADERS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/*.hpp")
+file(GLOB world_lab_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/world_lab/*.cpp")
+file(GLOB world_lab_HEADERS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/world_lab/*.hpp")
 file(GLOB bootstrap_SOURCES CONFIGURE_DEPENDS "bootstrap/*.cpp")
 file(GLOB bootstrap_HEADERS CONFIGURE_DEPENDS "bootstrap/*.hpp")
 file(GLOB helpers_SOURCES "helpers/*.cpp")
@@ -105,6 +107,7 @@ set(GRIM_SOURCES
     ${WAKE_SOURCES}
     ${nlp_SOURCES}
     ${ui_SOURCES}
+    ${world_lab_SOURCES}
     ${bootstrap_SOURCES}
     ${helpers_SOURCES}
     ${core_SOURCES}
@@ -142,6 +145,7 @@ set(GRIM_HEADERS
     ${WAKE_HEADERS}
     ${nlp_HEADERS}
     ${ui_HEADERS}
+    ${world_lab_HEADERS}
     ${bootstrap_HEADERS}
     ${helpers_HEADERS}
     ${memory_HEADERS}

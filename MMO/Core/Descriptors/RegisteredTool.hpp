@@ -3,7 +3,7 @@
 #include "ToolDescriptor.hpp"
 
 namespace GRIM::MMO {
-// Host inspection view copied from a single registry revision.
+// Host inspection view of a registered tool and its provider.
 struct RegisteredTool : ToolDescriptor {
     ProviderDescriptor provider;
 };

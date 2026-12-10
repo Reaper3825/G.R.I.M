@@ -1,6 +1,6 @@
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include "ui/world_lab/ui_live_world_view.hpp"
-#include "ui/world_lab/textworld_client.hpp"
+#include "world_lab/textworld_client.hpp"
 #include "ui/input/ui_input_router.hpp"
 #include "core/input_parser.hpp"
 #include <cstdlib>
@@ -78,6 +78,7 @@ void runLiveWorldUITests() {
     const PanelRect area{{0, 0}, {1000, 700}};
     auto frame = [&](const InputState& input) {
         registry.dispatchProviderUpdates();
+        view.tickSession();
         router.beginFrame(); router.currentPanel = 91;
         view.update(input, 0, area, 91);
         renderedTestText.clear(); view.draw(renderer, area); router.endFrame();

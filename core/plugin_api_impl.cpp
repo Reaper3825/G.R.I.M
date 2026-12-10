@@ -14,7 +14,6 @@
 #include "../MMO/Core/Registries/ToolRegistry.hpp"  // Phase 0.25: pluginâ†”ToolRegistry sync
 #include "../MMO/Core/Descriptors/ToolDescriptorJson.hpp"
 #include "popup_ui/popup_ui.hpp"
-#include "helpers/grim_input.hpp"  // For GRIMInput::parseInput
 #include <unordered_map>
 #include <vector>
 #include <cstring>
@@ -23,6 +22,7 @@
 #include <thread>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <sstream>
 #include <cstdlib>
 #include <chrono>
@@ -182,7 +182,14 @@ static const char* api_execute_command(GrimPluginHandle self, const char* comman
         if (!owner) return nullptr;
         ActiveCall active(owner->gate);
         if (!active) return nullptr;
-        auto [cmd, arg] = GRIMInput::parseInput(command_text);
+        constexpr std::string_view whitespace = " \t\n\r";
+        std::string_view line(command_text);
+        const auto first = line.find_first_not_of(whitespace);
+        line = first == std::string_view::npos ? std::string_view{} :
+            line.substr(first, line.find_last_not_of(whitespace) - first + 1);
+        const auto split = line.find_first_of(" \t");
+        const std::string cmd(line.substr(0, split));
+        const std::string arg(split == std::string_view::npos ? std::string_view{} : line.substr(split + 1));
         return allocateString(GRIM::MMO::ToolRegistry::instance().invoke(cmd, arg).dump());
     } catch (...) {
         return nullptr;

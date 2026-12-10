@@ -43,12 +43,6 @@ struct RequestContext {
     // timeouts from OrchestratorConfig.
     std::chrono::steady_clock::time_point deadline{};
 
-    // ── Tool-surface fingerprint ──
-    // Registry version at the time the request was constructed.
-    // Allows the orchestrator to include/exclude tool summary
-    // regeneration based on whether the registry has changed.
-    uint64_t tool_registry_version = 0;
-
     // ── Helpers ──
 
     // True if a deadline has been set.

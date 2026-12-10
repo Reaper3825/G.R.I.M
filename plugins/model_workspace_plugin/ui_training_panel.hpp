@@ -18,6 +18,7 @@
 //======================================================//
 
 #include "primitives/ui_panel.hpp"
+#include "core/plugin_api.hpp"
 #include "primitives/ui_button.hpp"
 #include "primitives/ui_progress_bar.hpp"
 #include "primitives/ui_inputbox.hpp"
@@ -74,7 +75,7 @@ enum class TrainingPanelTab : uint8_t {
 // ─────────────────────────────────────────────────────────
 class UITrainingPanel : public UIPanel {
 public:
-    explicit UITrainingPanel();
+    explicit UITrainingPanel(const grim::PluginHost& api);
     ~UITrainingPanel() override;
 
     void update(const InputState& input, float dt) override;

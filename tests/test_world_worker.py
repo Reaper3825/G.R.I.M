@@ -42,30 +42,36 @@ SOLUTION = ["open toolbox", "take brass key from toolbox", "unlock oak door with
 
 
 class WorkerTests(unittest.TestCase):
-    def test_host_action_dispatch_is_explicit_state_preserving_and_not_replayed(self):
+    def test_host_action_boundary_preserves_native_state_and_checks_terminal_state(self):
         self.session.handle(compile_request(puzzle()))
         before = self.session.handle({"op": "step", "command": "look"})["state"]
-        allowed = ["object.list", "object.inspect", "object.show", "object.hide", "calculator.calculate"]
-        with self.assertRaisesRegex(WorldError, "Invalid host action tool roster"):
-            self.session.handle({"op": "step", "command": "open toolbox", "host_action_tools": ["open"]})
-        for command in ("object.list", "object.inspect fixture@7", "object.show fixture@7", "object.hide fixture@7", "calculator.calculate\t2 + 2"):
-            state = self.session.handle({"op": "step", "command": command, "host_action_tools": allowed})["state"]
-            self.assertEqual(state["host_action_request"], {"command": command})
-            for key in ("facts", "moves", "episode", "done"):
-                self.assertEqual(state[key], before[key])
-            with self.assertRaisesRegex(WorldError, "cannot be replayed"):
-                self.session.handle({"op": "verify_solution", "commands": [command], "host_action_tools": allowed})
-        exact = "object.show fixture\u00a0"
-        state = self.session.handle({"op": "step", "command": exact, "host_action_tools": allowed})["state"]
-        self.assertEqual(state["host_action_request"], {"command": exact})
-        native = self.session.handle({"op": "step", "command": "object.list"})["state"]
-        self.assertNotIn("host_action_request", native)
-        native = self.session.handle({"op": "step", "command": "object.move fixture@7", "host_action_tools": allowed})["state"]
-        self.assertNotIn("host_action_request", native)
+        with self.assertRaisesRegex(WorldError, "host action ID is required"):
+            self.session.handle({"op": "begin_host_action"})
+        state = self.session.handle({"op": "begin_host_action", "id": 7})["state"]
+        self.assertNotIn("observation_request", state)
+        for key in ("facts", "moves", "episode", "done"):
+            self.assertEqual(state[key], before[key])
         for command in SOLUTION:
             self.session.handle({"op": "step", "command": command})
         with self.assertRaisesRegex(WorldError, "finished"):
-            self.session.handle({"op": "step", "command": "object.show fixture@7", "host_action_tools": allowed})
+            self.session.handle({"op": "begin_host_action", "id": 8})
+
+    def test_sandbox_effects_complete_only_the_pending_host_action(self):
+        profile = Path(self.temp.name) / "profile"
+        (profile / "drives" / "D").mkdir(parents=True)
+        (profile / "file_list.json").write_text("[]", encoding="utf-8")
+        goal = {"success_criteria": [{"criterion": "Save the note",
+                                     "evidence": {"predicate": "file_written", "subject": "D/note.txt"}}]}
+        self.session.handle({"op": "compile", "tool_execution_mode": 1, "source_id": "edit", "goal": goal})
+        before = self.session.handle({"op": "begin_host_action", "id": 3})["state"]
+        completion = {"op": "complete_host_action", "action_id": 3,
+                      "effects": [{"type": "file_written", "path": "D/note.txt", "revision": "saved"}]}
+        with self.assertRaisesRegex(WorldError, "pending Sandbox host action"):
+            self.session.handle(dict(completion, action_id=2))
+        after = self.session.handle(completion)["state"]
+        self.assertEqual(after["episode"]["status"], "succeeded")
+        self.assertEqual(after["moves"], before["moves"])
+        self.assertEqual(self.session.handle(completion)["state"], after)
 
     def test_virtual_tools_require_unambiguous_accessible_catalogs(self):
         world = {"format": "grim-world", "version": 3, "spawn": "room", "entities": [
@@ -233,7 +239,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_action_catalog_matches_native_snapshot(self):
         root = Path(__file__).resolve().parents[1]
-        header = root / "ui/world_lab/textworld_action_catalog.generated.hpp"
+        header = root / "world_lab/textworld_action_catalog.generated.hpp"
         if Path("/catalog/textworld_action_catalog.generated.hpp").exists():
             header = Path("/catalog/textworld_action_catalog.generated.hpp")
         import json

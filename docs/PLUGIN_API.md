@@ -140,9 +140,9 @@ previously loaded generation serving while its source DLL remains present.
 The shared C++ `ToolExecutionMode` selects the data context per
 invocation. `ToolRegistry::invoke` accepts optional `ToolInvocationOptions`.
 The default mode is `Production`, which calls the registered handler and records
-execution statistics. A caller can supply an expected registry revision and
-require the canonical ID of a tool classified as `Model`. The registry applies
-these checks when it selects the handler.
+execution statistics. A caller can require the canonical ID of a tool classified
+as `Model`. World dispatch binds arguments using the metadata copied when the
+registry selects the handler.
 
 `Sandbox` requires a host-supplied session data root and a provider that exports
 `grim_plugin_dispatch_sandbox_tool`. The optional entry point receives the usual

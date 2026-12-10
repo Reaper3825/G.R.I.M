@@ -14,7 +14,7 @@ if(WIN32 AND GRIM_TEXT_EDITOR_TESTS)
     enable_testing()
     add_executable(text_editor_plugin_tests
         "${GRIM_PLUGIN_ROOT}/tests/text_editor_plugin_tests.cpp"
-        "${GRIM_PLUGIN_ROOT}/ui/world_lab/world_document.cpp"
+        "${GRIM_PLUGIN_ROOT}/world_lab/world_document.cpp"
         "${GRIM_PLUGIN_ROOT}/core/plugin_manager.cpp"
         "${GRIM_PLUGIN_ROOT}/core/plugin_api_impl.cpp"
         "${GRIM_PLUGIN_ROOT}/MMO/Core/Registries/ProviderRegistry.cpp"

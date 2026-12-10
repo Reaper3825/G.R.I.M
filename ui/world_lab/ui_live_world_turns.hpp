@@ -1,6 +1,6 @@
 #pragma once
-#include "live_world_model.hpp"
-#include "live_world_turn_details.hpp"
+#include "world_lab/live_world_model.hpp"
+#include "world_lab/live_world_turn_details.hpp"
 #include "ui/primitives/ui_dropdown.hpp"
 #include "ui/primitives/ui_textarea.hpp"
 #include <array>

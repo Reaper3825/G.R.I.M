@@ -4,7 +4,7 @@
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "MMO/Core/Descriptors/RegisteredResource.hpp"
 #include "commands/command_result.hpp"
-#include "ui/world_lab/world_tool_dispatch.hpp"
+#include "world_lab/world_tool_dispatch.hpp"
 #ifdef GRIM_NATIVE_UI_TEST_HOST
 #include "ui/ui_root.hpp"
 #endif
@@ -61,7 +61,7 @@ void runProviderSchedulingTests(const std::filesystem::path& scheduleDirectory) 
     auto created=invoke("create",{{"id","due"},{"kind","timer"},{"title","Due notification"},{"duration_seconds",1}});
     check(created.at("success")==true,"Saved timer creation failed");
     for (const auto* command : {"schedule.list", R"(schedule.list {"kind":"timer"})", "schedule.status"}) {
-        const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1, registry.version());
+        const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1);
         check(result.at("status") == "completed", "World dispatch lost a scheduling default or filter");
     }
     const auto before=pluginNotifications.size();

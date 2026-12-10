@@ -1,5 +1,6 @@
 #include "textworld_client.hpp"
 #include "sandbox_profile.hpp"
+#include "world_command.hpp"
 #include "world_observation.hpp"
 #include "world_tool_dispatch.hpp"
 #include <algorithm>
@@ -311,13 +312,14 @@ struct TextWorldClient::Impl {
             "grim-textworld:1.7.0","python","-u","/worker/world_worker.py","--session","/session"},directory/"worker.log");
 #endif
     }
-    nlohmann::json exchange(nlohmann::json& request, std::chrono::steady_clock::time_point deadline) {
+    nlohmann::json exchange(nlohmann::json& request, std::chrono::steady_clock::time_point deadline,
+                            bool settleAction = false) {
         const auto requestId = ++sequence;
         request["id"] = requestId;
-        request["protocol"] = 2;
+        request["protocol"] = 3;
         const auto body = request.dump();
         if (body.size() > 16 * 1024 * 1024) throw std::runtime_error("World request exceeds 16 MB");
-        if (cancelled) throw std::runtime_error("TextWorld request cancelled");
+        if (!settleAction && cancelled) throw std::runtime_error("TextWorld request cancelled");
         if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("TextWorld request timed out after 120 seconds");
         {
             std::ofstream out(directory / "request.tmp", std::ios::binary);
@@ -327,12 +329,12 @@ struct TextWorldClient::Impl {
         }
         fs::rename(directory / "request.tmp", directory / "request.json");
         for (;;) {
-            if (cancelled) throw std::runtime_error("TextWorld request cancelled");
+            if (!settleAction && cancelled) throw std::runtime_error("TextWorld request cancelled");
             if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("TextWorld request timed out after 120 seconds");
             const auto response = directory / "response.json";
             if (auto pending = readPublishedResponse(response)) {
                 fs::remove(response);
-                if (pending->at("protocol") != 2 || pending->at("id") != requestId)
+                if (pending->at("protocol") != 3 || pending->at("id") != requestId)
                     throw std::runtime_error("TextWorld response ID/protocol mismatch");
                 return std::move(*pending);
             }
@@ -350,75 +352,44 @@ struct TextWorldClient::Impl {
     }
 
     nlohmann::json execute(nlohmann::json request, MMO::ToolExecutionMode mode) {
+        nlohmann::json result;
         try {
-            start(mode);
             const bool sandbox = mode == MMO::ToolExecutionMode::Sandbox;
             request["tool_execution_mode"] = static_cast<unsigned>(mode);
-            uint64_t toolRevision = 0;
-            auto toolIds = nlohmann::json::array();
-            auto verbs = MMO::ToolRegistry::instance().getRegisteredTools(&toolRevision, mode);
-            for (const auto& tool : verbs)
-                if (sandbox || tool.isWorldVerb()) toolIds.push_back(tool.tool_id);
-            request["host_action_tools"] = toolIds;
-            request["catalog_tools"] = sandbox ? nlohmann::json::array() : toolIds;
+            const auto verbs = WorldToolDispatch::roster(mode);
+            const std::span scope(verbs);
+            const auto op = request.at("op").get<std::string>();
+            auto verb = scope.end();
+            std::string command;
+            if (op == "step") {
+                command = request.at("command").get<std::string>();
+                verb = findWorldVerb(scope, command);
+                if (verb != scope.end()) {
+                    request["op"] = "begin_host_action";
+                    request.erase("command");
+                }
+            } else if (op == "verify_solution" && request.contains("commands") && request["commands"].is_array()) {
+                for (const auto& entry : request["commands"]) {
+                    if (!entry.is_string()) continue;
+                    const auto& text = entry.get_ref<const std::string&>();
+                    const auto first = text.find_first_not_of(" \t\r\n\f\v");
+                    if (first != std::string::npos && findWorldVerb(scope, std::string_view(text).substr(first)) != scope.end())
+                        return {{"ok", false}, {"error", "Host actions cannot be replayed as native solution witnesses"}};
+                }
+            } else if (op == "begin_host_action" || op == "complete_host_action") {
+                return {{"ok", false}, {"error", "Host action operations are internal to TextWorldClient"}};
+            }
+            request["catalog_tools"] = nlohmann::json::array();
+            if (!sandbox) for (const auto& tool : verbs) request["catalog_tools"].push_back(tool.tool_id);
             request["observation_providers"] = sandbox ? nlohmann::json::array()
                 : nlohmann::json::array({"tool_catalog","tool_details",applicationCatalogId});
+            start(mode);
             const auto deadline = std::chrono::steady_clock::now() + 120s;
-            auto result = exchange(request, deadline);
+            result = exchange(request, deadline);
             const auto requestId = request.at("id").get<uint64_t>();
             if(result.value("ok",false) && result.contains("result") && result["result"].contains("state")) {
                 auto& state=result["result"]["state"];
-                const auto op = request.at("op").get<std::string>();
-                if (sandbox) {
-                    if (state.contains("host_action_request")) {
-                        const auto command = state.at("host_action_request").at("command").get<std::string>();
-                        state.erase("host_action_request");
-                        const auto verb = std::find_if(verbs.begin(), verbs.end(), [&](const auto& tool) {
-                            return tool.tool_id == worldVerbId(command);
-                        });
-                        if (op != "step" || request.at("command") != command || verb == verbs.end())
-                            throw std::runtime_error("Unsolicited Sandbox action request");
-                        if (cancelled) throw std::runtime_error("TextWorld request cancelled");
-                        const auto root = (directory / "profile" / "drives").u8string();
-                        auto action = WorldToolDispatch::execute(command, requestId,
-                            toolRevision, {}, verb->provider.instance, mode, std::string(root.begin(), root.end()));
-                        if (const auto effects = action.find("effects"); effects != action.end() &&
-                                !(effects->is_array() && effects->empty())) {
-                            try {
-                                auto completion = request;
-                                completion["op"] = "complete_host_action";
-                                completion.erase("command");
-                                completion["action_id"] = requestId;
-                                completion["effects"] = *effects;
-                                auto evaluated = exchange(completion, deadline);
-                                if (!evaluated.value("ok", false))
-                                    throw std::runtime_error(evaluated.value("error", std::string("Effect evaluation failed")));
-                                auto& evaluatedState = evaluated.at("result").at("state");
-                                if (!evaluatedState.is_object())
-                                    throw std::runtime_error("Invalid TextWorld completion state");
-                                state = std::move(evaluatedState);
-                            } catch (const std::exception& error) {
-                                // The provider finished. Keep its receipt for inspection even if
-                                // evaluation failed, and let the session invalidate the attempt.
-                                applyHostActionObservation(state, std::move(action));
-                                result["ok"] = false;
-                                result["transport_error"] = true;
-                                result["error"] = std::string("TextWorld could not confirm provider effects: ") + error.what();
-                                shutdown();
-                                return result;
-                            }
-                        }
-                        applyHostActionObservation(state, std::move(action));
-                    }
-                    auto templates = nlohmann::json::array();
-                    for (const auto& tool : verbs) {
-                        if (tool.world_value_optional) templates.push_back(tool.tool_id);
-                        templates.push_back(tool.usage);
-                    }
-                    state["world_action_templates"] = std::move(templates);
-                    return result;
-                }
-                if (op == "compile") {
+                if (!sandbox && op == "compile") {
                     authoredBindings = authoredResourceBindings(request.at("document"));
                     resourceCatalogBindings.clear();
                     for (const auto& entity : request.at("document").at("entities"))
@@ -429,34 +400,67 @@ struct TextWorldClient::Impl {
                     resourceCatalogPages.clear();
                     observedEntities.clear();
                 }
-                const auto visible = resolveResourceCatalogObservation(state, resourceCatalogBindings, resourceCatalogPages);
-                resolveToolCatalogObservation(state);
-                const auto authored = resolveAuthoredResources(state, authoredBindings);
-                auto entities = resourceCatalogEntities(resourceCatalogPages);
-                entities.insert(entities.end(), authored.begin(), authored.end());
-                if(state.contains("host_action_request")) {
-                    const auto command=state.at("host_action_request").at("command").get<std::string>();
-                    state.erase("host_action_request");
-                    if(request.at("op")!="step" || request.at("command")!=command)
-                        throw std::runtime_error("Unsolicited host action request");
-                    if(cancelled)throw std::runtime_error("TextWorld request cancelled");
+                nlohmann::json visible;
+                std::vector<MMO::RegisteredResource> authored, entities;
+                if (!sandbox) {
+                    visible = resolveResourceCatalogObservation(state, resourceCatalogBindings, resourceCatalogPages);
+                    resolveToolCatalogObservation(state);
+                    authored = resolveAuthoredResources(state, authoredBindings);
+                    entities = resourceCatalogEntities(resourceCatalogPages);
+                    entities.insert(entities.end(), authored.begin(), authored.end());
+                }
+                if (verb != scope.end()) {
                     std::erase_if(observedEntities, [&](const auto& observed) {
                         return std::none_of(entities.begin(), entities.end(), [&](const auto& current) {
                             return sameWorldResource(observed, current);
                         });
                     });
-                    applyHostActionObservation(state,
-                        WorldToolDispatch::execute(command, requestId, toolRevision, observedEntities));
-                    discardChangedCatalogPages(resourceCatalogPages);
-                    entities = resourceCatalogEntities(resourceCatalogPages);
-                    entities.insert(entities.end(), authored.begin(), authored.end());
-                    if(cancelled)throw std::runtime_error("TextWorld request cancelled");
+                    if (cancelled) throw std::runtime_error("TextWorld request cancelled");
+                    const auto root = sandbox ? (directory / "profile" / "drives").u8string() : std::u8string{};
+                    auto action = WorldToolDispatch::execute(command, requestId, observedEntities,
+                        verb->provider.instance, mode, std::string(root.begin(), root.end()));
+                    if (const auto effects = action.find("effects"); effects != action.end() &&
+                            !(effects->is_array() && effects->empty())) {
+                        // Keep the receipt even if the evaluator cannot confirm the effects.
+                        applyHostActionObservation(state, action);
+                        auto completion = request;
+                        completion["op"] = "complete_host_action";
+                        completion["action_id"] = requestId;
+                        completion["effects"] = *effects;
+                        auto evaluated = exchange(completion, deadline, true);
+                        if (!evaluated.value("ok", false))
+                            throw std::runtime_error(evaluated.value("error", std::string("Effect evaluation failed")));
+                        auto& evaluatedState = evaluated.at("result").at("state");
+                        if (!evaluatedState.is_object()) throw std::runtime_error("Invalid TextWorld completion state");
+                        state = std::move(evaluatedState);
+                    }
+                    applyHostActionObservation(state, std::move(action));
                 }
-                projectResourceCatalogActions(state, visible, resourceCatalogPages, verbs, entities);
-                observedEntities = std::move(entities);
+                if (sandbox) {
+                    auto templates = worldActionCommands(scope, {}, {}, mode);
+                    auto usages = worldValueActionUsages(scope, mode);
+                    templates.insert(templates.end(), usages.begin(), usages.end());
+                    state["world_action_templates"] = std::move(templates);
+                } else {
+                    if (verb != scope.end()) {
+                        discardChangedCatalogPages(resourceCatalogPages);
+                        entities = resourceCatalogEntities(resourceCatalogPages);
+                        entities.insert(entities.end(), authored.begin(), authored.end());
+                    }
+                    projectResourceCatalogActions(state, visible, resourceCatalogPages, verbs, entities);
+                    observedEntities = std::move(entities);
+                }
             }
             return result;
-        }catch(const std::exception& error){const auto message=std::string(error.what());shutdown();return failure(message);}
+        } catch (const std::exception& error) {
+            shutdown();
+            if (result.contains("result") && result.at("result").contains("state") &&
+                result.at("result").at("state").contains("host_action")) {
+                result.update(failure(error.what()));
+                return result;
+            }
+            return failure(error.what());
+        }
     }
 };
 TextWorldClient::TextWorldClient():impl_(std::make_unique<Impl>()){}
@@ -479,16 +483,19 @@ std::optional<nlohmann::json> TextWorldClient::poll() {
     return result;
 }
 void TextWorldClient::stop() {
-    if(impl_->stopping)return;
+    if (impl_->stopping) return;
     impl_->stopping=true;
     impl_->cancelled=true;
-    // Drain and discard even a ready, unconsumed response. Cleanup must complete
-    // without another UI poll (the user may have switched to the live world).
+    // Drain accepted work before removing the staged world, even while hidden.
     auto previous=std::move(impl_->pending);
     impl_->pending=std::async(std::launch::async,[this,previous=std::move(previous)]()mutable{
-        if(previous.valid())try{(void)previous.get();}catch(...){}
+        nlohmann::json result{{"stopped", true}};
+        if (previous.valid()) {
+            try { result["last_response"] = previous.get(); }
+            catch (const std::exception& error) { result["last_response"] = failure(error.what()); }
+        }
         impl_->shutdown();
-        return nlohmann::json{{"ok",true},{"result",{{"stopped",true}}}};
+        return nlohmann::json{{"ok", true}, {"result", std::move(result)}};
     });
 }
 }

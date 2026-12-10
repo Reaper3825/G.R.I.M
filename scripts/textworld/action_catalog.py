@@ -8,10 +8,11 @@ import json
 import string
 from pathlib import Path
 
-from path_navigation import GO_PARENT, GO_PATH
+from path_navigation import ENTER_CHILD, GO_PARENT, GO_PATH
 
 
 NEXT_CATALOG = "next {catalog}"
+EXAMINE_CATALOG = "examine {target} in {catalog}"
 
 
 def live_commands(actions):
@@ -23,10 +24,11 @@ def live_commands(actions):
         {"id": "inventory", "command": native["inventory"]},
         {"id": "go/path", "command": GO_PATH},
         {"id": "go/parent", "command": GO_PARENT},
+        {"id": "enter/child", "command": ENTER_CHILD},
         {"id": "open/catalog", "command": native["open/c"]},
         {"id": "close/catalog", "command": native["close/c"]},
         {"id": "next/catalog", "command": NEXT_CATALOG},
-        {"id": "examine/catalog", "command": examine + " in {catalog}"},
+        {"id": "examine/catalog", "command": EXAMINE_CATALOG},
         {"id": "examine/resource-id", "command": examine + " by id"},
         {"id": "examine/resource", "command": examine},
     ]

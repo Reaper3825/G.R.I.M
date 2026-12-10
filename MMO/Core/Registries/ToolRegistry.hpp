@@ -2,6 +2,7 @@
 #pragma once
 #include "../Descriptors/RegisteredTool.hpp"
 #include "../ToolExecutionMode.hpp"
+#include <functional>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -14,7 +15,6 @@ class ProviderRegistry;
 
 struct ToolInvocationOptions {
     ToolExecutionMode mode = ToolExecutionMode::Production;
-    std::optional<uint64_t> expected_registry_version;
     bool require_canonical_model = false;
     bool wait_for_completion = false;
     std::string sandbox_root;
@@ -41,21 +41,23 @@ public:
     // Explicit selected-tool execution. Does not infer intent or run policy gates.
     // Handlers run outside the registry mutex and can query/register other tools.
     // Sandbox requires a session root and a provider with an explicit scoped handler.
-    // Optional selection checks run under the same lock as handler selection.
     // Returns the canonical JSON result with an object-valued payload.
     nlohmann::json invoke(const std::string& name, const std::string& arguments,
                           const ToolInvocationOptions& options = {});
+    // Bind arguments against the selected handler's metadata outside the registry lock.
+    // The binder returns an error message if it cannot prepare the arguments.
+    using ArgumentBinder = std::function<std::string(const RegisteredTool&, std::string&)>;
+    nlohmann::json invokeBound(const std::string& name, const ArgumentBinder& bind,
+                               const ToolInvocationOptions& options);
     bool isExecutable(const std::string& tool_id) const;
-    std::vector<std::string> getExecutableNames(bool include_aliases = false) const;
 
     std::optional<RegisteredTool> getTool(const std::string& tool_id,
         ToolExecutionMode mode = ToolExecutionMode::Production) const;
     // Snapshots and their filtered subsets are ordered alphabetically by tool ID.
-    std::vector<ToolDescriptor> getAllTools(uint64_t* revision = nullptr) const;
-    std::vector<RegisteredTool> getRegisteredTools(uint64_t* revision = nullptr,
-        ToolExecutionMode mode = ToolExecutionMode::Production) const;
+    std::vector<ToolDescriptor> getAllTools() const;
+    std::vector<RegisteredTool> getRegisteredTools(ToolExecutionMode mode = ToolExecutionMode::Production) const;
     // Loaded tools explicitly classified for model use. Host discovery is unfiltered.
-    std::vector<ToolDescriptor> getModelTools(uint64_t* revision = nullptr) const;
+    std::vector<ToolDescriptor> getModelTools() const;
     std::vector<ToolDescriptor> getByCategory(const std::string& category) const;
     std::vector<ToolDescriptor> getByCapabilityTag(const std::string& tag) const;
     std::vector<ToolDescriptor> getActionTools() const;
@@ -64,7 +66,6 @@ public:
     bool isRegistered(const std::string& tool_id) const;
     size_t toolCount() const;
     std::optional<std::string> resolveAlias(const std::string& alias) const;
-    uint64_t version() const;
     void addListener(ToolRegistryListener* listener);
     void removeListener(ToolRegistryListener* listener);
 
@@ -82,10 +83,11 @@ private:
     using Aliases = std::unordered_map<std::string, std::string>;
     static bool buildAliases(const ToolIndex& entries, Aliases& aliases);
     std::string resolveLocked(const std::string& name) const;
+    nlohmann::json invokeSelected(const std::string& name, const std::string& arguments,
+                                  const ToolInvocationOptions& options, const ArgumentBinder* bind);
     ProviderRegistry& providers_;
     ToolIndex tool_index_; // Non-owning. Provider records retain the entries.
     Aliases alias_index_;
-    uint64_t version_ = 0;
     std::vector<ToolRegistryListener*> listeners_;
 };
 } // namespace GRIM::MMO

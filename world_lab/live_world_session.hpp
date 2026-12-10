@@ -260,7 +260,7 @@ public:
             command = normalizeWorldCommand(input);
             resourceInspection_ = nullptr;
             if (!catalogPageVisible()) openResourceCatalog_ = nullptr;
-            if (!dispatchTextWorldCommand(command) && !startResourceAction(command, id))
+            if (!dispatchNativeCommand(command) && !startProviderAction(command, id))
                 throw std::runtime_error("Unknown command or unavailable tool. Use inventory to browse tools.");
         } catch (const std::exception& error) {
             record(command.empty() ? input : command, std::string("Action rejected: ") + error.what(),
@@ -439,14 +439,12 @@ private:
         }
         return result;
     }
-    std::vector<MMO::RegisteredTool> worldVerbs(uint64_t* revision = nullptr) const {
-        const auto& registry = MMO::ToolRegistry::instance();
+    std::vector<MMO::RegisteredTool> worldVerbs() const {
         if (inSandbox()) {
-            auto verbs = registry.getRegisteredTools(revision, toolExecutionMode_);
+            auto verbs = WorldToolDispatch::roster(toolExecutionMode_);
             std::erase_if(verbs, [&](const auto& tool) { return !providers_.contains(tool.provider.instance); });
             return verbs;
         }
-        if (revision) *revision = registry.version();
         std::vector<MMO::RegisteredTool> verbs;
         for (const auto& [_, room] : providers_) {
             for (const auto& tool : room.contents.tools)
@@ -474,18 +472,17 @@ private:
         return entities;
     }
 
-    bool startResourceAction(const std::string& command, uint64_t actionId) {
-        const auto id = worldVerbId(command);
-        uint64_t revision = 0;
-        const auto verbs = worldVerbs(&revision);
-        const auto verb = std::find_if(verbs.begin(), verbs.end(), [&](const auto& item) { return item.tool_id == id; });
-        if (verb == verbs.end()) return false;
+    bool startProviderAction(const std::string& command, uint64_t actionId) {
+        const auto verbs = WorldToolDispatch::roster(toolExecutionMode_);
+        const std::span scope(verbs);
+        const auto verb = findWorldVerb(scope, command);
+        if (verb == scope.end() || !providers_.contains(verb->provider.instance)) return false;
 
-        std::packaged_task<nlohmann::json()> dispatch([command, actionId, revision,
+        std::packaged_task<nlohmann::json()> dispatch([command, actionId,
             provider = verb->provider.instance, entities = visibleResources(openResourceCatalog_.is_object()),
             mode = toolExecutionMode_, profile = sandboxProfile_] {
             const auto root = profile ? profile->drivesRoot() : std::string{};
-            return WorldToolDispatch::execute(command, actionId, revision, entities, provider, mode, root);
+            return WorldToolDispatch::execute(command, actionId, entities, provider, mode, root);
         });
         // The worker owns its inputs. Closing Live never blocks the UI thread on a panel request.
         PendingAction pending{actionId, command, dispatch.get_future()};
@@ -540,7 +537,7 @@ private:
         for (auto& c : value) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
         return value;
     }
-    bool dispatchTextWorldCommand(const std::string& command) {
+    bool dispatchNativeCommand(const std::string& command) {
         using Arguments = std::vector<std::string>;
         using Handler = bool (*)(LiveWorldSession&, const std::string&, const Arguments&);
         static const std::map<std::string_view, Handler> handlers{
@@ -558,6 +555,14 @@ private:
             }},
             {"go/parent", [](auto& world, const auto& input, const auto&) {
                 return world.navigate(input, "/");
+            }},
+            {"enter/child", [](auto& world, const auto& input, const auto& args) {
+                const auto& child = args.at(0);
+                if (child.size() > 80 || child.find_first_not_of(
+                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+                    throw std::runtime_error("enter expects one child path segment");
+                if (world.location_ != "system_hub") throw std::runtime_error("No child rooms at this location");
+                return world.navigate(input, child);
             }},
             {"open/catalog", [](auto& world, const auto& input, const auto& args) {
                 return world.openCatalog(input, args.at(0), false);
@@ -578,7 +583,6 @@ private:
                 return world.examineTarget(input, args.at(0));
             }},
         };
-        if (folded(command).starts_with("enter ")) return navigate(command, command.substr(6));
         for (const auto& match : TextWorldCommands::live().match(command))
             if (handlers.at(match.id)(*this, command, match.arguments)) return true;
         return false;

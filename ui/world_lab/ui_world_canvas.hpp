@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/primitives/ui_canvas.hpp"
 #include "ui/primitives/ui_node.hpp"
-#include "world_document.hpp"
+#include "world_lab/world_document.hpp"
 #include <functional>
 #include <map>
 

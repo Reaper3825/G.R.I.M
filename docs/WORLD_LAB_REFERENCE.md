@@ -445,17 +445,17 @@ directory and atomic destination replacement; failed writes preserve the old fil
 | Source | Responsibility / when to change it |
 |---|---|
 | `plugins/model_workspace_plugin/ui_training_panel.hpp`, `.cpp` | Top-level tab registration, view ownership, dispatch, and cross-tab callbacks/lifecycle. |
-| `ui/world_lab/world_document.hpp`, `.cpp` | Entity/passage/condition schema, structural validation, ID allocation, history, version migration, JSON persistence. |
-| `ui/world_lab/environment_registry.hpp` | Atomic ID/location index, validated resolution, saved-file discovery, missing/mismatched/duplicate identity diagnostics. |
+| `world_lab/world_document.hpp`, `.cpp` | Entity/passage/condition schema, structural validation, ID allocation, history, version migration, JSON persistence. |
+| `world_lab/environment_registry.hpp` | Atomic ID/location index, validated resolution, saved-file discovery, missing/mismatched/duplicate identity diagnostics. |
 | `ui/world_lab/ui_world_lab_view.hpp`, `.cpp` | World toolbar, inspector, game discovery, recovery, selection capture and asset insertion. |
 | `ui/world_lab/ui_world_canvas.hpp`, `.cpp` | Cards, entity rows, selection, drag gestures, compass connections, highlights, selection-only asset mode. |
-| `ui/world_lab/world_asset.hpp`, `.cpp` | Asset schema, extraction, validation, synthetic previews, insertion/remapping, naming, file discovery. |
+| `world_lab/world_asset.hpp`, `.cpp` | Asset schema, extraction, validation, synthetic previews, insertion/remapping, naming, file discovery. |
 | `ui/world_lab/ui_world_assets_view.hpp`, `.cpp` | Independent asset editor, library controls, draft protection, save/copy/archive. |
 | `ui/world_lab/ui_world_session.hpp`, `.cpp` | Goal UI, play controls, async responses, command history and solution recording. |
-| `ui/world_lab/world_actions.*`, `ui_world_actions.*` | Shared catalog access, typed ID binding, action inspection and command composition. |
-| `ui/world_lab/textworld_action_catalog.generated.hpp` | Generated offline TextWorld rules; do not edit by hand. |
+| `world_lab/world_actions.*`, `ui/world_lab/ui_world_actions.*` | Shared catalog access, typed ID binding, action inspection and command composition. |
+| `world_lab/textworld_action_catalog.generated.hpp` | Generated offline TextWorld rules; do not edit by hand. |
 | `scripts/textworld/action_catalog.py` | Exports native TextWorld rules for offline inspection and runtime compatibility checks. |
-| `ui/world_lab/textworld_client.hpp`, `.cpp` | Hidden Docker process, asynchronous request lifecycle, timeouts, cancellation, mailbox transport and cleanup. |
+| `world_lab/textworld_client.hpp`, `.cpp` | Hidden Docker process, asynchronous request lifecycle, timeouts, cancellation, mailbox transport and cleanup. |
 | `scripts/textworld/world_worker.py` | Native-to-TextWorld translation, compiler/interpreter operations, facts, win/loss conditions and solution replay. |
 | `ui/primitives/ui_canvas.*`, `ui/input/ui_input_router.hpp` | Shared canvas transforms, gestures, focus, capture and popup routing. |
 | `resources.cpp` | Resolves resource root; UI passes library directories to views. |
@@ -598,7 +598,7 @@ implemented and shared by the Phase2 model-command path. See
 for the full lifecycle and separation of episode setup from evidence.
 
 The reusable path omits Goal-specific `maker.quests` assignment. Existing workers
-restart/recompile under mailbox protocol 2; old embedded endings are not loaded. Goal success-criterion and constraint evidence then supplies all
+restart/recompile under mailbox protocol 3; old embedded endings are not loaded. Goal success-criterion and constraint evidence then supplies all
 challenge win/fail checks at episode startup; the environment has no separate
 challenge condition list. The controller ends the episode and rejects further
 gameplay commands when those checks establish failure or success. Goal-only

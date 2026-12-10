@@ -555,6 +555,10 @@ inline constexpr char kTextWorldActionCatalog[] = R"catalog({
       "id": "go/parent"
     },
     {
+      "command": "enter {r}",
+      "id": "enter/child"
+    },
+    {
       "command": "open {c}",
       "id": "open/catalog"
     },

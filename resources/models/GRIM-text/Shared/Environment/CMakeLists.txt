@@ -5,8 +5,8 @@ if(NOT TARGET grim_environment_runtime)
         EnvironmentSession.cpp
         EnvironmentInput.cpp
         EnvironmentBoundary.cpp
-        "${GRIM_ENVIRONMENT_REPO}/ui/world_lab/world_document.cpp"
-        "${GRIM_ENVIRONMENT_REPO}/ui/world_lab/textworld_client.cpp"
+        "${GRIM_ENVIRONMENT_REPO}/world_lab/world_document.cpp"
+        "${GRIM_ENVIRONMENT_REPO}/world_lab/textworld_client.cpp"
         "${GRIM_ENVIRONMENT_REPO}/MMO/Core/Registries/ProviderRegistry.cpp"
         "${GRIM_ENVIRONMENT_REPO}/MMO/Core/Registries/ResourceRegistry.cpp"
         "${GRIM_ENVIRONMENT_REPO}/MMO/Core/ToolResultJson.cpp"

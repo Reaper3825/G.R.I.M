@@ -4,6 +4,10 @@
 #include <string_view>
 
 namespace GRIM::WorldLab {
+inline std::string_view worldVerbId(std::string_view command) {
+    return command.substr(0, command.find_first_of(" \t"));
+}
+
 inline std::string normalizeWorldCommand(std::string_view input) {
     constexpr auto whitespace = " \t\r\n\f\v";
     const auto first = input.find_first_not_of(whitespace);

@@ -1,6 +1,5 @@
 #pragma once
 #include "MMO/Core/ToolExecutionMode.hpp"
-#include "world_command.hpp"
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <memory>

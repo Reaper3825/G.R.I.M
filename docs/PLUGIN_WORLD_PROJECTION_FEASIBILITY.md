@@ -27,10 +27,10 @@ templates.
 - `core/plugin_api.hpp`: the ABI uses a shared table and instance handle for
   provider-scoped services, including resource snapshot invalidation. The host
   reads provider data through `grim_plugin_read_resources`.
-- `ui/world_lab/world_asset.*`: templates support metadata, independent insertion,
+- `world_lab/world_asset.*`: templates support metadata, independent insertion,
   fresh world IDs and preserved stable resource keys. No registration connection
   or automatic availability filtering currently exists.
-- `ui/world_lab/textworld_client.cpp`: the client already supplies a filtered live
+- `world_lab/textworld_client.cpp`: the client already supplies a filtered live
   tool catalog from `getModelTools`. That is discovery integration, not resource
   registration or a native inventory registry object.
 
@@ -46,12 +46,12 @@ registered as public resources. Do not infer new resources from tool names.
 
 The plugin supplies its declarations during init. The host validates and stages
 both tools and resources. Successful initialization publishes one coherent provider
-snapshot and revision; failure publishes neither. Replacement and unload update
-both together before notifying consumers. Two independently updated registries or
+snapshot. Replacement and unload update both collections before notifying
+consumers. Two independently updated registries or
 listener-only reconciliation would expose mixed generations and are insufficient.
 Support providers with zero tools: today's tool-only registry cannot represent
 that provider's existence. Late registration/unregistration must obey the same
-transaction/version rules. Host built-ins remain a distinct provider type.
+transaction rules. Host built-ins remain a distinct provider type.
 
 Room identity uses provider name within provider type; the loaded instance is the
 execution generation guard. The room projection takes committed providers as its
@@ -71,8 +71,8 @@ a coherent provider/tool/resource/asset snapshot. Existing compiled TextWorld
 sessions retain their pinned world instead of mutating rooms mid-attempt. A stale
 production generation fails closed; retaining descriptor copies does not retain
 unloaded native code. Sandbox replay requires retained versioned transition
-semantics, which are not implemented yet. Registry revision and snapshot must be
-captured under one lock; separate version/getAllTools calls are not an atomic read.
+semantics, which are not implemented yet. The registry captures the coherent
+snapshot under one lock.
 
 Keep existing usage and permission rules. Rooms do not grant access to Debug,
 System, or Ignore tools. The inventory registry is a read-only virtual projection,

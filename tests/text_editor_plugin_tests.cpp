@@ -1,12 +1,11 @@
 #include "core/plugin_manager.hpp"
 #include "core/plugin_notifications.hpp"
 #include "error_manager.hpp"
-#include "helpers/grim_input.hpp"
 #include "ui/ui_panel_service.hpp"
-#include "ui/world_lab/live_world_turn.hpp"
+#include "world_lab/live_world_turn.hpp"
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include <thread>
-#include "ui/world_lab/world_tool_dispatch.hpp"
+#include "world_lab/world_tool_dispatch.hpp"
 #include <fstream>
 #include <iostream>
 
@@ -14,9 +13,6 @@ void logDebug(const std::string&, const std::string&) {}
 void logError(const std::string&, const std::string& message) { std::cerr << message << '\n'; }
 void publishPluginNotification(const std::string&, const std::string&) {}
 std::string ErrorManager::getUserMessage(const std::string& code) { return code; }
-namespace GRIMInput {
-std::pair<std::string, std::string> parseInput(const std::string&) { return {}; }
-}
 namespace GRIM::UI {
 void registerProviderPanelLease(GrimPluginHandle, const std::shared_ptr<ProviderPanelLease>&) {}
 void retireProviderPanels(const std::shared_ptr<ProviderPanelLease>&) {}
@@ -90,8 +86,7 @@ int main(int argc, char** argv) try {
     const auto sandboxPath = fs::u8path(sandbox);
     const auto mode = ToolExecutionMode::Sandbox;
     auto& registry = ToolRegistry::instance();
-    uint64_t revision = 0;
-    const auto roster = registry.getRegisteredTools(&revision, mode);
+    const auto roster = registry.getRegisteredTools(mode);
     const auto provider = roster.at(0).provider;
     check(roster.size() == 6 && provider.name == "Text Editor Plugin", "Sandbox editor roster is incomplete");
     const auto modelTools = registry.getModelTools();
@@ -101,7 +96,7 @@ int main(int argc, char** argv) try {
 
     auto run = [&](std::string_view verb, Json arguments) {
         const auto command = std::string(verb) + ' ' + arguments.dump();
-        return WorldToolDispatch::execute(command, 1, revision, {}, provider.instance, mode, sandbox);
+        return WorldToolDispatch::execute(command, 1, {}, provider.instance, mode, sandbox);
     };
     auto success = [&](std::string_view verb, Json arguments) {
         const auto reply = run(verb, std::move(arguments));

@@ -1,4 +1,5 @@
 #include "ui_world_session.hpp"
+#include "world_lab/world_command.hpp"
 #include "core/input_parser.hpp"
 #include "ui/overlay_renderer.hpp"
 #include "ui/input/ui_input_router.hpp"
@@ -75,7 +76,7 @@ UIWorldSession::UIWorldSession(Editor& editor,std::filesystem::path recordsDirec
     auto playButton=[&](const auto& name,std::function<void()> fn){playButtons_.push_back(std::make_unique<UIButton>(name,[this,fn]{report(fn);}));};
     playButton("Compile / Start",compileOrStart);
     playButton("Reset",[this]{request("reset");});
-    playButton("Stop",[this]{client_.stop();live_=recording_=false;initialModelInput_.reset();continuationStatus_="terminated: stopped";message_="Stopping worker...";if(onState)onState({});});
+    playButton("Stop",[this]{stop();});
     playButton("Record",[this]{request("record");});
     playButton("Save solution",[this]{request("verify_solution");});
     playButton("Send",[this]{request("step");});
@@ -296,7 +297,7 @@ void UIWorldSession::request(const std::string& op){report([&]{
         else if(beginsAttempt)continuationStatus_="starting";
         details_.clear();message_="Working: "+op+"...";}
 });}
-void UIWorldSession::receive(){
+void UIWorldSession::tickSession(){
     auto response=client_.poll();if(!response)return;
     try{
         if(!response->value("ok",false)){
@@ -321,6 +322,22 @@ void UIWorldSession::receive(){
             if(continuationStatus_!="terminated: infrastructure_error"){
                 continuationStatus_="terminated: stopped";message_="Worker stopped.";
             }
+            if (operation_ == "step" && !historyEntries_.empty() &&
+                historyEntries_.back().continuationStatus == "awaiting_action_result") {
+                auto state = historyEntries_.back().state;
+                if (const auto last = result.find("last_response"); last != result.end() &&
+                    last->contains("result") && last->at("result").contains("state")) {
+                    const auto& finalState = last->at("result").at("state");
+                    const auto action = finalState.find("host_action");
+                    if (last->value("ok", false) || action != finalState.end()) state = finalState;
+                    if (action != finalState.end() && (action->value("status", "") == "unknown" ||
+                        last->value("transport_error", false))) {
+                        continuationStatus_ = "terminated: infrastructure_error";
+                        message_ = last->value("error", std::string("Host action completion is unknown."));
+                    }
+                }
+                appendHistory({sentCommand_, "", continuationStatus_, std::move(state), std::move(*response), trajectory_.size()});
+            }
             return;
         }
         if(operation_=="validate")message_="World compiled/reset and Goal bound. Achievability: "+result.at("episode").at("achievability").get<std::string>()+".";
@@ -333,6 +350,10 @@ void UIWorldSession::receive(){
             // witness replay must not create a fake action or observation boundary.
             const bool beginsAttempt=operation_=="compile" || operation_=="start_episode" || operation_=="reset" || operation_=="record";
             if(!beginsAttempt && operation_!="step")return;
+            const auto& state = result.at("state");
+            if (const auto action = state.find("host_action"); action != state.end() &&
+                action->value("status", "") == "unknown")
+                throw std::runtime_error("Host action completion is unknown. Inspect the receipt before continuing.");
             const auto goal=sentGoal_.at("goal").is_null()?GRIM::ConceptBlockGoal{}:GRIM::goalFromJson(sentGoal_.at("goal"));
             const auto input=GRIM::Environment::buildEnvironmentInferenceInput(goal,*response,
                 beginsAttempt?sentGoal_.value("prompt",std::string{}):std::string{});
@@ -354,7 +375,7 @@ void UIWorldSession::receive(){
                 trajectory_+=observation;
             }
             if(operation_=="step" && recording_)recorded_.push_back(sentCommand_);
-            const auto& state=result.at("state");done_=state.at("done");episode_=state.at("episode");
+            done_=state.at("done");episode_=state.at("episode");
             availableCommands_=state.value("admissible_commands",std::vector<std::string>{});
             const auto templates=state.value("world_action_templates",std::vector<std::string>{});
             availableCommands_.insert(availableCommands_.end(),templates.begin(),templates.end());
@@ -375,13 +396,16 @@ void UIWorldSession::receive(){
         client_.stop();live_=recording_=false;initialModelInput_.reset();
         continuationStatus_="terminated: infrastructure_error";
         if(operation_=="step" && !historyEntries_.empty()){
-            const auto state=historyEntries_.back().state;
-            const bool completed=response->is_object() && response->contains("ok") && response->at("ok")==true &&
+            auto state=historyEntries_.back().state;
+            const bool received=response->is_object() && response->contains("ok") && response->at("ok")==true &&
                 response->contains("result") && response->at("result").contains("state");
-            appendHistory({sentCommand_,"",continuationStatus_,state,
+            if (received) state = response->at("result").at("state");
+            const auto action = state.find("host_action");
+            const bool completed = received && (action == state.end() || action->value("status", "") != "unknown");
+            appendHistory({sentCommand_,"",continuationStatus_,std::move(state),
                 {{"status",completed?"completed":"unknown"},{"response",*response},{"error",error.what()}},trajectory_.size()});
         }
-        if(onState)onState({});throw;
+        if(onState)onState({});message_=error.what();
     }
 }
 std::vector<Widget*> UIWorldSession::controls(){
@@ -455,7 +479,7 @@ void UIWorldSession::updatePreviewTokenCount() {
 }
 
 void UIWorldSession::update(const InputState& input,float dt,const PanelRect& area){
-    report([&]{receive();});if(editor_.document().json()!=lastDocument_)refresh();
+    if(editor_.document().json()!=lastDocument_)refresh();
     layout(area);const auto clipped=input.clipped(area.origin,area.size);
     available_->setVisible(!challenge_ && currentEpisode() && !done_ && !client_.busy());if(!available_->isVisible())available_->collapse();
     auto widgets=controls();Widget* popup=nullptr;
@@ -464,7 +488,23 @@ void UIWorldSession::update(const InputState& input,float dt,const PanelRect& ar
     if(!challenge_ && composerVisible_)actions_.update(clipped,dt,{{area.origin.x+8,area.origin.y+342},{area.size.x-16,160}},GRIM::UI::InputRouter::get().currentPanel);
     updatePreviewTokenCount();
 }
-void UIWorldSession::hide(){actions_.hide();for(auto* w:controls()){w->cancelInput();if(auto* d=dynamic_cast<UIDropdown*>(w))d->collapse();}client_.stop();live_=recording_=false;initialModelInput_.reset();continuationStatus_="terminated: stopped";if(onState)onState({});}
+void UIWorldSession::stop() {
+    client_.stop();
+    live_ = recording_ = false;
+    initialModelInput_.reset();
+    continuationStatus_ = "terminated: stopped";
+    message_ = "Stopping worker...";
+    if (onState) onState({});
+}
+
+void UIWorldSession::hide() {
+    actions_.hide();
+    for (auto* widget : controls()) {
+        widget->cancelInput();
+        if (auto* dropdown = dynamic_cast<UIDropdown*>(widget)) dropdown->collapse();
+    }
+    stop();
+}
 void UIWorldSession::draw(OverlayRenderer& r,const PanelRect& area){
     using namespace UITheme::Colors;layout(area);r.pushClipRect(area.origin,area.size);r.drawRect(area.origin,area.size,CardSurface);
     const float x=area.origin.x+8,y=area.origin.y;

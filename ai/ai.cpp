@@ -1,7 +1,6 @@
 #include "ai.hpp"
 #include "bootstrap/bootstrap.hpp"  // MMO orchestrator globals
 #include "../MMO/Core/SessionContextManager.hpp"
-#include "../MMO/Core/Registries/ToolRegistry.hpp"
 #include "../MMO/Core/Registries/ModelRegistry.hpp"
 #include "nlp/NlpAnnotation.hpp"
 #include "nlp/RouterMetadataBuilder.hpp"
@@ -307,7 +306,6 @@ std::future<std::string> callAIAsync(
         }
 
         // Build router metadata envelope
-        auto& toolReg = GRIM::MMO::ToolRegistry::instance();
         GRIM::RouterMetadataBuilder builder;
         builder.setAnnotation(annotation)
                .setContextV2(snapshot);
@@ -320,7 +318,6 @@ std::future<std::string> callAIAsync(
         ctx.turn_id = ctx.request_id;
         ctx.prompt = prompt;
         ctx.metadata_json = meta.toJson().dump();
-        ctx.tool_registry_version = toolReg.version();
 
         // Pull the system prompt from the session's authoritative history
         // (SessionContextManager); the current prompt is passed separately

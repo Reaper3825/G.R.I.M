@@ -1,6 +1,6 @@
 #pragma once
 #include "core/host_exports.hpp"
-#include "ui/world_lab/world_goal.hpp"
+#include "world_lab/world_goal.hpp"
 
 namespace GRIM::MMO { class ModelLoader; class ResourceSignal; }
 namespace GRIM::UI {

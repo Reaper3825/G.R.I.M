@@ -213,7 +213,6 @@ void ProviderRegistry::publishPrepared(const std::vector<Record>& records, bool 
         tools_.tool_index_.swap(nextTools);
         tools_.alias_index_.swap(nextAliases);
         if (startup) startupProviders_ = std::move(startupProviders);
-        ++tools_.version_;
     }
     for (const auto& id : published) for (auto* listener : listeners) {
         try { listener->onToolRegistered(id); } catch (...) {}
@@ -230,13 +229,11 @@ void ProviderRegistry::unpublishPrepared(const std::vector<Record>& records) {
             if (!record->published) continue;
             for (const auto& [id, tool] : record->tools) removed.push_back(id);
         }
-        bool changed = false;
         bool resourcesChanged = false;
         for (const auto& record : records) {
             if (!record->published) continue;
             record->published = false;
             markProviderUpdatedLocked(*record, true, true);
-            changed = true;
             for (const auto& [id, tool] : record->tools) tools_.tool_index_.erase(id);
             std::erase_if(tools_.alias_index_, [&](const auto& alias) {
                 return record->tools.contains(alias.second);
@@ -244,7 +241,6 @@ void ProviderRegistry::unpublishPrepared(const std::vector<Record>& records) {
             resourcesChanged |= !record->resources.empty() || !record->nativeResources.empty();
         }
         if (resourcesChanged) resources_.advanceVersionLocked();
-        if (changed) ++tools_.version_;
     }
     for (const auto& id : removed) for (auto* listener : listeners) {
         try { listener->onToolUnregistered(id); } catch (...) {}

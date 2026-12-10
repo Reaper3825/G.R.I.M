@@ -1,6 +1,6 @@
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
-#include "ui/world_lab/live_world_profile_assignments.hpp"
-#include "ui/world_lab/live_world_turn.hpp"
+#include "world_lab/live_world_profile_assignments.hpp"
+#include "world_lab/live_world_turn.hpp"
 #include <iostream>
 
 using namespace GRIM::MMO;
@@ -99,15 +99,14 @@ int main() try {
 
         const auto timestamp = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
         std::filesystem::last_write_time(file, timestamp);
-        const auto version = ToolRegistry::instance().version();
         resource.state["visible"] = false;
         check(providers.resources().publishResource(provider.instance, resource), "publish resource state");
         resource.state["frame"] = 1;
         check(providers.resources().publishResource(provider.instance, resource), "publish latest resource state");
         providers.dispatchProviderUpdates();
         providers.dispatchProviderUpdates();
-        check(deliveries == 1 && session.providerInRoom(session.location())->resources.front() == resource &&
-              ToolRegistry::instance().version() == version, "Resource deliveries did not coalesce to current state");
+        check(deliveries == 1 && session.providerInRoom(session.location())->resources.front() == resource,
+              "Resource deliveries did not coalesce to current state");
 
         auto replacement = provider;
         replacement.instance = "second";
@@ -302,7 +301,7 @@ int main() try {
         const auto state = session.observation();
         session.submitCommand("inventory");
         check(state.at("tools").empty() && session.history().back().state.at("tool_catalog").at("tools").size() == 1 &&
-              !state.contains("world_revision") && !state.contains("registry_revision") &&
+              !state.contains("world_revision") &&
               !state.contains("resource_revision") && session.document().json() == topology,
               "Tool withdrawal changed topology, affected another provider, or retained revision fields");
     }

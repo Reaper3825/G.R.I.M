@@ -71,7 +71,6 @@ bool ToolRegistry::updateMetadata(const ToolDescriptor& descriptor, const Provid
         it->second->descriptor = std::move(updated.descriptor);
         alias_index_.swap(aliases);
         providers_.markProviderUpdatedLocked(*providers_.records_.at(owner.name), true, false);
-        ++version_;
     }
     for (auto* listener : listeners) listener->onToolUpdated(descriptor.tool_id);
     return true;
@@ -94,7 +93,6 @@ bool ToolRegistry::unregisterTool(const std::string& id, const std::string& prov
             if (alias->second == id) alias = alias_index_.erase(alias);
             else ++alias;
         }
-        ++version_;
     }
     for (auto* listener : listeners) listener->onToolUnregistered(id);
     return true;
@@ -102,6 +100,16 @@ bool ToolRegistry::unregisterTool(const std::string& id, const std::string& prov
 
 nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& arguments,
                                     const ToolInvocationOptions& options) {
+    return invokeSelected(name, arguments, options, nullptr);
+}
+
+nlohmann::json ToolRegistry::invokeBound(const std::string& name, const ArgumentBinder& bind,
+                                         const ToolInvocationOptions& options) {
+    return invokeSelected(name, {}, options, &bind);
+}
+
+nlohmann::json ToolRegistry::invokeSelected(const std::string& name, const std::string& arguments,
+                                            const ToolInvocationOptions& options, const ArgumentBinder* bind) {
     const bool sandbox = options.mode == ToolExecutionMode::Sandbox;
     switch (options.mode) {
         case ToolExecutionMode::Production:
@@ -115,11 +123,10 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
     }
     ProviderRegistry::Record owner;
     std::shared_ptr<Entry> entry;
+    std::optional<RegisteredTool> bindingTool;
     std::string id;
     {
         std::lock_guard<std::mutex> lock(providers_.mutex_);
-        if (options.expected_registry_version && *options.expected_registry_version != version_)
-            return makeToolResult(false, "Tool registry changed; inspect and retry", "ERR_TOOL_STALE", "");
         id = resolveLocked(name);
         if (id.empty()) return makeToolResult(false, "Unknown command: " + name, "ERR_UNKNOWN_CMD", "");
         const auto* indexed = tool_index_.at(id);
@@ -131,10 +138,20 @@ nlohmann::json ToolRegistry::invoke(const std::string& name, const std::string& 
         } else if (options.require_canonical_model && (id != name || entry->descriptor.usage_type != ToolUsage::Model)) {
             return makeToolResult(false, "Canonical Model tool required", "ERR_TOOL_NOT_MODEL", "");
         }
+        if (bind) {
+            bindingTool = RegisteredTool{sandbox ? sandboxTool(entry->descriptor) : entry->descriptor,
+                                         *entry->provider};
+        }
     }
     nlohmann::json result;
     try {
-        result = owner->native->invokeTool(entry->local_id, arguments, options.wait_for_completion,
+        std::string boundArguments;
+        if (bind) {
+            const auto error = (*bind)(*bindingTool, boundArguments);
+            if (!error.empty()) return makeToolResult(false, error, "ERR_TOOL_ARGUMENT_BINDING", "");
+        }
+        result = owner->native->invokeTool(entry->local_id, bind ? boundArguments : arguments,
+                                          options.wait_for_completion,
                                           sandbox ? options.sandbox_root : std::string{});
     } catch (const std::exception& error) {
         result = makeToolResult(false, "[Error] Exception while running command: " + name + ": " + error.what(),
@@ -175,9 +192,8 @@ std::optional<RegisteredTool> ToolRegistry::getTool(const std::string& name, Too
     return RegisteredTool{entry.descriptor, *entry.provider};
 }
 
-std::vector<ToolDescriptor> ToolRegistry::getAllTools(uint64_t* revision) const {
+std::vector<ToolDescriptor> ToolRegistry::getAllTools() const {
     std::lock_guard<std::mutex> lock(providers_.mutex_);
-    if (revision) *revision = version_;
     std::vector<ToolDescriptor> result;
     for (const auto& [id, entry] : tool_index_) result.push_back(entry->descriptor);
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
@@ -186,9 +202,8 @@ std::vector<ToolDescriptor> ToolRegistry::getAllTools(uint64_t* revision) const 
     return result;
 }
 
-std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(uint64_t* revision, ToolExecutionMode mode) const {
+std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(ToolExecutionMode mode) const {
     std::lock_guard lock(providers_.mutex_);
-    if (revision) *revision = version_;
     std::vector<RegisteredTool> result;
     for (const auto& [id, entry] : tool_index_) {
         if (mode == ToolExecutionMode::Sandbox) {
@@ -205,8 +220,8 @@ std::vector<RegisteredTool> ToolRegistry::getRegisteredTools(uint64_t* revision,
     return result;
 }
 
-std::vector<ToolDescriptor> ToolRegistry::getModelTools(uint64_t* revision) const {
-    auto result = getAllTools(revision);
+std::vector<ToolDescriptor> ToolRegistry::getModelTools() const {
+    auto result = getAllTools();
     std::erase_if(result, [](const auto& tool) {
         return tool.usage_type != ToolUsage::Model;
     });
@@ -246,15 +261,6 @@ bool ToolRegistry::isRegistered(const std::string& name) const {
 bool ToolRegistry::isExecutable(const std::string& name) const {
     return isRegistered(name);
 }
-std::vector<std::string> ToolRegistry::getExecutableNames(bool include_aliases) const {
-    std::lock_guard<std::mutex> lock(providers_.mutex_);
-    std::vector<std::string> result;
-    for (const auto& [id, entry] : tool_index_) result.push_back(id);
-    if (include_aliases)
-        for (const auto& [alias, id] : alias_index_) result.push_back(alias);
-    std::sort(result.begin(), result.end());
-    return result;
-}
 size_t ToolRegistry::toolCount() const {
     std::lock_guard<std::mutex> lock(providers_.mutex_);
     return tool_index_.size();
@@ -266,10 +272,6 @@ std::optional<std::string> ToolRegistry::resolveAlias(const std::string& name) c
     return id;
 }
 
-uint64_t ToolRegistry::version() const {
-    std::lock_guard<std::mutex> lock(providers_.mutex_);
-    return version_;
-}
 
 void ToolRegistry::addListener(ToolRegistryListener* listener) {
     std::lock_guard<std::mutex> lock(providers_.mutex_);

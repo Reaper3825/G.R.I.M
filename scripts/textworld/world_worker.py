@@ -10,7 +10,7 @@ import time
 import traceback
 from enum import IntEnum
 from pathlib import Path
-from action_catalog import NEXT_CATALOG, action_catalog
+from action_catalog import EXAMINE_CATALOG, NEXT_CATALOG, action_catalog
 from goal_evaluator import BoundGoal, Episode, GoalError, identity, SEMANTICS
 from path_navigation import ENTER_CHILD, GO_PARENT, PathNavigation, path_knowledge_base
 from sandbox_profile import profile_world
@@ -233,7 +233,7 @@ class Session:
             commands = list(result["admissible_commands"])
             for ident in self.catalogs_in_scope(state, "tool_catalog"):
                 for tool_id in sorted(self.live_catalog_tools):
-                    command = f"examine {tool_id} in {self.entity_names[ident]}"
+                    command = EXAMINE_CATALOG.format(target=tool_id, catalog=self.entity_names[ident])
                     if len(command) <= 512:
                         commands.append(command)
             result["admissible_commands"] = sorted(set(commands))
@@ -340,10 +340,6 @@ class Session:
                     return ident, "inspect_entry", entry
         return None
 
-    def is_host_tool_action(self, command, host_tools):
-        verb = re.split(r"[ \t]+", command, maxsplit=1)[0]
-        return verb in host_tools
-
     def canonical_tool_id(self, target):
         if target in self.known_catalog_tools:
             return target
@@ -359,7 +355,7 @@ class Session:
         if resource_action:
             command = "examine " + self.entity_names[resource_action[0]]
         elif virtual:
-            need(len(f"examine {virtual[1]} in {self.entity_names[virtual[0]]}") <= 512,
+            need(len(EXAMINE_CATALOG.format(target=virtual[1], catalog=self.entity_names[virtual[0]])) <= 512,
                  "Catalog inspection command exceeds 512 characters")
             command = "examine " + self.entity_names[virtual[0]]
         elif refresh:
@@ -393,7 +389,7 @@ class Session:
                         observation_request.update(action=resource_action[1], entry=resource_action[2])
                         name = self.entity_names[entity_id]
                         state["_world_command"] = (NEXT_CATALOG.format(catalog=name) if resource_action[1] == "next" else
-                                                   f"examine {resource_action[2]} in {name}")
+                                                   EXAMINE_CATALOG.format(target=resource_action[2], catalog=name))
                     elif opened and (action.name == "open/c" or refresh == entity_id):
                         observation_request["action"] = "open"
                     else:
@@ -401,7 +397,7 @@ class Session:
                     state["_host_observation_request"] = observation_request
                 elif virtual and entity_id == virtual[0] and self.catalog_is_open(state, entity_id):
                     observation_request.update(provider="tool_details", tool_id=virtual[1])
-                    state["_world_command"] = f"examine {virtual[1]} in {self.entity_names[entity_id]}"
+                    state["_world_command"] = EXAMINE_CATALOG.format(target=virtual[1], catalog=self.entity_names[entity_id])
                     state["_host_observation_request"] = observation_request
                 elif (action.name == "open/c" or refresh == entity_id) and self.catalog_is_open(state, entity_id):
                     state["_host_observation_request"] = observation_request
@@ -435,11 +431,6 @@ class Session:
         roster = request.get("catalog_tools", [])
         need(isinstance(roster, list) and all(isinstance(tool_id, str) and tool_id and
              not any(c in tool_id for c in "\r\n\x00") for tool_id in roster), "Invalid catalog tool roster")
-        host_tools = request.get("host_action_tools", [])
-        need(isinstance(host_tools, list) and all(isinstance(tool_id, str) and
-             re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", tool_id) for tool_id in host_tools),
-             "Invalid host action tool roster")
-        host_tools = set(host_tools)
         if op in ("compile", "validate"):
             document = (profile_world(self.directory / "profile")
                         if mode == ToolExecutionMode.Sandbox else request["document"])
@@ -511,19 +502,20 @@ class Session:
             result = self.observation(self.env.state)
             result.pop("observation_request", None)
             return {"state": result}
+        if op == "begin_host_action":
+            need(not self.done, "Episode is finished; reset or start another Goal")
+            action_id = request.get("id")
+            need(type(action_id) is int and action_id > 0, "A host action ID is required")
+            self.pending_host_action = action_id if mode == ToolExecutionMode.Sandbox else None
+            self.last_host_completion = None
+            result = self.observation(self.env.state)
+            result.pop("observation_request", None)
+            return {"state": result}
         if op == "step":
             need(not self.done, "Episode is finished; reset or start another Goal")
             command = self.command(request.get("command", ""))
             self.pending_host_action = None
             self.last_host_completion = None
-            if self.is_host_tool_action(command, host_tools):
-                if mode == ToolExecutionMode.Sandbox:
-                    self.pending_host_action = request.get("id")
-                result = self.observation(self.env.state)
-                result.pop("observation_request", None)
-                # Echo the host's exact input before native trimming changes a resource name.
-                result["host_action_request"] = {"command": request["command"]}
-                return {"state": result}
             state, score, engine_done = self.step(self.env, command)
             self.episode.advance(raw_facts(state), engine_done, command)
             result = self.observation(state, score, engine_done)
@@ -532,8 +524,6 @@ class Session:
             commands = request.get("commands", [])
             need(isinstance(commands, list) and len(commands) <= 1000, "A solution supports 0-1000 commands")
             commands = [self.command(command) for command in commands]
-            need(not any(self.is_host_tool_action(command, host_tools) for command in commands),
-                 "Host actions cannot be replayed as native solution witnesses")
             witness = request.get("witness")
             if witness is not None:
                 need(isinstance(witness, dict) and witness.get("identity") == self.episode.identity,
@@ -573,11 +563,11 @@ def serve(directory):
                 need(request_path.stat().st_size <= MAX_BYTES, "Request exceeds 16 MB")
                 request = json.loads(request_path.read_text(encoding="utf-8"))
                 request_id = request["id"]
-                need(request.get("protocol") == 2, "Unsupported worker protocol; restart/recompile with the current client")
-                response = {"protocol": 2, "id": request_id, "ok": True, "result": session.handle(request)}
+                need(request.get("protocol") == 3, "Unsupported worker protocol; restart/recompile with the current client")
+                response = {"protocol": 3, "id": request_id, "ok": True, "result": session.handle(request)}
             except Exception as error:
                 traceback.print_exc()
-                response = {"protocol": 2, "id": request_id, "ok": False,
+                response = {"protocol": 3, "id": request_id, "ok": False,
                             "error": str(error), "entity_id": getattr(error, "entity_id", ""),
                             "source_id": getattr(error, "source_id", ""),
                             "collection": getattr(error, "collection", ""), "index": getattr(error, "index", -1)}

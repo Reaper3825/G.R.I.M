@@ -1,6 +1,6 @@
 #include "EnvironmentSession.hpp"
-#include "../../../../../ui/world_lab/world_command.hpp"
-#include "../../../../../ui/world_lab/environment_registry.hpp"
+#include "world_lab/world_command.hpp"
+#include "world_lab/environment_registry.hpp"
 
 #include "../UnigramByte/SequenceLocalAtomTable.hpp"
 

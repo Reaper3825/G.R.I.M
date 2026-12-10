@@ -1,9 +1,9 @@
-#include "ui/world_lab/world_document.hpp"
-#include "ui/world_lab/environment_registry.hpp"
+#include "world_lab/world_document.hpp"
+#include "world_lab/environment_registry.hpp"
 #include "ui/world_lab/ui_world_canvas.hpp"
 #include "ui/world_lab/ui_world_lab_view.hpp"
 #include "ui/world_lab/ui_world_session.hpp"
-#include "ui/world_lab/world_observation.hpp"
+#include "world_lab/world_observation.hpp"
 #include "ui/input/ui_input_router.hpp"
 #include "ui/overlay_renderer.hpp"
 #include "core/input_parser.hpp"
@@ -254,7 +254,7 @@ void runWorldLabTests(){
     // Drawing and tab lifecycle execute with the existing renderer sinks.
     OverlayRenderer renderer;canvas.drawOverlay(renderer,{});
     UIWorldLabView view(directory/"recovery.json",directory/"games");
-    auto viewFrame=[&](const InputState& in){router.beginFrame();router.currentPanel=90;view.update(in,0,{{0,0},{1000,900}},90);view.draw(renderer,{{0,0},{1000,900}});router.endFrame();};
+    auto viewFrame=[&](const InputState& in){view.tickSessions();router.beginFrame();router.currentPanel=90;view.update(in,0,{{0,0},{1000,900}},90);view.draw(renderer,{{0,0},{1000,900}});router.endFrame();};
     auto click=[&](Vec2 p){InputState in;in.mousePos=p;in.mousePressed[0]=in.mouseDown[0]=true;viewFrame(in);in.mousePressed[0]=in.mouseDown[0]=false;in.mouseReleased[0]=true;viewFrame(in);};
     viewFrame({});
     click({750,340});click({750,390});

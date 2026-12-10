@@ -1,7 +1,7 @@
 #include "core/plugin_manager.hpp"
 #include "plugin_batch_fixture.hpp"
 #include "MMO/Core/Registries/ToolRegistry.hpp"
-#include "ui/world_lab/world_tool_dispatch.hpp"
+#include "world_lab/world_tool_dispatch.hpp"
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -61,7 +61,7 @@ void runToolInspectionPluginTests(const std::filesystem::path& pluginDirectory) 
     matches(invoke("tool_info", "missing"), false, "[Error] Tool not found: missing", "ERR_NOT_FOUND");
     matches(invoke("list_tools", "missing"), false, "[Error] No tools in category: missing", "ERR_NO_CATEGORY");
     for (const auto* command : {"tool_inspection.list_tools", "tool_inspection.tool_info list_tools", "tool_inspection.tool_stats 1"}) {
-        const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1, registry.version());
+        const auto result = GRIM::WorldLab::WorldToolDispatch::execute(command, 1);
         check(result.at("status") == "completed" &&
               nlohmann::json::parse(result.at("feedback").get<std::string>()).at("message") == result.at("message"),
               "Tool inspection results were not visible in the world");

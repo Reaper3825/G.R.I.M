@@ -1,7 +1,9 @@
 #pragma once
+#include "world_command.hpp"
 #include "MMO/Core/Descriptors/RegisteredResource.hpp"
 #include "MMO/Core/Descriptors/RegisteredTool.hpp"
 #include "MMO/Core/ToolExecutionMode.hpp"
+#include <algorithm>
 #include <cctype>
 #include <map>
 #include <set>
@@ -9,10 +11,6 @@
 #include <string_view>
 
 namespace GRIM::WorldLab {
-
-inline std::string_view worldVerbId(std::string_view command) {
-    return command.substr(0, command.find_first_of(" \t"));
-}
 
 inline std::string foldResourceName(std::string name) {
     for (auto& ch : name) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
@@ -31,6 +29,10 @@ struct BoundWorldAction {
 // Sandbox callers obtain their verbs from the registry's scoped roster.
 inline bool worldVerbForMode(const MMO::ToolDescriptor& tool, MMO::ToolExecutionMode mode) {
     return mode == MMO::ToolExecutionMode::Sandbox ? tool.worldArgumentType().has_value() : tool.isWorldVerb();
+}
+
+inline auto findWorldVerb(std::span<const MMO::RegisteredTool> verbs, std::string_view command) {
+    return std::ranges::find(verbs, worldVerbId(command), &MMO::RegisteredTool::tool_id);
 }
 
 inline std::vector<BoundWorldAction> bindWorldActions(const MMO::RegisteredTool& verb,

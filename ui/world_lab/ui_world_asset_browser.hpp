@@ -1,5 +1,5 @@
 #pragma once
-#include "world_asset.hpp"
+#include "world_lab/world_asset.hpp"
 #include "ui/primitives/ui_inputbox.hpp"
 #include "ui/primitives/ui_dropdown.hpp"
 #include "ui/primitives/ui_scrollbox.hpp"

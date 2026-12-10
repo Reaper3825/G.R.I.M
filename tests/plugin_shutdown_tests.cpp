@@ -3,7 +3,6 @@
 #include "core/plugin_api_impl.hpp"
 #include "core/plugin_notifications.hpp"
 #include "error_manager.hpp"
-#include "helpers/grim_input.hpp"
 #include "logger.hpp"
 #include <algorithm>
 #include <iostream>
@@ -27,9 +26,6 @@ void logError(const std::string&, const std::string& message) { errors.push_back
 // These host services are outside the loader fixtures' scope.
 void publishPluginNotification(const std::string&, const std::string&) {}
 std::string ErrorManager::getUserMessage(const std::string& code) { return code; }
-namespace GRIMInput {
-std::pair<std::string, std::string> parseInput(const std::string&) { return {}; }
-}
 namespace GRIM::UI {
 void registerProviderPanelLease(GrimPluginHandle, const std::shared_ptr<ProviderPanelLease>&) {}
 void retireProviderPanels(const std::shared_ptr<ProviderPanelLease>&) {}

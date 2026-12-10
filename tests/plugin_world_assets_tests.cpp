@@ -1,4 +1,4 @@
-#include "ui/world_lab/world_asset.hpp"
+#include "world_lab/world_asset.hpp"
 #include <iostream>
 #include <stdexcept>
 

@@ -3,9 +3,9 @@
 #include "MMO/Core/Registries/ToolRegistry.hpp"
 #include "error_manager.hpp"
 #include "resources/models/GRIM-text/Shared/Environment/EnvironmentInput.hpp"
-#include "ui/world_lab/live_world_session.hpp"
-#include "ui/world_lab/world_observation.hpp"
-#include "ui/world_lab/world_tool_dispatch.hpp"
+#include "world_lab/live_world_session.hpp"
+#include "world_lab/world_observation.hpp"
+#include "world_lab/world_tool_dispatch.hpp"
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -14,7 +14,7 @@
 #include <cstdlib>
 #include <thread>
 #ifdef GRIM_APPLICATION_TEXTWORLD_TESTS
-#include "ui/world_lab/textworld_client.hpp"
+#include "world_lab/textworld_client.hpp"
 #endif
 
 // Native discovery and launch fixtures live inside the DLL. The host supplies no application implementation.
@@ -90,7 +90,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     check(!registry.getTool("applications.open", sandboxMode) && !registry.getTool("applications.search", sandboxMode) &&
           !registry.getTool("applications.refresh", sandboxMode), "Sandbox advertised a native application action");
     const auto sandboxRequest = [&](const std::string& command, const std::string& root) {
-        return GRIM::WorldLab::WorldToolDispatch::execute(command, 1, registry.version(), {}, {}, sandboxMode, root);
+        return GRIM::WorldLab::WorldToolDispatch::execute(command, 1, {}, {}, sandboxMode, root);
     };
     const auto sandboxValue = [](const nlohmann::json& receipt) {
         return nlohmann::json::parse(receipt.at("feedback").get<std::string>()).at("value");
@@ -220,7 +220,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
                   "Model feedback exposed an internal application identifier or omitted the name");
         };
         json listing;
-        applyHostActionObservation(listing, WorldToolDispatch::execute("applications.list", 1, registry.version()));
+        applyHostActionObservation(listing, WorldToolDispatch::execute("applications.list", 1));
         check(listing.at("feedback").get<std::string>().find("launch_target") != std::string::npos,
               "Provider application listing was changed by the model view");
         expectCompactApplication(modelObservation(listing));
@@ -275,7 +275,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         const auto command = observedText.substr(commandStart, observedText.find('\n', commandStart) - commandStart);
         check(command == launchCommand, "Model context did not contain the exact launch command");
         originalEntities = resourceCatalogEntities(pages);
-        const auto result = WorldToolDispatch::execute(command, 1, registry.version(), originalEntities);
+        const auto result = WorldToolDispatch::execute(command, 1, originalEntities);
         check(result.at("status") == "completed" &&
               json::parse(result.at("feedback").get<std::string>()).at("value").at("launch_requested") == true,
               "TextWorld could not dispatch the command from model context");
@@ -284,11 +284,11 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         expectCompactApplication(modelObservation(launchedState));
         json inspectedState;
         applyHostActionObservation(inspectedState, WorldToolDispatch::execute("applications.inspect Test editor", 1,
-            registry.version(), originalEntities));
+            originalEntities));
         expectCompactApplication(modelObservation(inspectedState));
         const auto verb = registry.getTool("applications.launch");
         const auto reference = worldEntityReference(originalEntities.front());
-        check(WorldToolDispatch::execute(legacyLaunchCommand, 4, registry.version(), originalEntities).at("status") == "failed",
+        check(WorldToolDispatch::execute(legacyLaunchCommand, 4, originalEntities).at("status") == "failed",
               "A visible entity was dispatched using the retired JSON command syntax");
         check(verb && resolveWorldActionTarget(*verb, originalEntities, reference) == &originalEntities.front(),
               "Qualified entity reference failed to bind");
@@ -311,7 +311,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         check(!closed.contains("resource_inspection") && closed.at("resource_actions") == json::array({"applications.list"}),
               "A closed catalog exposed an application entity or action");
         for (const auto& submitted : {launchCommand, legacyLaunchCommand}) {
-            check(WorldToolDispatch::execute(submitted, 2, registry.version(), resourceCatalogEntities(pages))
+            check(WorldToolDispatch::execute(submitted, 2, resourceCatalogEntities(pages))
                       .at("status") == "failed", "An out-of-scope launch reached the provider");
         }
     }
@@ -371,6 +371,32 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
         step("open software shelf");
         check(step("close software shelf").at("resource_actions") == json::array({"applications.list", "applications.refresh software shelf"}) &&
               step(legacyLaunchCommand).at("host_action").at("status") == "failed", "Closing the catalog retained launch access");
+        const auto waitForReply = [&] {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+            while (std::chrono::steady_clock::now() < deadline) {
+                if (auto reply = client.poll()) return *reply;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            throw std::runtime_error("Timed out waiting for the application client");
+        };
+        const auto calls = [&] { return registry.getTool("applications.list")->usage_count; };
+        const auto beforeReplay = calls();
+        check(client.begin({{"op", "verify_solution"}, {"commands", {"  applications.list"}}}),
+              "Could not start witness verification");
+        const auto rejected = waitForReply();
+        check(!rejected.at("ok").get<bool>() && rejected.at("error").get<std::string>().find("cannot be replayed") != std::string::npos &&
+              calls() == beforeReplay, "Witness verification reached a provider or lost its routing error");
+        check(client.submitCommand("applications.list", GRIM::MMO::ToolExecutionMode::Production),
+              "Could not start an action before stop");
+        const auto dispatchDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (calls() == beforeReplay && std::chrono::steady_clock::now() < dispatchDeadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        check(calls() == beforeReplay + 1, "The provider did not settle before stop");
+        client.stop();
+        const auto stopped = waitForReply().at("result");
+        check(stopped.at("stopped") == true &&
+              stopped.at("last_response").at("result").at("state").at("host_action").at("status") == "completed",
+              "Stop discarded the provider receipt");
         std::cout << "TextWorld application verb passed through the real worker and fixture provider\n";
     }
     {
@@ -441,7 +467,7 @@ void runApplicationPluginTests(const std::filesystem::path& pluginDirectory) {
     check(reloadedTool && reloadedTool->provider.instance != originalTool->provider.instance, "Application DLL did not reload");
     check(reloaded.at("resource_id") == applicationId && reloaded.at("runtime_id") == app.at("runtime_id"),
           "Reload fixture did not retain matching application IDs");
-    check(GRIM::WorldLab::WorldToolDispatch::execute(launchCommand, 3, registry.version(), originalEntities)
+    check(GRIM::WorldLab::WorldToolDispatch::execute(launchCommand, 3, originalEntities)
               .at("status") == "failed", "A launch selected in an old provider instance reached its replacement");
     check(registry.invoke("applications.launch", launchArgs.dump()).at("status") == "completed", "Matching application IDs failed after reload");
     PluginManager::shutdownBatch();

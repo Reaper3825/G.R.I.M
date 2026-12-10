@@ -66,7 +66,7 @@ and deleted-reference checks; no host/model runtime build or deployment.
 | Implemented observation append | [RuntimeContextAppend.cu](../resources/models/GRIM-text/Shared/InferenceState/RuntimeContextAppend.cu) validates/remaps atoms and appends runtime context for resume. | [Phase2_RLTrainingLoop.cu](../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.cu) remains an always-throwing, unbuilt/undispatched scoring/loss/update scaffold. |
 | Implemented host request routing | [ai.cpp](../ai/ai.cpp) uses direct `grim_native` / `ollama` paths and an orchestrator path for other enabled configurations. [Orchestrator.cpp](../MMO/Core/Orchestrator.cpp) owns route/sub-model/synthesis orchestration. | Plan's universal enforced single-path rule is not current source behavior. Historical `ai_interpret()` action wiring is not the active call surface. |
 | Implemented session state | [SessionContextManager.hpp](../MMO/Core/SessionContextManager.hpp) / [`.cpp`](../MMO/Core/SessionContextManager.cpp) own history, supplied reasoning state, referents, pending interactions, and snapshots; `beginTurn(session_id, turn_id, raw, normalized)` returns void. `clearHistory()` clears; `trimHistory()` caps messages. | Permanent-session token retirement/capsules and the personalization queue are pending, not implied by the session owner. |
-| Implemented sole tool store | [ToolRegistry.hpp](../MMO/Core/Registries/ToolRegistry.hpp) publishes metadata and handlers together (`registerTool`, `registerBatch`, provider-generation publication/replacement). `ToolRegistry::invoke()` accepts optional revision and canonical Model ID checks. Policy remains caller-owned. | No `commandMap`/`CommandRegistry` metadata mirror or seeding bridge. Registry primitives do not prove end-to-end autonomous gated execution. |
+| Implemented sole tool store | [ToolRegistry.hpp](../MMO/Core/Registries/ToolRegistry.hpp) publishes metadata and handlers together (`registerTool`, `registerBatch`, provider-generation publication/replacement). `ToolRegistry::invoke()` accepts an optional canonical Model ID check. Policy remains caller-owned. | No `commandMap`/`CommandRegistry` metadata mirror or seeding bridge. Registry primitives do not prove end-to-end autonomous gated execution. |
 | Implemented plugin-owned surfaces | [input_plugin.cpp](../plugins/input_plugin/input_plugin.cpp) owns input tool registration over API v3.9 host services; [ui_plugin.cpp](../plugins/ui_plugin/ui_plugin.cpp) owns generic panel tools. [core_plugin.cpp](../plugins/core_plugin.cpp) retains surface create/destroy and OSINT UI registration. | No duplicate built-in input/panel registration; host perception/input/UI services remain host-owned. |
 | Implemented retirement | [RETIRED_AGENT_TOOLS.md](RETIRED_AGENT_TOOLS.md) and `core_plugin.cpp` describe eleven removed AI/NLP/admin tool registrations. | Retained handlers, conversation, routing, grammar, and session services are not deletion or migration targets. |
 | Implemented bootstrap systems | [bootstrap.cpp](../bootstrap/bootstrap.cpp) wires hardware inventory, resource signal/coordinator, model registry/loader/process/orchestrator, session state, and UI surface lifecycle in named phases. | No claim that every optional integration or planned resource lease is wired. |
@@ -760,7 +760,7 @@ CommandRegistry import or separate command map remains.
 
 **Owns**
 - `TurnSummary` struct — minimal turn record for cross-boundary transfer (turn_id, role, text, token_count)
-- `RequestContext` struct — immutable per-request snapshot: correlation IDs (request_id, session_id, turn_id), prompt, system_prompt, metadata_json, deadline, recent_turns, tool_registry_version
+- `RequestContext` struct — immutable per-request snapshot: correlation IDs (request_id, session_id, turn_id), prompt, system_prompt, metadata_json, deadline
 - `hasDeadline()` / `remainingMs()` helpers
 
 **Does not own**
@@ -771,7 +771,6 @@ CommandRegistry import or separate command map remains.
 **Canonical hook points**
 - Callers construct `RequestContext` before calling `Orchestrator::generate()`
 - Orchestrator passes fields to envelope builders as needed
-- `tool_registry_version` enables cached tool-summary invalidation
 
 **Current consumers**
 - None yet — `OrchestratorRequest` currently serves this role; will be replaced/extended by `RequestContext`

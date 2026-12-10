@@ -26,7 +26,7 @@ Do not apply the two-attempt budget to individual environment actions.
 | Implemented | [train_gpu.cu](../../../resources/models/GRIM-text/training/train_gpu.cu) dispatches to [Phase2_EnvironmentLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_EnvironmentLoop.cu), iterating the schedule, submitting one textual command at Execute close, and grading at Answer close. This is not the removed neural register machine. |
 | Implemented | [RuntimeContextAppend.cu](../../../resources/models/GRIM-text/Shared/InferenceState/RuntimeContextAppend.cu) validates/remaps observation atom channels and appends context for the existing resume scheduler. |
 | Future | [Phase2_RLTrainingLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.cu) always throws and is neither built nor dispatched. Scored-group preparation, policy/reference replay, RL loss/backward/optimizer updates, retries, advantages, EMA, and receipts remain pending. |
-| Implemented host boundary, future RL bridge | [ToolRegistry.hpp](../../../MMO/Core/Registries/ToolRegistry.hpp) publishes metadata and callables together; `ToolRegistry::invoke()` can check a caller-supplied registry revision. Policy remains caller-owned. |
+| Implemented host boundary, future RL bridge | [ToolRegistry.hpp](../../../MMO/Core/Registries/ToolRegistry.hpp) publishes metadata and callables together and can enforce canonical Model tool IDs. Policy remains caller-owned. |
 
 Runtime policy and selected compiled `model.grimcfg` facts are finalized on the
 actual snapshot by [HyperParameters_GPU.hpp](../../../resources/models/GRIM-text/Shared/HyperParameters/HyperParameters_GPU.hpp).
@@ -336,7 +336,7 @@ handlers remain below.
 - [x] Implement scheduled environment interaction with textual Execute-close command dispatch and frozen Answer-close grading. This is single-attempt Goal interaction, not the retry/tool-expression collector below.
 - [ ] Wrap the existing generation entrypoint with the initial-attempt / outcome / optional-retry flow.
 - [ ] Add the task/verifier adapter described above: return overall success, per-criterion outcomes, constraint violations, execution status, and model-visible feedback separately from private grading data.
-- [ ] Bind available tool descriptions/parameters to the task prefix using the existing rendering path; record registry/tool versions and reject calls outside that task's available set.
+- [ ] Bind available tool descriptions/parameters to the task prefix using the existing rendering path and reject calls outside that task's available set.
 - [ ] Connect generated call parsing and argument validation to controlled tool execution, adapting the existing command/result boundary where applicable. Do not treat free-form execute text as proof of execution.
 - [ ] Add `auto_inject_tool_results` through the existing config schema/compiler/loading path and use the same resolved mode in rollout and inference; snapshot it for each episode group.
 - [ ] Route execution/validation/READ errors to automatic feedback before applying the successful-result injection boolean. Test error injection under both values and on both attempts; no READ is required for errors.

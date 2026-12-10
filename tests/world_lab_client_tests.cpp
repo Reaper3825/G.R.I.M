@@ -1,5 +1,5 @@
-#include "ui/world_lab/textworld_client.hpp"
-#include "ui/world_lab/world_document.hpp"
+#include "world_lab/textworld_client.hpp"
+#include "world_lab/world_document.hpp"
 #include "ui/world_lab/ui_world_session.hpp"
 #include "ui/input/ui_input_router.hpp"
 #include "ui/overlay_renderer.hpp"
@@ -80,7 +80,7 @@ void runTextWorldClientTests(){
         return count.get_future();
     }});
     panel.selectGoal(selection);panel.setChallenge(false);
-    auto frame=[&](const InputState& input){auto& router=GRIM::UI::InputRouter::get();router.beginFrame();router.currentPanel=90;panel.update(input,0,{{0,0},{340,650}});router.endFrame();};
+    auto frame=[&](const InputState& input){panel.tickSession();auto& router=GRIM::UI::InputRouter::get();router.beginFrame();router.currentPanel=90;panel.update(input,0,{{0,0},{340,650}});router.endFrame();};
     auto click=[&](float x,float y){InputState input;input.mousePos={x,y+116};input.mousePressed[0]=input.mouseDown[0]=true;frame(input);input.mousePressed[0]=input.mouseDown[0]=false;input.mouseReleased[0]=true;frame(input);};
     auto ready=[&]{const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(135);while(panel.busy() && std::chrono::steady_clock::now()<deadline){frame({});std::this_thread::sleep_for(std::chrono::milliseconds(20));}check(!panel.busy(),"Play panel request timed out");};
     frame({});click(50,48);ready();check(panel.status()=="Ready for a command.",("Play panel did not compile the example: " + panel.status()).c_str());

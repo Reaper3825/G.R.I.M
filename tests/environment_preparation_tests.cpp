@@ -1,5 +1,5 @@
 #include "resources/models/GRIM-text/Shared/Environment/EnvironmentSession.hpp"
-#include "ui/world_lab/environment_registry.hpp"
+#include "world_lab/environment_registry.hpp"
 
 #include <iostream>
 #include <chrono>

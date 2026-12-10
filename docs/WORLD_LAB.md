@@ -203,7 +203,7 @@ separate under `state.engine`. Goal-only changes reuse compilation. Environment
 changes require recompilation; layout, document title, and legacy challenge
 metadata do not alter compiled identity.
 
-Mailbox protocol 2 rejects stale clients/workers. Existing workers must restart
+Mailbox protocol 3 rejects stale clients/workers. Existing workers must restart
 and recompile their environment; old binaries with embedded endings are not
 loaded into the new session path. Validate world compiles/resets an isolated
 candidate and checks binding without replacing live play. Compilation and new
@@ -330,14 +330,16 @@ It finds `scripts/textworld/world_worker.py` by walking ancestors of the working
 directory and executable. No image rebuild is needed: the worker source is mounted
 read-only. The client never pulls/builds an image or installs dependencies.
 
-`ui/world_lab/textworld_client.*` launches a hidden Docker process asynchronously
+`world_lab/textworld_client.*` launches a hidden Docker process asynchronously
 with networking disabled. It mounts only the worker directory read-only and an
 exclusively created temporary session directory writable. Requests/responses are
-protocol-2, ID-matched JSON files published by rename, limited to 16 MB. This file
+protocol-3, ID-matched JSON files published by rename, limited to 16 MB. This file
 mailbox keeps compiler stdout/stderr out of the protocol and avoids blocking pipe
 writes on the UI thread. The worker keeps one interpreter alive between requests.
 Temporary games and logs are removed with the owned session on shutdown. The
-worker also exits after 15 minutes without requests. The native client supports
+worker also exits after 15 minutes without requests. Stop drains the accepted
+request and preserves its response in the stop result. The model workspace polls
+for that result on the system tick, including while the panel is hidden. The native client supports
 Windows and POSIX hosts, including macOS.
 
 ## Editing
@@ -390,16 +392,17 @@ is a single per-user snapshot, not a multi-process document library.
 
 ## Implementation
 
-- `ui/world_lab/world_document.*`: renderer-independent document, validation,
+- `world_lab/world_document.*`: renderer-independent document, validation,
   transactional snapshot history, persistence.
 - `ui/primitives/ui_node.*`: generic canvas-space node geometry, rounded surfaces,
   centered titles with UTF-8-safe ellipsis, hit testing, and connection anchors.
   Nodes draw through any `UICanvas`; their owner supplies input routing and graph behavior.
 - `ui/world_lab/ui_world_canvas.*`: maps rooms to generic nodes and owns object presentation, hit testing,
   drag previews, compass connections, selection, canvas shortcuts.
-- `ui/world_lab/ui_world_lab_view.*`: inspector, toolbar, recovery and lifecycle.
-- `plugins/model_workspace_plugin/ui_training_panel.*`: World Lab registration and Goal database callbacks.
-- `ui/world_lab/world_goal.hpp`: Goal selection boundary, legacy conversion,
+- `ui/world_lab/ui_world_lab_view.*`: inspector, toolbar, and recovery.
+- `plugins/model_workspace_plugin/ui_training_panel.*`: World Lab registration, session tick, and Goal database callbacks.
+- `world_lab/world_tool_dispatch.hpp`: canonical provider verb selection, argument binding, and registry invocation.
+- `world_lab/world_goal.hpp`: Goal selection boundary, legacy conversion,
   bounded versioned episode-record reads, and safe record filenames.
 - `ui/world_lab/ui_world_session.*`: selection, immutable snapshots, Play lifecycle,
   separate witness persistence, and progress display.
@@ -455,7 +458,7 @@ the existing image:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_ui_input_foundation.ps1 -WorldLab -TextWorld
-& 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' run --rm --pull never --network none --mount 'type=bind,source=D:/G.R.I.M/scripts/textworld,target=/worker,readonly' --mount 'type=bind,source=D:/G.R.I.M/tests,target=/tests,readonly' --mount 'type=bind,source=D:/G.R.I.M/ui/world_lab,target=/catalog,readonly' grim-textworld:1.7.0 python /tests/test_world_worker.py
+& 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' run --rm --pull never --network none --mount 'type=bind,source=D:/G.R.I.M/scripts/textworld,target=/worker,readonly' --mount 'type=bind,source=D:/G.R.I.M/tests,target=/tests,readonly' --mount 'type=bind,source=D:/G.R.I.M/world_lab,target=/catalog,readonly' grim-textworld:1.7.0 python /tests/test_world_worker.py
 ```
 
 These verify locked-door gameplay, win/failure, reset, independent solution replay,
@@ -488,7 +491,7 @@ never disclose contents. The move count must advance because TextWorld retains
 `_last_action` after invalid commands. Ordinary entities retain native behavior.
 
 `TextWorldClient` advertises `observation_providers: ["tool_catalog", "tool_details"]`
-on protocol-2 requests. Compilation of provider-bound worlds rejects clients
+on protocol-3 requests. Compilation of provider-bound worlds rejects clients
 without catalog support. The shared `world_observation.hpp` host projection
 fulfills requests after matching response ID/protocol. Catalog requests call
 `ToolRegistry::getModelTools()` and return only IDs, names, and short summaries
@@ -546,20 +549,20 @@ current room. For example, select `ui.hide Settings panel` from Available
 actions when that entity is in scope. The UI provider applies the operation
 to the panel's recorded runtime identity.
 
-The client matches the worker request to the submitted command and invokes the
-canonical tool at the advertised registry revision. World Lab tracks action
-identity and completion separately. The host formats the provider's JSON object
-as model-facing feedback. When the payload is empty, the provider's message is
-included if present.
+The client selects the canonical verb from a registry snapshot and asks the
+worker to open an action boundary. The worker checks whether the episode can
+accept the action and returns its current state. The host selects the handler
+and binds arguments using that handler's metadata, formats the receipt, and
+sends any Sandbox effects back to the worker for Goal evaluation.
 
 Application catalog feedback gives the model app names, counts, and pagination
 commands. Application inspection and launch results use the app name. The host
 retains resource IDs, runtime IDs, and launch paths in structured data. The model
 sees qualified IDs in offered commands when a name alone cannot identify the target.
 
-Host actions leave native moves, facts, and Goal progress alone. Native witness
-replay rejects them. Reset restarts the native episode and leaves host effects
-in place.
+Host actions leave native moves and facts alone. Authored Sandbox Goals can
+evaluate provider effects. The client rejects provider verbs in native solution
+witnesses. Reset restarts the native episode and leaves host effects in place.
 
 Focused checks:
 
@@ -581,7 +584,7 @@ Regenerate the snapshot only when intentionally updating the installed knowledge
 base, then run the host and worker tests:
 
 ```powershell
-& 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' run --rm --pull never --network none --mount 'type=bind,source=D:/G.R.I.M/scripts/textworld,target=/worker,readonly' --mount 'type=bind,source=D:/G.R.I.M/ui/world_lab,target=/output' grim-textworld:1.7.0 python /worker/action_catalog.py --header /output/textworld_action_catalog.generated.hpp
+& 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' run --rm --pull never --network none --mount 'type=bind,source=D:/G.R.I.M/scripts/textworld,target=/worker,readonly' --mount 'type=bind,source=D:/G.R.I.M/world_lab,target=/output' grim-textworld:1.7.0 python /worker/action_catalog.py --header /output/textworld_action_catalog.generated.hpp
 ```
 
 The snapshot contains command parameters and logical preconditions/additions/
@@ -714,8 +717,8 @@ verbs.
 
 Resource revisions and room observations update as the actual panel changes.
 Mouse changes are sampled each UI frame and may reach the live view on its next
-update. Tool registry revisions remain independent. Unloading the provider removes
-its resources; reloading preserves the stable reference with a new runtime ID.
+update. Unloading the provider removes its resources. Reloading preserves the
+stable reference with a new runtime ID.
 Play binds authored panel entities to published resources at run time. A panel
 without a published resource remains a native world object. The panel owner
 controls its lifecycle, and UI Plugin reload updates the registered verbs.

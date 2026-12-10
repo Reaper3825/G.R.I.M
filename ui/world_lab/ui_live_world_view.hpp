@@ -1,9 +1,9 @@
 #pragma once
-#include "live_world_model.hpp"
-#include "live_world_profile_assignments.hpp"
-#include "live_world_session.hpp"
+#include "world_lab/live_world_model.hpp"
+#include "world_lab/live_world_profile_assignments.hpp"
+#include "world_lab/live_world_session.hpp"
 #include "ui_live_world_turns.hpp"
-#include "world_goal.hpp"
+#include "world_lab/world_goal.hpp"
 #include "ui_world_canvas.hpp"
 #include "ui/primitives/ui_button.hpp"
 #include "ui/primitives/ui_dropdown.hpp"
@@ -120,7 +120,6 @@ public:
     }
 
     void update(const InputState& input, float dt, const PanelRect& area, uint64_t panel) {
-        tickSession();
         layout(area);
         if (fitPending_) { canvas_.fitWorld(); fitPending_ = false; }
         const auto clipped = input.clipped(area.origin, area.size);
@@ -175,11 +174,7 @@ public:
         renderer.popClipRect();
     }
     void hide() {
-        if (model_.running()) {
-            model_.stop();
-            tickSession();
-            refresh();
-        }
+        model_.stop();
         for (auto* w : widgets()) w->cancelInput();
         grid_->cancelInput();
         for (auto* dropdown : dropdowns()) dropdown->collapse();
@@ -260,8 +255,6 @@ private:
         captureStatus_.clear();
         if (model_.running()) {
             model_.stop();
-            tickSession();
-            refresh();
             return;
         }
         model_.clearStatus();

@@ -1,6 +1,6 @@
 #pragma once
 #include "core/host_exports.hpp"
-#include "world_asset.hpp"
+#include "world_lab/world_asset.hpp"
 #include "ui_world_actions.hpp"
 #include "ui_world_canvas.hpp"
 #include "ui_world_asset_browser.hpp"

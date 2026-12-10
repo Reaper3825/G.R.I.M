@@ -1,7 +1,7 @@
 #pragma once
-#include "world_goal.hpp"
+#include "world_lab/world_goal.hpp"
 #include "resources/models/GRIM-text/Shared/Environment/EnvironmentInput.hpp"
-#include "textworld_client.hpp"
+#include "world_lab/textworld_client.hpp"
 #include "ui_world_actions.hpp"
 #include "ui/primitives/ui_panel.hpp"
 #include "ui/primitives/ui_button.hpp"
@@ -25,14 +25,13 @@ public:
     int conceptBlockIndex() const { return blockIndex_; }
     void importLegacyGoal();
     void setChallenge(bool value);
+    void tickSession();
     void update(const InputState&,float,const PanelRect&);
     void draw(OverlayRenderer&,const PanelRect&);
     void hide();
     void refresh();
     void prepareCommand(const std::string& command) { command_.setText(command); }
     const std::string& preparedCommand() const { return command_.getText(); }
-    bool apply() { return true; }
-    bool hasPendingEdits() const { return false; }
     bool busy() const { return client_.busy(); }
     const std::string& status() const { return message_; }
     const nlohmann::json& selectedGoal() const { return selected_; }
@@ -56,7 +55,7 @@ private:
     void setToolExecutionMode(GRIM::MMO::ToolExecutionMode mode);
     void layout(const PanelRect&);
     void request(const std::string& operation);
-    void receive();
+    void stop();
     bool currentGame() const;
     bool currentEpisode() const;
     void report(const std::function<void()>&);
