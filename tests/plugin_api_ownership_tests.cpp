@@ -162,9 +162,9 @@ void testWorldVerbArguments() {
           "TextWorld model context lost the no-argument command or value template");
 
     LiveWorldSession live(ProviderRegistry::instance().snapshot().providers);
-    check(live.observation().at("world_action_templates") == state.at("world_action_templates"),
-          "Live and TextWorld offered different value templates");
-    live.command("look");
+    check(!live.observation().contains("world_action_templates"),
+          "Live advertised provider tools outside inventory");
+    live.submitCommand("look");
     check(!live.actionPending(), "Native look entered provider dispatch");
     const auto waitForAction = [&] {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -175,19 +175,22 @@ void testWorldVerbArguments() {
         check(!live.actionPending(), "Live tool dispatch timed out");
     };
     for (const auto* command : {"fixture.bare", "fixture.raw 2 + 2"}) {
-        live.command(command);
+        live.submitCommand(command);
         waitForAction();
         check(live.history().back().state.at("host_action").at("status") == "completed",
               "Live rejected a verb without an entity");
     }
+    live.submitCommand("inventory");
+    check(live.history().back().feedback.find("fixture.raw <text>") != std::string::npos,
+          "Live inventory did not make the directly callable tool discoverable");
     const auto usageBeforeSandbox = registry.getTool("fixture.bare")->usage_count;
     live.setToolExecutionMode(ToolExecutionMode::Sandbox);
-    live.command("fixture.bare");
+    live.submitCommand("fixture.bare");
     check(!live.actionPending() && live.history().back().feedback.starts_with("Action rejected: ") &&
           registry.getTool("fixture.bare")->usage_count == usageBeforeSandbox,
           "Live Sandbox dispatched a tool without a scoped handler");
     live.setToolExecutionMode(ToolExecutionMode::Production);
-    live.command("fixture.bare");
+    live.submitCommand("fixture.bare");
     waitForAction();
     check(live.history().back().state.at("host_action").at("status") == "completed" &&
           registry.getTool("fixture.bare")->usage_count == usageBeforeSandbox + 1,

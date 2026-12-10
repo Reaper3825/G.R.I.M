@@ -72,6 +72,7 @@ public:
         const auto message = result.find("message");
         output["message"] = message != result.end() && message->is_string() ? *message : nlohmann::json("");
         const auto& payload = result.at("payload");
+        if (output.at("status") == "completed") output["payload"] = payload;
         output["feedback"] = payload.empty() && output["message"] != ""
             ? MMO::formatToolResult(nlohmann::json{{"message", output["message"]}})
             : MMO::formatToolResult(payload);

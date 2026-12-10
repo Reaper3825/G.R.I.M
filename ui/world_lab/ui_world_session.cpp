@@ -262,7 +262,8 @@ void UIWorldSession::request(const std::string& op){report([&]{
     }
     if(op=="step"){
         if(done_)throw std::runtime_error("Episode finished; reset to play again");
-        sentCommand_=command_.getText();if(sentCommand_.empty())return;request["command"]=sentCommand_;
+        if(command_.getText().empty())return;
+        sentCommand_=normalizeWorldCommand(command_.getText());
         if(!access_.renderInput)throw std::runtime_error("Model-input preview renderer is unavailable");
         pendingExecute_=access_.renderInput({{"execute",sentCommand_}});
         if(pendingExecute_.empty())throw std::runtime_error("Execute span is missing or ignored in the active configuration");
@@ -284,7 +285,7 @@ void UIWorldSession::request(const std::string& op){report([&]{
         if(record.at("environment")!=compiled_ || recordSelection!=activeBinding)throw std::runtime_error("Saved solution is stale for this environment or Goal");
         request["commands"]=record.at("commands");if(record.contains("witness"))request["witness"]=record.at("witness");
     }
-    if(client_.begin(std::move(request),mode_)){operation_=op;
+    if(op=="step" ? client_.submitCommand(sentCommand_,mode_) : client_.begin(std::move(request),mode_)){operation_=op;
         if(op=="step"){
             trajectory_+=pendingExecute_;pendingExecute_.clear();continuationStatus_="awaiting_action_result";
             // Keep the last authoritative live observation even when inspecting an older boundary.

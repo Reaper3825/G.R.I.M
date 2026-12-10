@@ -9,9 +9,6 @@
 
 namespace GRIM::Environment {
 
-// Trim surrounding span whitespace, then require one nonempty command <=512 bytes.
-std::string validateEnvironmentCommand(const std::string& command);
-
 // Live runtime owner carried across the Phase1/Phase2 boundary. The shared
 // TaskEpisode holds the frozen Goal, trajectory, receipts, and attempt records.
 // Full responses are private host data, not a model-visible observation feed.
@@ -38,7 +35,6 @@ public:
     // incomplete failed attempt. Grading reads the frozen host response only.
     void finishAttempt(const GeneratedSequence& sequence, std::size_t prompt_tokens,
         Episodes::AttemptEndReason reason, std::optional<std::size_t> answer_close_begin = {});
-    void finishExternalAttempt(std::optional<std::string> answer);
     void invalidateAttempt() { episode_.state = Episodes::EpisodeState::InfrastructureInvalid; }
     // Advance in the loader's authored/configured example order, retaining course
     // identity. A new example starts at spawn; the compiled world is reused when
@@ -50,8 +46,6 @@ public:
 private:
     Episodes::AttemptRecord beginAttemptRecord(Episodes::AttemptEndReason reason) const;
     void commitAttempt(Episodes::AttemptRecord attempt, std::optional<GeneratedSequence> sequence = std::nullopt);
-    friend std::unique_ptr<EnvironmentSession> prepareProviderSandboxSession(
-        ScheduledGoal, WorldLab::Document, WorldLab::ProviderSandbox);
     friend std::unique_ptr<EnvironmentSession> prepareEnvironmentSession(
         std::vector<ScheduledGoal>, const std::filesystem::path&);
     std::vector<ScheduledGoal> schedule_;
@@ -72,9 +66,5 @@ private:
 // Destruction of an unpublished candidate stops its worker on every failure.
 std::unique_ptr<EnvironmentSession> prepareEnvironmentSession(
     std::vector<ScheduledGoal> schedule, const std::filesystem::path& games_directory);
-
-// Prepare one isolated Goal using the Live provider-room document and selected profile.
-std::unique_ptr<EnvironmentSession> prepareProviderSandboxSession(
-    ScheduledGoal assignment, WorldLab::Document document, WorldLab::ProviderSandbox sandbox);
 
 } // namespace GRIM::Environment

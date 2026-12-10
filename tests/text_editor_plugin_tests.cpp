@@ -3,7 +3,9 @@
 #include "error_manager.hpp"
 #include "helpers/grim_input.hpp"
 #include "ui/ui_panel_service.hpp"
-#include "ui/world_lab/sandbox_profile.hpp"
+#include "ui/world_lab/live_world_turn.hpp"
+#include "MMO/Core/Registries/ProviderRegistry.hpp"
+#include <thread>
 #include "ui/world_lab/world_tool_dispatch.hpp"
 #include <fstream>
 #include <iostream>
@@ -111,6 +113,86 @@ int main(int argc, char** argv) try {
         check(reply.at("status") == "failed" && reply.at("message").get<std::string>().find(message) != std::string::npos,
               reply.dump());
     };
+
+    {
+        auto providers = ProviderRegistry::instance().snapshot().providers;
+        ProviderSnapshot terminal{{ToolProviderType::Plugin, "Terminal Plugin", "terminal-fixture", ""}};
+        terminal.resources.push_back({"working_directory", "filesystem.directory", "Working directory",
+            {}, 1, {{"path", "C:/host-directory"}}});
+        providers.push_back(std::move(terminal));
+        providers.push_back({{ToolProviderType::Plugin, "Settings Plugin", "settings-fixture", ""}});
+        LiveWorldSession live(std::move(providers));
+        live.setToolExecutionMode(mode);
+        const auto note = "D/lesson.txt";
+        write(source / "drives" / note, "Draft. Original surroundings.\n");
+        const GRIM::ConceptBlockGoal goal{"Edit the note and finish in Settings.",
+            {{"Inspect the directory and report its path."}, {"Save the exact requested change."},
+             {"Read back the saved line and finish in Settings."}}, {{"Use document operations and edit only the assigned note."}}};
+        const Json expected{{"document", note}, {"expected_text", "Ready. Original surroundings.\n"},
+            {"replacement", "Ready."},
+            {"inspected_resource", "working_directory"}, {"final_path", "/Settings"}};
+        const auto start = [&] {
+            live.startGoal("fixture", {{"source_id", "editor-lesson"}, {"goal", GRIM::goalToJson(goal)}}, source, expected);
+        };
+        const auto submit = [&](const std::string& command) {
+            const auto id = live.submitCommand(command);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (live.actionPending() && std::chrono::steady_clock::now() < deadline) {
+                live.pollAction();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            const auto index = live.actionHistoryIndex(id);
+            check(index.has_value(), "Live command did not produce a receipt");
+            return live.history()[*index].state;
+        };
+        const auto edit = [&](bool searchForRange) {
+            Json arguments{{"document", note}};
+            if (searchForRange) {
+                const auto search = submit("editor.search {\"document\":\"D/lesson.txt\",\"query\":\"Draft.\"}");
+                arguments["range"] = search.at("host_action").at("payload").at("matches").at(0);
+                arguments["text"] = "Ready.";
+            } else {
+                const auto read = submit("editor.read {\"document\":\"D/lesson.txt\"}");
+                arguments["revision"] = read.at("host_action").at("payload").at("revision");
+                arguments["old"] = "Draft.";
+                arguments["new"] = "Ready.";
+            }
+            check(submit("editor.replace " + arguments.dump())
+                       .at("host_action").at("status") == "completed", "Live session did not perform the edit");
+            const auto readback = submit("editor.read {\"document\":\"D/lesson.txt\"}");
+            check(readback.at("host_action").at("payload").at("text") == expected.at("expected_text"),
+                  "Live session did not read back the exact saved contents");
+        };
+        start();
+        const auto first = submit("editor.read {\"document\":\"D/lesson.txt\"}");
+        check(first.at("host_action").at("status") == "completed",
+              "The first action could not call a known tool before inventory or navigation");
+        for (const auto [searchForRange, leaveDestination] : {std::pair{true, false}, {false, false}, {true, true}}) {
+            start();
+            const auto input = buildLiveModelInput(live, 12);
+            check(input.dump().find("editor.search") == std::string::npos && !input.contains("callable_tools") &&
+                  liveReplySchema(true).dump().find("editor.search") == std::string::npos,
+                  "The starting turn advertised provider tools or enumerated the registry in the schema");
+            check(submit("go /Terminal").at("location_path") == "/Terminal" &&
+                  submit("examine Working directory").at("resource_inspection").at("state").at("path") == "/profile",
+                  "Room navigation and resource inspection did not use the active Live world");
+            edit(searchForRange);
+            check(submit("inventory").at("tool_catalog").at("tools").size() == roster.size(),
+                  "Inventory and direct dispatch disagreed on Sandbox eligibility");
+            submit("back");
+            submit("enter Settings");
+            if (leaveDestination) submit("back");
+            const auto finish = live.finishAttempt("I saw /profile and saved Ready. I finished in /Settings.");
+            check(live.history().at(finish).state.at("attempt_verdict") == (leaveDestination ? "failed" : "passed"),
+                  "Live grading rejected a valid editing route or accepted the wrong final room");
+        }
+        start();
+        check(submit("editor.search {bad").at("host_action").at("status") == "failed" &&
+              submit("examine editor.search").contains("tool_details") && !live.actionUncertain(),
+              "A rejected invocation blocked inspection or recovery");
+        check(bytes(source / "drives" / note) == "Draft. Original surroundings.\n",
+              "Live editing modified the source fixture");
+    }
 
     constexpr auto document = "D/sub/notes.txt";
     const auto read = success("editor.read", {{"document", document}, {"start_line", 1}, {"end_line", 1}});

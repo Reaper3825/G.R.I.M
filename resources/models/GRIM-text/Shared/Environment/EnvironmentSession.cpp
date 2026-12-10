@@ -1,4 +1,5 @@
 #include "EnvironmentSession.hpp"
+#include "../../../../../ui/world_lab/world_command.hpp"
 #include "../../../../../ui/world_lab/environment_registry.hpp"
 
 #include "../UnigramByte/SequenceLocalAtomTable.hpp"
@@ -9,17 +10,8 @@
 
 namespace GRIM::Environment {
 
-std::string validateEnvironmentCommand(const std::string& text) {
-    const auto first = text.find_first_not_of(" \t\r\n\f\v");
-    if (first == std::string::npos) throw std::invalid_argument("Execute contains no command");
-    auto command = text.substr(first, text.find_last_not_of(" \t\r\n\f\v") - first + 1);
-    if (command.size() > 512 || command.find_first_of("\r\n\0", 0, 3) != std::string::npos)
-        throw std::invalid_argument("Execute must contain one command of at most 512 bytes");
-    return command;
-}
-
 nlohmann::json EnvironmentSession::submitCommand(std::size_t position, const std::string& text) {
-    const auto command = validateEnvironmentCommand(text);
+    const auto command = WorldLab::normalizeWorldCommand(text);
     for (const auto& previous : episode_.actions) {
         if (previous.action_close_position != position) continue;
         if (previous.command != command)
@@ -39,7 +31,7 @@ nlohmann::json EnvironmentSession::submitCommand(std::size_t position, const std
     episode_.actions.push_back({position, command, "pending", {}, {}});
     auto& action = episode_.actions.back();
     try {
-        if (!client_->begin({{"op", "step"}, {"command", command}}, mode_))
+        if (!client_->submitCommand(command, mode_))
             throw std::runtime_error("Environment command was not accepted by the client");
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(135);
         for (;;) {
@@ -74,7 +66,7 @@ nlohmann::json EnvironmentSession::submitCommand(std::size_t position, const std
 void EnvironmentSession::finishAttempt(const GeneratedSequence& sequence, std::size_t prompt_tokens,
     Episodes::AttemptEndReason reason, std::optional<std::size_t> answer_close_begin) {
     using namespace Episodes;
-    if (reason == AttemptEndReason::ExternalAnswer || sequence.token_origins.size() != sequence.token_ids.size() ||
+    if (sequence.token_origins.size() != sequence.token_ids.size() ||
         prompt_tokens > sequence.token_ids.size() ||
         (reason == AttemptEndReason::AnswerClosed) != answer_close_begin.has_value() ||
         (answer_close_begin && (*answer_close_begin < prompt_tokens ||
@@ -110,7 +102,7 @@ Episodes::AttemptRecord EnvironmentSession::beginAttemptRecord(Episodes::Attempt
     attempt.end_reason = reason;
     attempt.environment_snapshot = episode_.latest_environment_response;
     const auto& world = attempt.environment_snapshot.at("result").at("state").at("episode");
-    const bool submitted = reason == AttemptEndReason::AnswerClosed || reason == AttemptEndReason::ExternalAnswer;
+    const bool submitted = reason == AttemptEndReason::AnswerClosed;
     attempt.grade.verdict = submitted && world.at("status") == "succeeded"
         ? GradeVerdict::Passed : GradeVerdict::Failed;
     if (world.contains("requirements")) {
@@ -133,15 +125,6 @@ void EnvironmentSession::commitAttempt(Episodes::AttemptRecord attempt, std::opt
     if (sequence) episode_.sequence = std::move(*sequence);
     episode_.attempts[0] = std::move(committed);
     episode_.state = passed ? EpisodeState::Complete : EpisodeState::AttemptSubmitted;
-}
-
-void EnvironmentSession::finishExternalAttempt(std::optional<std::string> answer) {
-    if (answer && answer->find_first_not_of(" \t\r\n") == std::string::npos)
-        throw std::invalid_argument("External Goal answer is empty");
-    const auto reason = answer ? Episodes::AttemptEndReason::ExternalAnswer : Episodes::AttemptEndReason::ExplicitFinish;
-    auto attempt = beginAttemptRecord(reason);
-    attempt.external_answer = std::move(answer);
-    commitAttempt(std::move(attempt));
 }
 
 namespace {
@@ -263,20 +246,6 @@ std::unique_ptr<EnvironmentSession> prepareEnvironmentSession(
         std::move(schedule), std::move(document), entry.path, games_directory);
     // Compile starts the first example; subsequent examples reuse start_episode.
     auto response = startExample(*candidate->client_, candidate->currentAssignment(), candidate->environment_, true);
-    candidate->episode_.initial_environment_response = response;
-    candidate->episode_.latest_environment_response = std::move(response);
-    return candidate;
-}
-
-std::unique_ptr<EnvironmentSession> prepareProviderSandboxSession(
-    ScheduledGoal assignment, WorldLab::Document document, WorldLab::ProviderSandbox sandbox) {
-    auto candidate = std::make_unique<EnvironmentSession>(
-        std::vector<ScheduledGoal>{std::move(assignment)}, std::move(document),
-        std::filesystem::path{}, std::filesystem::path{});
-    candidate->mode_ = MMO::ToolExecutionMode::Sandbox;
-    candidate->client_ = std::make_unique<WorldLab::TextWorldClient>(std::move(sandbox));
-    auto response = startExample(*candidate->client_, candidate->currentAssignment(), candidate->environment_,
-        true, candidate->mode_);
     candidate->episode_.initial_environment_response = response;
     candidate->episode_.latest_environment_response = std::move(response);
     return candidate;

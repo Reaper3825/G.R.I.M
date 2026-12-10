@@ -49,7 +49,6 @@ void clearPlan(std::deque<Step> steps, std::deque<json> observations) {
 namespace GRIM::WorldLab {
 struct TextWorldClient::Impl { bool pending = false; };
 TextWorldClient::TextWorldClient() : impl_(std::make_unique<Impl>()) {}
-TextWorldClient::TextWorldClient(ProviderSandbox) : TextWorldClient() {}
 TextWorldClient::~TextWorldClient() = default;
 bool TextWorldClient::busy() const { return impl_->pending; }
 bool TextWorldClient::begin(json request, GRIM::MMO::ToolExecutionMode) {

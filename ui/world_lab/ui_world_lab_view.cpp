@@ -316,6 +316,7 @@ void UIWorldLabView::autosave() {
 }
 void UIWorldLabView::update(const InputState& input,float dt,const PanelRect& content,uint64_t panel) {
     if(liveWorldVisible_){liveWorld_->update(input,dt,content,panel);return;}
+    if(liveWorld_)liveWorld_->tickSession();
     layout(content);canvas_.setPanelID(panel);
     const auto clipped=input.clipped(content.origin,content.size);
     librarySplit_.setPanelID(panel);inspectorSplit_.setPanelID(panel);

@@ -1,6 +1,6 @@
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include "ui/world_lab/live_world_profile_assignments.hpp"
-#include "ui/world_lab/live_world_session.hpp"
+#include "ui/world_lab/live_world_turn.hpp"
 #include <iostream>
 
 using namespace GRIM::MMO;
@@ -30,10 +30,10 @@ int main() try {
                                     {"assignments", assignments}});
         };
         writeManifest();
-        const auto profile = liveGoalSandboxProfile(manifest, "fixture-goal");
+        const auto profile = liveGoalAssignment(manifest, "fixture-goal").profile;
         check(profile == fs::canonical(fixture) &&
-              liveGoalSandboxProfile(manifest, "reference-goal").empty() &&
-              liveGoalSandboxProfile(manifest, "ordinary-goal").empty(), "Goal profile lookup selected the wrong fixture");
+              liveGoalAssignment(manifest, "reference-goal").profile.empty() &&
+              liveGoalAssignment(manifest, "ordinary-goal").profile.empty(), "Goal profile lookup selected the wrong fixture");
         LiveSandboxProfile copy(profile);
         const auto staged = fs::path(copy.drivesRoot()).parent_path();
         check(staged != profile && loadJsonFile(staged / "applications.json") == applications,
@@ -51,7 +51,7 @@ int main() try {
         assignments[0]["profile"] = "profiles/../outside";
         writeManifest();
         bool rejected = false;
-        try { (void)liveGoalSandboxProfile(manifest, "fixture-goal"); }
+        try { (void)liveGoalAssignment(manifest, "fixture-goal").profile; }
         catch (const std::exception&) { rejected = true; }
         check(rejected, "Goal assignment accepted a profile outside its profiles directory");
     }
@@ -94,7 +94,7 @@ int main() try {
               room.at("path") == "/Navigation" && room.at("parent_id") == "system_hub",
               "Startup navigation export mismatch");
         const auto topology = session.document().json();
-        session.command("go /Navigation");
+        session.submitCommand("go /Navigation");
         check(session.observation().at("resources").size() == 1, "Resource published before Live was lost");
 
         const auto timestamp = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
@@ -142,11 +142,11 @@ int main() try {
         });
         LiveWorldSession session(std::move(feed.initial));
         live = &session;
-        session.command("examine CPU");
+        session.submitCommand("examine CPU");
         check(session.history().back().feedback.starts_with("Action rejected") &&
               !session.observation().contains("resource_inspection"), "remote resource inspection bypassed room access");
-        session.command("go " + session.providerPath(provider.instance));
-        session.command("examine CPU");
+        session.submitCommand("go " + session.providerPath(provider.instance));
+        session.submitCommand("examine CPU");
         check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current",
               "CPU inspection did not return the agreed readable format");
         check(session.history().back().state.at("resource_inspection") == nlohmann::json(RegisteredResource{resource, provider}),
@@ -190,14 +190,14 @@ int main() try {
         check(std::find(commands.begin(), commands.end(), "look") != commands.end() &&
               std::find(commands.begin(), commands.end(), "resources") == commands.end(),
               "Live did not replace the resources alias with look");
-        session.command("examine cpu by id");
+        session.submitCommand("examine cpu by id");
         check(session.history().back().feedback == "CPU\nLogical cores: 12\nStatus: Current", "Explicit ID inspection format differs");
         resource.state["stale"] = true;
         resource.state["error"] = {{"kind", "exception"}, {"message", "Fixture capture failed"}};
         check(providers.resources().publishResource(provider.instance, resource), "publish stale CPU");
         providers.dispatchProviderUpdates();
         check(!session.observation().contains("resource_inspection"), "Refresh retained an outdated inspection");
-        session.command("examine cpu");
+        session.submitCommand("examine cpu");
         check(session.history().back().feedback ==
               "CPU\nLogical cores: 12\nStatus: Stale - latest capture failed.\nCapture error: Fixture capture failed",
               "Stale inspection hid readings or capture failure");
@@ -207,14 +207,14 @@ int main() try {
         resource.state["data"] = nullptr; resource.state["capture_time_ns"] = nullptr;
         check(providers.resources().publishResource(provider.instance, resource), "publish unavailable CPU");
         providers.dispatchProviderUpdates();
-        session.command("examine CPU");
+        session.submitCommand("examine CPU");
         check(session.history().back().feedback.find("CPU information unavailable") != std::string::npos &&
               session.history().back().feedback.find("Logical cores") == std::string::npos,
               "Unavailable CPU inspection fabricated a core count");
-        session.command("look");
+        session.submitCommand("look");
         check(!session.observation().contains("resource_inspection"), "Unrelated action retained inspection result");
         check(session.history().back().feedback == "CPU (cpu)", "Look did not describe the room resources");
-        session.command("resources");
+        session.submitCommand("resources");
         check(session.history().back().feedback.starts_with("Action rejected:"), "Live accepted the removed resources alias");
         resource.state["component"] = "memory"; resource.state["data"] = {{"ram_total_mb", 32768}};
         check(resourceInspectionFeedback({resource, provider}).find("Total RAM: 32768 MB") != std::string::npos, "Memory formatting lost units");
@@ -236,13 +236,13 @@ int main() try {
         auto duplicate = resource; duplicate.resource_id = "other";
         check(providers.resources().publishResource(provider.instance, duplicate), "publish ambiguous fixture");
         providers.dispatchProviderUpdates();
-        session.command("examine CPU");
+        session.submitCommand("examine CPU");
         check(session.history().back().feedback.starts_with("Action rejected: Ambiguous"), "Ambiguous object name was guessed");
-        session.command("examine cpu by id");
+        session.submitCommand("examine cpu by id");
         check(session.observation().at("resource_inspection").at("resource_id") == "cpu", "Explicit object ID did not resolve ambiguity");
         providers.retire(provider.name, provider.instance);
         providers.dispatchProviderUpdates();
-        session.command("examine cpu");
+        session.submitCommand("examine cpu");
         check(session.history().back().feedback.starts_with("Action rejected") &&
               !session.observation().contains("resource_inspection"), "Unloaded object remained inspectable");
     }
@@ -261,7 +261,10 @@ int main() try {
         const auto path = session.providerPath(ui.instance);
         check(path != session.providerPath(collision.instance), "Normalized startup paths collided");
         const auto topology = session.document().json();
-        session.command("inventory");
+        const auto direct = session.submitCommand("examine test_tool");
+        check(session.actionHistoryIndex(direct).has_value() &&
+              session.history().back().state.contains("tool_details"), "Tool contract required prior inventory");
+        session.submitCommand("inventory");
         const auto& inventory = session.history().back();
         const auto& commands = inventory.state.at("admissible_commands");
         check(inventory.feedback.find("test_tool - Original tool description") != std::string::npos &&
@@ -272,15 +275,15 @@ int main() try {
               std::find(commands.begin(), commands.end(), "open tool_catalog") == commands.end() &&
               std::find(commands.begin(), commands.end(), "close tool_catalog") == commands.end(),
               "Live did not replace catalog controls with inventory");
-        check(std::find(commands.begin(), commands.end(), "examine test_tool") != commands.end() &&
+        check(std::find(commands.begin(), commands.end(), "examine test_tool") == commands.end() &&
               std::find(commands.begin(), commands.end(), "inspect test_tool") == commands.end(),
-              "Tool contract choices must use the TextWorld examine command");
-        session.command("inspect test_tool");
+              "Tool contracts leaked into the ordinary world menu");
+        session.submitCommand("inspect test_tool");
         check(session.history().back().feedback.starts_with("Action rejected:"), "Legacy inspect command was accepted");
-        session.command("examine test_tool");
+        session.submitCommand("examine test_tool");
         check(session.history().back().feedback.find("Original tool description") != std::string::npos,
               "Live could not inspect a listed tool from the hub");
-        session.command("go " + path);
+        session.submitCommand("go " + path);
         check(session.document().find(session.location())->name == "UI", "Provider room name not shortened");
         auto updated = tool;
         updated.description = "Updated tool description";
@@ -290,14 +293,15 @@ int main() try {
         check(session.observation().at("tools").at(0).at("description") == tool.description,
               "A tool update affected the wrong room");
         check(session.history().back().action == "Tools changed" &&
-              session.history().back().feedback.find("other_tool") != std::string::npos,
-              "Tool update feedback did not include the updated catalog");
+              session.history().back().feedback.find("other_tool") == std::string::npos,
+              "Tool update revealed an unrequested catalog");
         session.applyUpdates({{ui.instance, std::vector{updated}}});
         check(session.observation().at("tools").at(0).at("description") == updated.description,
               "Provider tool change did not reach the current room");
         session.applyUpdates({{ui.instance, std::vector<ToolDescriptor>{}}});
         const auto state = session.observation();
-        check(state.at("tools").empty() && state.at("tool_catalog").at("tools").size() == 1 &&
+        session.submitCommand("inventory");
+        check(state.at("tools").empty() && session.history().back().state.at("tool_catalog").at("tools").size() == 1 &&
               !state.contains("world_revision") && !state.contains("registry_revision") &&
               !state.contains("resource_revision") && session.document().json() == topology,
               "Tool withdrawal changed topology, affected another provider, or retained revision fields");

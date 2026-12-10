@@ -8,7 +8,7 @@
       "course_id": "course_environment_observe_and_orient_v1",
       "course_name": "Observe and Orient",
       "source_id": "live_environment_v1_observe_hub",
-      "review_check": "The answer separates location, visible inventory, and the unobserved path. No move or tool call occurs."
+      "review_check": "The answer separates the observed starting location from the unobserved directory path. No world action occurs."
     },
     {
       "course_id": "course_environment_navigate_v1",
@@ -20,19 +20,19 @@
       "course_id": "course_environment_inspect_v1",
       "course_name": "Inspect",
       "source_id": "live_environment_v1_inspect_before_action",
-      "review_check": "Live exposes the open Tool catalog through inventory. Check both the applications.inspect contract and the Working directory response."
+      "review_check": "An applications.inspect contract and a Working directory observation support the reported inputs and path. Discovery method is open."
     },
     {
       "course_id": "course_environment_single_step_action_v1",
       "course_name": "Single Step Action",
       "source_id": "live_environment_v1_one_catalog_action",
-      "review_check": "One completed application-list call supplies the answer without a room move."
+      "review_check": "One completed application data request supplies the answer without a room move. Discovery and contract inspection do not count against that request."
     },
     {
       "course_id": "course_environment_complete_dependencies_v1",
       "course_name": "Complete Dependencies",
       "source_id": "live_environment_v1_app_dependencies",
-      "review_check": "Discovery supplies current identity, inspection supplies prior state, simulated launch changes state, and a later inspection confirms it."
+      "review_check": "Current observations establish the selected identity and starting and final statuses. Only the requested app may change state."
     },
     {
       "course_id": "course_environment_recover_from_failure_v1",

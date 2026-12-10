@@ -172,9 +172,9 @@ void runUIPluginTests(const std::filesystem::path& directory) {
             .name = "Settings", .runtime_id = 42};
         check(providers.resources().publishResource(provider->identity.instance, panel), "Panel resource failed to publish");
         LiveWorldSession live(providers.snapshot().providers);
-        live.command("go " + live.providerPath(provider->identity.instance));
+        live.submitCommand("go " + live.providerPath(provider->identity.instance));
         check(live.observation().at("resource_actions") == json::array({"ui.bring_to_front Settings", "ui.hide Settings",
-              "ui.inspect Settings", "ui.list", "ui.show Settings"}), "Live did not offer panel listing and bound verbs");
+              "ui.inspect Settings", "ui.show Settings"}), "Live did not offer bound panel verbs");
         const json document{{"format", "grim-world"}, {"version", 3}, {"spawn", "room"},
             {"entities", json::array({
                 {{"id", "room"}, {"name", "Room"}, {"kind", "room"}},

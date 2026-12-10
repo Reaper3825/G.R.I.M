@@ -181,8 +181,7 @@ struct TextWorldClient::Impl {
     std::map<std::string, nlohmann::json> resourceCatalogPages;
     std::map<std::string, AuthoredResourceReference> authoredBindings;
     std::vector<MMO::RegisteredResource> observedEntities;
-    fs::path directory,docker, stagedProfileName;
-    std::optional<ProviderSandbox> providerSandbox;
+    fs::path directory,docker;
     MMO::ToolExecutionMode workerMode = MMO::ToolExecutionMode::Production;
     bool directoryOwned=false;
 #ifdef _WIN32
@@ -253,16 +252,11 @@ struct TextWorldClient::Impl {
         }catch(...){/* Destruction/cancellation must not throw. */}
     }
     void stageSandboxProfile() {
-        const auto selected = providerSandbox && !providerSandbox->profile.empty()
-            ? providerSandbox->profile : configuredSandboxProfile();
-        const auto profile = fs::canonical(selected);
+        const auto profile = fs::canonical(configuredSandboxProfile());
         copySandboxProfile(directory / "profile", profile);
-        stagedProfileName = profile.filename();
     }
 
     void start(MMO::ToolExecutionMode mode) {
-        if (providerSandbox && mode != MMO::ToolExecutionMode::Sandbox)
-            throw std::logic_error("A provider-room session requires Sandbox execution");
         if (mode != workerMode) shutdown();
         workerMode = mode;
 #ifdef _WIN32
@@ -363,26 +357,12 @@ struct TextWorldClient::Impl {
             uint64_t toolRevision = 0;
             auto toolIds = nlohmann::json::array();
             auto verbs = MMO::ToolRegistry::instance().getRegisteredTools(&toolRevision, mode);
-            if (providerSandbox) {
-                std::erase_if(verbs, [&](const auto& tool) {
-                    const auto& providers = providerSandbox->providers;
-                    return std::find(providers.begin(), providers.end(), tool.provider.instance) == providers.end();
-                });
-                request["provider_sandbox"] = true;
-            }
             for (const auto& tool : verbs)
                 if (sandbox || tool.isWorldVerb()) toolIds.push_back(tool.tool_id);
             request["host_action_tools"] = toolIds;
-            request["catalog_tools"] = sandbox && !providerSandbox ? nlohmann::json::array() : toolIds;
-            if(request.value("op",std::string{})=="step" && request.contains("command") && request["command"].is_string()) {
-                auto command=request.at("command").get<std::string>();
-                const auto first=command.find_first_not_of(" \t");
-                if(first!=std::string::npos)command=command.substr(first,command.find_last_not_of(" \t")-first+1);
-                request["command"]=std::move(command);
-            }
+            request["catalog_tools"] = sandbox ? nlohmann::json::array() : toolIds;
             request["observation_providers"] = sandbox ? nlohmann::json::array()
                 : nlohmann::json::array({"tool_catalog","tool_details",applicationCatalogId});
-            if (providerSandbox) request["observation_providers"] = {"tool_catalog", "tool_details"};
             const auto deadline = std::chrono::steady_clock::now() + 120s;
             auto result = exchange(request, deadline);
             const auto requestId = request.at("id").get<uint64_t>();
@@ -429,20 +409,6 @@ struct TextWorldClient::Impl {
                             }
                         }
                         applyHostActionObservation(state, std::move(action));
-                    }
-                    if (providerSandbox) {
-                        std::vector<MMO::ToolDescriptor> catalog(verbs.begin(), verbs.end());
-                        resolveToolCatalogObservation(state, std::span<const MMO::ToolDescriptor>{catalog}, mode);
-                        const auto profile = stagedProfileName.u8string();
-                        state["sandbox_profile"] = std::string(profile.begin(), profile.end());
-                        state["sandbox_instance_id"] = directory.filename().string();
-                        if (!state.at("done").get<bool>()) {
-                            const auto actions = worldActionCommands(verbs, {}, {}, mode);
-                            auto& commands = state.at("admissible_commands");
-                            for (const auto& action : actions) commands.push_back(action);
-                            state["world_action_templates"] = worldValueActionUsages(verbs, mode);
-                        }
-                        return result;
                     }
                     auto templates = nlohmann::json::array();
                     for (const auto& tool : verbs) {
@@ -494,13 +460,12 @@ struct TextWorldClient::Impl {
     }
 };
 TextWorldClient::TextWorldClient():impl_(std::make_unique<Impl>()){}
-TextWorldClient::TextWorldClient(ProviderSandbox sandbox) : TextWorldClient() {
-    impl_->providerSandbox = std::move(sandbox);
-}
 TextWorldClient::~TextWorldClient(){impl_->cancelled=true;if(impl_->pending.valid())impl_->pending.wait();impl_->shutdown();}
 bool TextWorldClient::busy() const{return impl_->pending.valid();}
 bool TextWorldClient::begin(nlohmann::json request, MMO::ToolExecutionMode mode) {
     if(busy())return false;
+    if (request.value("op", std::string{}) == "step")
+        request["command"] = normalizeWorldCommand(request.at("command").get_ref<const std::string&>());
     impl_->cancelled=false;
     impl_->pending=std::async(std::launch::async,[this,request=std::move(request),mode]()mutable{
         return impl_->execute(std::move(request),mode);

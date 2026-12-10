@@ -3,6 +3,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string_view>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -84,6 +87,35 @@ public:
         }
         const auto path = (directory_ / "profile" / "drives").u8string();
         return {path.begin(), path.end()};
+    }
+
+    bool matchesFile(const std::string& document, std::string_view expected) const {
+        namespace fs = std::filesystem;
+        if (directory_.empty() || document.size() < 3 || document[1] != '/' ||
+            document.find_first_of("\\:") != std::string::npos)
+            return false;
+        const auto root = directory_ / "profile" / "drives";
+        auto file = root;
+        std::error_code error;
+        const auto relative = fs::path(std::u8string(document.begin(), document.end()));
+        if (relative.has_root_path()) return false;
+        for (const auto& part : relative) {
+            if (part.empty() || part == "." || part == "..") return false;
+            file /= part;
+#ifdef _WIN32
+            const auto attributes = GetFileAttributesW(file.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                return false;
+#else
+            if (fs::is_symlink(fs::symlink_status(file, error)) || error) return false;
+#endif
+        }
+        if (!fs::is_regular_file(file, error) || fs::file_size(file, error) != expected.size() || error)
+            return false;
+        std::ifstream input(file, std::ios::binary);
+        std::string contents(expected.size(), '\0');
+        input.read(contents.data(), contents.size());
+        return input.good() && contents == expected && input.peek() == std::char_traits<char>::eof();
     }
 
 private:

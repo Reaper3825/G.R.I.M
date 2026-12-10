@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -86,7 +87,7 @@ class EnvironmentPilotTests(unittest.TestCase):
         goals, manifest, profiles = self.generate()
         files = pilot.batch_files(goals, manifest, profiles)
         cases = [(goal, assignment) for goal, assignment in zip(goals, manifest["assignments"], strict=True)
-                 if "editor_tool_order" in assignment.get("review_checks", {})]
+                 if "expected_text" in assignment.get("review_checks", {})]
         self.assertEqual([row["course_name"] for _, row in cases], ["Transfer and Combine"] * 2)
         self.assertEqual([row["split"] for _, row in cases], ["practice", "practice"])
         for goal, row in cases:
@@ -96,17 +97,34 @@ class EnvironmentPilotTests(unittest.TestCase):
             if "match" in checks:
                 self.assertEqual(initial.count(checks["match"]), 1)
                 expected = initial.replace(checks["match"], checks["replacement"], 1)
-                self.assertEqual(checks["editor_tool_order"], ["editor.search", "editor.replace", "editor.read"])
             else:
                 lines = initial.splitlines(keepends=True)
                 self.assertEqual(lines[1], checks["obsolete_line"] + "\n")
                 lines[1] = checks["inserted_line"] + "\n"
                 expected = "".join(lines)
-                self.assertEqual(checks["editor_tool_order"], ["editor.read", "editor.delete", "editor.insert", "editor.read"])
+            self.assertNotIn("editor_tool_order", checks)
             self.assertNotEqual(initial, expected)
             self.assertEqual(checks["expected_text"], expected)
             self.assertIn(document, goal["prompt"])
             self.assertNotIn(checks["expected_text"], goal["prompt"])
+
+    def test_visible_goals_leave_tool_discovery_and_call_syntax_open(self):
+        tool_ids = []
+        for path in (ROOT / "plugins").glob("*/*.tools.json"):
+            manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+            if namespace := manifest.get("tool_namespace"):
+                tool_ids.extend(f"{namespace}.{tool['tool_id']}" for tool in manifest["tools"])
+        self.assertIn("editor.search", tool_ids)
+        pattern = r"(?<![\w.])(?:" + "|".join(map(re.escape, tool_ids)) + r")(?![\w.])"
+        goals, manifest, _ = self.generate()
+        for goal, assignment in zip(goals, manifest["assignments"], strict=True):
+            with self.subTest(goal=goal["id"]):
+                visible = json.dumps({key: goal[key] for key in ("name", "prompt", "goal")})
+                self.assertNotRegex(visible, pattern)
+                self.assertNotRegex(visible, r"(?i)\buse inventory\b|\breturned range\b|\boffset\s+\d+\b|\blimit\s+\d+\b")
+                if assignment["course_name"] == "Single Step Action":
+                    self.assertIn("Capability discovery and contract inspection are allowed", visible)
+                    self.assertNotIn("one world command", visible)
 
 
 if __name__ == "__main__":

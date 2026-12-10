@@ -721,7 +721,12 @@ without a published resource remains a native world object. The panel owner
 controls its lifecycle, and UI Plugin reload updates the registered verbs.
 
 ### Live inventory tool catalog
-Use `inventory` in any Live room to display the Tool Catalog and its registered world verbs across providers. Use `examine <tool_id>` to read a verb contract. The catalog follows registry updates and is available throughout the Live session.
+Use `inventory` in any Live room to display the Tool Catalog and its active
+world verbs across providers. Use `examine <tool_id>` to read a verb contract.
+The catalog follows registry updates. Known eligible tools can be invoked
+directly. Live uses the same host session for typed commands and Qwen
+submissions. The current room's action suggestions describe navigation and
+visible resources.
 
 ### Application provider resources
 

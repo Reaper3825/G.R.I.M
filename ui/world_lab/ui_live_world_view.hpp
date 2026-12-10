@@ -49,7 +49,7 @@ public:
                 if (!model_.running() && i > 0 && i <= static_cast<int>(actions_.size())) {
                     const auto action = actions_[i - 1];
                     if (static_cast<size_t>(i) <= executableActionCount_)
-                        runManual([&] { session_.command(action); });
+                        runManual([&] { session_.submitCommand(action); });
                     else command_.setText(action);
                 }
                 commands_->setSelectedIndex(0);
@@ -71,6 +71,7 @@ public:
             const bool useSandbox = session_.toolExecutionMode() == ToolExecutionMode::Production;
             runManual([&] {
                 session_.setToolExecutionMode(useSandbox ? ToolExecutionMode::Sandbox : ToolExecutionMode::Production);
+                if (session_.hasGoal()) resetGoalDisplay();
                 mode_->setText(useSandbox ? "Sandbox mode" : "Production mode");
                 showRoom(gridRoom_);
             });
@@ -110,8 +111,16 @@ public:
         });
     }
 
+    void tickSession() {
+        const auto previousHistorySize = session_.history().size();
+        const bool wasRunning = model_.running();
+        session_.pollAction();
+        model_.tick(session_);
+        if (session_.history().size() != previousHistorySize || wasRunning != model_.running()) refresh();
+    }
+
     void update(const InputState& input, float dt, const PanelRect& area, uint64_t panel) {
-        if (session_.pollAction()) refresh();
+        tickSession();
         layout(area);
         if (fitPending_) { canvas_.fitWorld(); fitPending_ = false; }
         const auto clipped = input.clipped(area.origin, area.size);
@@ -130,12 +139,6 @@ public:
         for (auto* w : widgets())
             if (std::find(menus.begin(), menus.end(), w) == menus.end() && w != &previewSplit_ && w != &resourceSplit_)
                 w->update(clipped, dt);
-        const auto previousHistorySize = session_.history().size();
-        const bool hadModelMenu = model_.turnMenu().has_value();
-        const bool wasRunning = model_.running();
-        model_.tick(session_);
-        if (session_.history().size() != previousHistorySize || hadModelMenu != model_.turnMenu().has_value() ||
-            wasRunning != model_.running()) refresh();
         if (showTurns_) turnInspector_.refresh();
         runModel_->setText(model_.running() ? "Stop Qwen" : "Run Qwen");
     }
@@ -174,7 +177,7 @@ public:
     void hide() {
         if (model_.running()) {
             model_.stop();
-            model_.tick(session_);
+            tickSession();
             refresh();
         }
         for (auto* w : widgets()) w->cancelInput();
@@ -229,7 +232,7 @@ private:
                 for (const auto& item : session_.resourcesInRoom(gridRoom_)) {
                     if (item.resource_id != key) continue;
                     if (item.kind == GRIM::WorldLab::applicationCatalogKind)
-                        runManual([&] { session_.command(GRIM::WorldLab::TextWorldCommands::live().format("examine/resource-id", {item.resource_id})); });
+                        runManual([&] { session_.submitCommand(GRIM::WorldLab::TextWorldCommands::live().format("examine/resource-id", {item.resource_id})); });
                     else transcript_.setText(GRIM::WorldLab::resourceInspectionFeedback({item, group->provider}));
                     transcript_.scrollToTop();
                     break;
@@ -239,11 +242,8 @@ private:
         if (moved) scroll_.scrollTo(0);
     }
     void submit(const std::string& text) {
-        const auto first = text.find_first_not_of(" \t\r\n");
-        if (first != std::string::npos) {
-            const auto last = text.find_last_not_of(" \t\r\n");
-            runManual([&] { session_.command(text.substr(first, last - first + 1)); });
-        }
+        if (text.find_first_not_of(" \t\r\n") != std::string::npos)
+            runManual([&] { session_.submitCommand(text); });
         command_.clear();
         command_.setFocused(true);
     }
@@ -260,7 +260,7 @@ private:
         captureStatus_.clear();
         if (model_.running()) {
             model_.stop();
-            model_.tick(session_);
+            tickSession();
             refresh();
             return;
         }
@@ -270,8 +270,15 @@ private:
                 throw std::runtime_error("Wait for the previous model or world action to finish.");
             if (session_.toolExecutionMode() != GRIM::MMO::ToolExecutionMode::Sandbox)
                 throw std::runtime_error("Select Sandbox mode before running Qwen.");
-            if (courseIndex_ > 0) startGoal();
-            else startSandboxDemo();
+            const auto selected = goals_->getSelectedIndex();
+            const auto sourceId = courseIndex_ > 0 && selected > 0
+                ? goalChoices_.at(selected - 1).at("source_id").get<std::string>() : std::string{};
+            const bool canResume = session_.hasGoal() && !session_.attemptClosed() && !session_.actionUncertain() &&
+                session_.goalSourceId() == (sourceId.empty() ? "live-qwen-sandbox-demo" : sourceId);
+            if (!canResume) {
+                if (courseIndex_ > 0) startGoal();
+                else startSandboxDemo();
+            }
             model_.start(session_);
         });
     }
@@ -302,8 +309,8 @@ private:
         if (goalIndex <= 0) throw std::runtime_error("Select a course and Goal first");
         const auto courseId = courseChoices_.at(courseIndex_ - 1).at("id").get<std::string>();
         const auto& selection = goalChoices_.at(goalIndex - 1);
-        const auto profile = GRIM::WorldLab::liveGoalSandboxProfile(profileManifest_, selection.at("source_id").get<std::string>());
-        session_.startGoal(courseId, selection, profile);
+        auto assignment = GRIM::WorldLab::liveGoalAssignment(profileManifest_, selection.at("source_id").get<std::string>());
+        session_.startGoal(courseId, selection, std::move(assignment.profile), std::move(assignment.reviewChecks));
         resetGoalDisplay();
     }
     void startSandboxDemo() {
@@ -381,12 +388,8 @@ private:
         }
         const auto observation = session_.observation();
         canvas_.setPlayState(observation);
-        using GRIM::WorldLab::LiveWorldActionMenu;
-        auto menu = model_.running() ? model_.turnMenu().value_or(LiveWorldActionMenu{})
-                                     : LiveWorldActionMenu::fromObservation(observation);
-        auto actions = std::move(menu.commands);
+        auto actions = observation.at("admissible_commands").get<std::vector<std::string>>();
         executableActionCount_ = actions.size();
-        actions.insert(actions.end(), menu.templates.begin(), menu.templates.end());
         if (actions != actions_) {
             actions_ = actions; std::vector<std::string> labels{"Available actions"}; labels.insert(labels.end(), actions.begin(), actions.end());
             commands_->collapse(); commands_->setItems(labels); commands_->setSelectedIndex(0);
@@ -395,12 +398,8 @@ private:
             historySize_ = session_.history().size();
             // Show newest entries first while retaining the full chronological session history.
             std::string text;
-            for (auto it = session_.history().rbegin(); it != session_.history().rend(); ++it) {
-                text += "> " + it->action + "\n";
-                const auto roomPath = it->state.value("location_path", std::string{});
-                if (!roomPath.empty()) text += "Room: " + roomPath + "\n";
-                text += it->feedback + "\n\n";
-            }
+            for (auto it = session_.history().rbegin(); it != session_.history().rend(); ++it)
+                text += "> " + it->action + "\n" + it->feedback + "\n\n";
             transcript_.setText(text); transcript_.scrollToTop();
         }
         status_ = session_.actionPending() ? "Running world action..." : "Session active. Tools and resources update live.";

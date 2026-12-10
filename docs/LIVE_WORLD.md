@@ -22,64 +22,60 @@ loaded after startup has no room in the current session.
 
 ## Start with a course Goal
 
-Choose a course and one of its Goals, then click **Start Goal**. Live returns
-to System Hub and starts a new history with the ConceptBlock's prompt followed
-by the Goal's target, success criteria, and constraints. Use `look` at the hub
-to read the briefing again. **Save capture** saves the current run's history,
-including the opening prompt and Goal. The briefing is for manual play and
-leaves Goal evaluation to the authored TextWorld flow.
+Choose a course and Goal, then select **Start Goal**. The session returns to
+System Hub with a fresh attempt. The briefing starts with the ConceptBlock prompt
+and lists the Goal target, success criteria, and constraints. Use `look` at the
+hub to read it again. In Sandbox mode the attempt uses the assigned profile
+when available and the configured profile otherwise.
 
 ## Run a Goal with Qwen
 
-With Ollama serving on `127.0.0.1:11434`, select **Sandbox mode**, a course
-and Goal, then click **Run Qwen**. GRIM starts an `EnvironmentSession` backed by
-the TextWorld worker. The worker compiles the Live provider-room map and stages
-the assigned Sandbox profile for provider tools. A Goal without a profile
-assignment uses the configured Sandbox profile. Without a selected course, the
-demo asks Qwen to examine a working directory and return to System Hub.
+With Ollama serving locally, select **Sandbox mode**, choose a Goal, and select
+**Run Qwen**. Qwen drives the same host-owned Live world and staged Sandbox
+used by manual commands. It can continue an open attempt for the selected Goal.
+Starting a fresh attempt or changing the execution mode resets the room,
+action history, and Sandbox copy.
+Without a selected course, the demo inspects a working directory and returns to
+System Hub.
 
-During a Qwen turn, **Available actions** displays the exact command and
-template strings in the request. The Goal and visible observations use the same
-projection as GRIM-text. The Qwen request includes a status for each success
-criterion. Criteria default to `pending` and use `satisfied` when the latest
-TextWorld evaluation confirms them. Qwen may submit a final answer after up to
-12 commands.
-Inspection results stay in the action history. After Qwen reads a tool contract
-or opens the tool catalog, that command is removed from later model choices.
-Argument-taking choices use the tool ID and a separate JSON object or text
-argument. The displayed template shows the argument syntax.
-**Stop Qwen** stops new commands. An action already submitted can finish.
+Each reply submits one command or the final answer. World commands in the model
+input are suggestions. `inventory` returns the active tool catalog, and
+`examine <tool_id>` reads an available tool contract. Qwen can invoke a known
+eligible tool directly with its ID and arguments, including on the first turn.
+The host checks the session mode, current provider, argument type, and any
+required visible resource when dispatching.
 
-**Save capture** includes TextWorld observations, the staged profile name,
-provider receipts, the answer, and the attempt verdict. TextWorld evidence
-determines the verdict. Goals with prose-only criteria remain unverified and
-cannot produce passing captures through this path. A Sandbox Goal can use
-`file_written` evidence with a drive-relative document path as its subject.
-When the editor saves that file, the next model turn shows the criterion as
-`satisfied`, based on the confirmed write in the captured host receipt.
+Qwen gets up to 12 action turns and a final answer turn at the limit. Rejected
+commands and confirmed tool failures become feedback. An unresolved provider
+operation ends the run with an infrastructure-invalid result and retains the
+receipt. **Stop Qwen** stops new submissions and records any command already in
+flight when it resolves.
 
-For Qwen runs, **Save capture** also writes `ollama-capture-*.json` alongside
-the world transcript. Each numbered turn holds the exact HTTP request and raw
-response bodies, the HTTP status, and the command sent to the environment when
-available. For a response with invalid UTF-8, `response_body_bytes` stores the
-original bytes. This file is a local diagnostic for inspecting a run.
+The host grades the submitted answer against the current world and its receipts.
+Live evaluates supported typed evidence and the editor pilot fixtures' private
+checks. The editor checks cover the observed directory, exact saved bytes,
+readback of the saved revision, final room, and requested answer fields. The
+model can choose any valid document operation sequence. A Goal with uncovered
+requirements stays unverified. The model receives
+check statuses and observed results. Private fixture expectations stay in the
+host evaluator.
 
-Open **Model turns** in Live World to inspect the current run while
-Qwen is working, or choose a saved Ollama capture from the source menu. The
-turn menu follows the latest request by default and can select any earlier
-turn. **Model input** shows the sent instructions, observation, Goal, action
-history, and choices. **Reply and outcome** shows the reply, dispatch result,
-and available evaluator checks. **Raw JSON** shows the original Ollama request
-and response bodies, including the response schema. The viewer reads saved captures
-from the same directory used by **Save capture** and pairs each trace with
-its world transcript when available.
+**Save capture** writes the world history, provider receipts, answer, and attempt
+verdict. A Qwen capture also writes `ollama-capture-*.json` alongside the world
+history. It records the exact requests, raw replies, HTTP status, and session
+action links. Invalid UTF-8 response bodies are stored in
+`response_body_bytes`.
+
+Open **Model turns** to inspect the current run or a saved capture. **Model
+input** shows the sent Goal, observation, action history, and world suggestions.
+**Reply and outcome** links the response to its session action and resulting
+checks. **Raw JSON** shows the original Ollama request and response bodies.
 
 ## Navigation and inspection
 
-The TextWorld action export defines Live command syntax. The same templates
-build the available commands and bind submissions to Live operations. Provider
-tools come from the current registry roster and use the shared Play and Live
-tool dispatcher.
+Live resolves navigation and resource commands in the host session. Authored
+Play resolves native game actions in TextWorld. Both submit normalized commands
+and use the shared registry dispatcher for provider tools.
 
 The room paths use readable provider names, with a trailing `Plugin` label
 omitted and a numeric suffix added for path collisions. Use `go /UI` to enter a
@@ -90,16 +86,15 @@ below it and press **Enter** or click **Send**.
 
 Use `inventory` to browse verbs across providers and `examine <tool_id>` to
 read a verb contract.
-Verbs that take a value or no argument are available from the hub and any
-provider room. Selecting a value command such as `calculator.calculate <expression>`
-fills in its editable template.
+Eligible value and no-argument verbs can be entered directly from the hub or
+any provider room. The tool catalog shows the invocation syntax.
 To launch a discovered application, enter the Application room with
 `go /Application`, open `application_catalog`, and choose `applications.launch`
 for an application on the current page. The tool catalog lists verb contracts.
 The application catalog supplies the application entities those verbs act on.
 Live runs one provider action at a time and adds the outcome to the transcript.
-Each transcript entry shows the recorded room path after the action. This also
-shows the actual room alongside a model's final answer.
+Model turn details and saved captures retain the recorded room path after each
+action and when the model submits its final answer.
 
 Use `examine <object name or resource_id>` to read published resource state in
 the current room. Use `examine <resource_id> by id` for ambiguous names or
@@ -118,7 +113,7 @@ See [Live-world navigation](LIVE_WORLD_NAVIGATION.md) for its format.
 ## Validation
 
 - `tests/run_live_world.ps1` exercises startup rooms, provider-scoped updates,
-  navigation export, and resource inspection.
+  navigation export, resource inspection, and discovery without an inventory prerequisite.
 - `tests/run_ui_input_foundation.ps1 -WorldLab` exercises the map, navigation
   controls, resource grid, and delivery while the view is hidden.
 - `tests/run_ui_input_foundation.ps1 -QwenSmoke` uses the local Qwen model to

@@ -1510,17 +1510,23 @@ examples and do not change existing training projection or curriculum loading.
 eight Live Sandbox starter Goals into a review batch with 24 practice Goals and
 8 evaluation Goals. The two JSONL files hold Goal-only ConceptBlocks. The
 manifest maps each Goal to its existing course, runtime Sandbox profile, and
-private review checks. Live selects the assigned profile when starting a pilot
+private review checks. Visible task and Goal text give the requested outcome,
+task inputs, and constraints. Capability discovery and command selection belong
+to the model. Tool IDs, invocation syntax, and verifier details stay out of
+model-visible Goal fields. Single Step Action counts the application data
+request and allows discovery and contract inspection. Live selects the assigned profile when starting a pilot
 Goal and records the profile name in Sandbox captures. The evaluation Goals reuse
 the Live room map with different provider routes and a separate synthetic
 profile. Increasing `--per-course` with the same seed preserves the evaluation
-cases. Live Qwen runs use the shared EnvironmentSession and TextWorld step
-transport with the provider-room document and a staged Sandbox profile. The
-external answer is stored as text on the attempt. Captures retain the frozen
-environment result and verdict without inventing native token offsets. Prose-only
-requirements remain unverified and cannot earn a passing verdict. The Live Qwen
-adapter adds a status to each visible success criterion. It displays `pending`
-until the latest evaluator result shows `satisfied`.
+cases. Live Qwen submits commands and its final answer through the same
+host-owned Live session used by manual play. The world trace stores the answer,
+final state, action receipts, and verdict. Live evaluates supported typed
+evidence and private checks for the editor pilot assignments. Uncovered
+requirements yield an unverified verdict. The Qwen adapter projects Goal text,
+check statuses, and permitted action feedback. It advertises `inventory` as a
+discovery command and accepts direct calls to known eligible tools. Authored
+GRIM-text Execute and Answer retain their span boundaries and use the
+TextWorld-backed session for native interpreter actions.
 
 `scripts/textworld/generate_internal_demonstrations.py` replays the verified GRIM
 internal witnesses into `DataCollection/curated/grim_internal_state_v1/demonstrations`.

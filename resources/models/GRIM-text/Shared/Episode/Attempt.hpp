@@ -28,7 +28,7 @@ struct SamplingSegment {
 
 enum class AttemptEndReason : std::uint8_t {
     AnswerClosed, Eos, SampledTokenLimit, ContextLimit, ExplicitFinish,
-    InvalidOutput, ExecutionBudget, InfrastructureFailure, ExternalAnswer,
+    InvalidOutput, ExecutionBudget, InfrastructureFailure,
 };
 
 enum class CheckStatus : std::uint8_t { Passed, Failed, NotApplicable };
@@ -70,8 +70,6 @@ struct AttemptRecord {
     // Environment grading consumes this snapshot without replaying actions.
     nlohmann::json environment_snapshot;
     AttemptGrade grade;
-    // Text-only producers have no native tokens or close-marker offset.
-    std::optional<std::string> external_answer;
 };
 
 struct AttemptScore {

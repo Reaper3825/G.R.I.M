@@ -192,8 +192,6 @@ class Session:
         self.tool_details_enabled = False
         self.known_catalog_tools = set()
         self.live_catalog_tools = set()
-        self.provider_commands = {}
-        self.working_directories = {}
         self.pending_host_action = None
         self.last_host_completion = None
 
@@ -231,12 +229,6 @@ class Session:
                 "facts": facts, "admissible_commands": state.get("admissible_commands", [])}
         if state.get("_host_observation_request"):
             result["observation_request"] = state["_host_observation_request"]
-        if self.provider_commands:
-            commands = list(result["admissible_commands"])
-            commands.append(self.provider_commands["inventory"])
-            examine = self.provider_commands["examine/resource"]
-            commands.extend(examine.format(target=tool) for tool in sorted(self.live_catalog_tools))
-            result["admissible_commands"] = commands
         if self.tool_details_enabled:
             commands = list(result["admissible_commands"])
             for ident in self.catalogs_in_scope(state, "tool_catalog"):
@@ -426,16 +418,6 @@ class Session:
              "Enter one command (512 characters max)")
         return value.strip()
 
-    def provider_catalog_request(self, command):
-        if command.casefold() == self.provider_commands["inventory"].casefold():
-            return {"provider": "tool_catalog", "entity_id": "tool_catalog"}
-        prefix, _, _ = self.provider_commands["examine/resource"].partition("{")
-        if command.casefold().startswith(prefix.casefold()):
-            tool = self.canonical_tool_id(command[len(prefix):].strip())
-            if tool in self.live_catalog_tools:
-                return {"provider": "tool_details", "entity_id": "tool_catalog", "tool_id": tool}
-        return None
-
     def candidate_episode(self, game_file, bound, environment_id):
         candidate = self.open_game(game_file)
         try:
@@ -459,11 +441,8 @@ class Session:
              "Invalid host action tool roster")
         host_tools = set(host_tools)
         if op in ("compile", "validate"):
-            provider_sandbox = request.get("provider_sandbox", False)
-            need(type(provider_sandbox) is bool and (not provider_sandbox or mode == ToolExecutionMode.Sandbox),
-                 "Provider-room worlds require Sandbox mode")
             document = (profile_world(self.directory / "profile")
-                        if mode == ToolExecutionMode.Sandbox and not provider_sandbox else request["document"])
+                        if mode == ToolExecutionMode.Sandbox else request["document"])
             open_providers = {e["id"]: e["open_provider"] for e in document.get("entities", [])
                                  if e.get("open_provider")}
             need(set(open_providers.values()).issubset(request.get("observation_providers", [])),
@@ -495,12 +474,6 @@ class Session:
             self.environment_id, self.episode, self.build_id = env_id, episode, next_build
             self.navigation = navigation
             catalog = action_catalog()
-            self.provider_commands = {item["id"]: item["command"] for item in catalog["live_commands"]} if provider_sandbox else {}
-            self.working_directories = {
-                entity["id"]: entity["initial_state"]["working_directory"]
-                for entity in document["entities"]
-                if provider_sandbox and "working_directory" in entity.get("initial_state", {})
-            }
             self.open_providers = open_providers
             self.authored_resources = {e["id"] for e in document["entities"]
                                        if e.get("resource_binding") or e.get("open_provider") == "application_catalog"}
@@ -551,21 +524,9 @@ class Session:
                 # Echo the host's exact input before native trimming changes a resource name.
                 result["host_action_request"] = {"command": request["command"]}
                 return {"state": result}
-            if self.provider_commands:
-                request = self.provider_catalog_request(command)
-                if request:
-                    result = self.observation(self.env.state)
-                    result["observation_request"] = request
-                    return {"state": result}
-            previous_moves = self.env.state.get("moves", 0)
             state, score, engine_done = self.step(self.env, command)
             self.episode.advance(raw_facts(state), engine_done, command)
             result = self.observation(state, score, engine_done)
-            last = state.get("_last_action")
-            if state.get("moves", 0) > previous_moves and last and last.name.startswith("examine/"):
-                resource = self.working_directories.get(self.observation_entity(state, last))
-                if resource:
-                    result["resource_inspection"] = resource
             return {"state": result}
         if op == "verify_solution":
             commands = request.get("commands", [])

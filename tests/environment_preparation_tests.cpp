@@ -12,7 +12,6 @@ int clients = 0, submissions = 0;
 bool reject_begin = false;
 json next_response, submitted;
 GRIM::MMO::ToolExecutionMode submitted_mode;
-std::optional<GRIM::WorldLab::ProviderSandbox> submitted_sandbox;
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 template<class F> void rejects(F action) {
     bool rejected = false;
@@ -33,9 +32,6 @@ json response(const std::string& status = "active") {
 namespace GRIM::WorldLab {
 struct TextWorldClient::Impl { bool pending = false; };
 TextWorldClient::TextWorldClient() : impl_(std::make_unique<Impl>()) { ++clients; }
-TextWorldClient::TextWorldClient(ProviderSandbox sandbox) : TextWorldClient() {
-    submitted_sandbox = std::move(sandbox);
-}
 TextWorldClient::~TextWorldClient() { --clients; }
 bool TextWorldClient::busy() const { return impl_->pending; }
 bool TextWorldClient::begin(json request, GRIM::MMO::ToolExecutionMode mode) {
@@ -86,32 +82,6 @@ int main() {
         check(clients == 1 && moved->latestResponse() == next_response, "Owner lifetime did not survive move");
     }
     check(clients == 0, "Owner did not release client");
-    {
-        using GRIM::Episodes::GradeVerdict;
-        using GRIM::MMO::ToolExecutionMode;
-        const auto profile = directory / "assigned-profile";
-        const GRIM::ScheduledGoal assignment = schedule.front();
-        for (const bool witnessed : {false, true}) {
-            next_response = response();
-            auto owner = GRIM::Environment::prepareProviderSandboxSession(
-                assignment, document, {profile, {"provider-instance"}});
-            check(submitted_mode == ToolExecutionMode::Sandbox && submitted.at("document") == document.gameJson() &&
-                submitted_sandbox && submitted_sandbox->profile == profile &&
-                submitted_sandbox->providers == std::vector<std::string>{"provider-instance"},
-                "Provider Sandbox startup lost its room document, profile, or provider roster");
-            next_response = response(witnessed ? "succeeded" : "active");
-            owner->submitCommand(1, "examine working directory");
-            check(submitted_mode == ToolExecutionMode::Sandbox && submitted.at("op") == "step" &&
-                owner->actions().size() == 1, "Provider Sandbox command bypassed the shared receipt path");
-            owner->finishExternalAttempt("The path is /profile.");
-            const auto& attempt = *owner->taskEpisode().attempts[0];
-            check(attempt.external_answer == "The path is /profile." && !attempt.answer_close_begin &&
-                attempt.end_reason == GRIM::Episodes::AttemptEndReason::ExternalAnswer &&
-                attempt.grade.verdict == (witnessed ? GradeVerdict::Passed : GradeVerdict::Failed) &&
-                attempt.environment_snapshot == next_response, "External answer lost the authoritative grade or froze invented tokens");
-        }
-    }
-
     {
         next_response = response();
         auto owner = prepareEnvironmentSession(schedule, directory);

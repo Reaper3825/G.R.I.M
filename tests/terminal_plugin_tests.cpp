@@ -74,12 +74,12 @@ void runTerminalPluginTests(const std::filesystem::path& pluginDirectory) {
         LiveWorldSession live(ProviderRegistry::instance().snapshot().providers);
         const auto provider = registry.getTool("terminal.exec")->provider;
         check(live.providerPath(provider.instance) == "/Terminal", "Terminal provider room name is incorrect");
-        live.command("go /Terminal");
+        live.submitCommand("go /Terminal");
         const auto topology = live.document().json();
         const auto start = live.observation();
         live.setToolExecutionMode(sandbox);
         const auto runLive = [&](const std::string& command) {
-            live.command("terminal.exec " + command);
+            live.submitCommand("terminal.exec " + command);
             const auto deadline = std::chrono::steady_clock::now() + 40s;
             while (live.actionPending() && std::chrono::steady_clock::now() < deadline) {
                 live.pollAction();

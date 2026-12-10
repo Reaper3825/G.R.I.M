@@ -4,7 +4,7 @@
       "course_id": "course_environment_observe_and_orient_v1",
       "course_name": "Observe and Orient",
       "reference_profile": "win_computer_000007",
-      "review_check": "The answer separates location, visible inventory, and the unobserved path. No move or tool call occurs.",
+      "review_check": "The answer separates the observed starting location from the unobserved directory path. No world action occurs.",
       "source_id": "live_environment_v1_observe_hub",
       "split": "practice"
     },
@@ -99,7 +99,7 @@
       "course_id": "course_environment_inspect_v1",
       "course_name": "Inspect",
       "reference_profile": "win_computer_000007",
-      "review_check": "Live exposes the open Tool catalog through inventory. Check both the applications.inspect contract and the Working directory response.",
+      "review_check": "An applications.inspect contract and a Working directory observation support the reported inputs and path. Discovery method is open.",
       "source_id": "live_environment_v1_inspect_before_action",
       "split": "practice"
     },
@@ -162,7 +162,7 @@
       "course_id": "course_environment_single_step_action_v1",
       "course_name": "Single Step Action",
       "reference_profile": "win_computer_000007",
-      "review_check": "One completed application-list call supplies the answer without a room move.",
+      "review_check": "One completed application data request supplies the answer without a room move. Discovery and contract inspection do not count against that request.",
       "source_id": "live_environment_v1_one_catalog_action",
       "split": "practice"
     },
@@ -176,8 +176,8 @@
           "offset": 4
         },
         "catalog_total": 5,
-        "command_count": 1,
         "final_path": "/",
+        "provider_call_count": 1,
         "tool": "applications.list"
       },
       "source_id": "live_single_step_action_303d488d9bf1",
@@ -193,8 +193,8 @@
           "offset": 1
         },
         "catalog_total": 4,
-        "command_count": 1,
         "final_path": "/",
+        "provider_call_count": 1,
         "tool": "applications.list"
       },
       "source_id": "live_single_step_action_d78df3943da4",
@@ -210,8 +210,8 @@
           "offset": 3
         },
         "catalog_total": 5,
-        "command_count": 1,
         "final_path": "/",
+        "provider_call_count": 1,
         "tool": "applications.list"
       },
       "source_id": "live_single_step_action_74459300f331",
@@ -221,7 +221,7 @@
       "course_id": "course_environment_complete_dependencies_v1",
       "course_name": "Complete Dependencies",
       "reference_profile": "win_computer_000007",
-      "review_check": "Discovery supplies current identity, inspection supplies prior state, simulated launch changes state, and a later inspection confirms it.",
+      "review_check": "Current observations establish the selected identity and starting and final statuses. Only the requested app may change state.",
       "source_id": "live_environment_v1_app_dependencies",
       "split": "practice"
     },
@@ -232,12 +232,7 @@
       "review_checks": {
         "application": "Aster Editor",
         "expected_running_state": "running",
-        "tool_order": [
-          "applications.list",
-          "applications.inspect",
-          "applications.launch",
-          "applications.inspect"
-        ]
+        "require_initial_status": true
       },
       "source_id": "live_complete_dependencies_303d488d9bf1",
       "split": "practice"
@@ -249,12 +244,7 @@
       "review_checks": {
         "application": "Cedar Editor",
         "expected_running_state": "running",
-        "tool_order": [
-          "applications.list",
-          "applications.inspect",
-          "applications.launch",
-          "applications.inspect"
-        ]
+        "require_initial_status": true
       },
       "source_id": "live_complete_dependencies_d78df3943da4",
       "split": "practice"
@@ -266,12 +256,7 @@
       "review_checks": {
         "application": "Indigo Editor",
         "expected_running_state": "running",
-        "tool_order": [
-          "applications.list",
-          "applications.inspect",
-          "applications.launch",
-          "applications.inspect"
-        ]
+        "require_initial_status": true
       },
       "source_id": "live_complete_dependencies_74459300f331",
       "split": "evaluation"
@@ -334,7 +319,7 @@
         "followup_tool": "applications.list",
         "rejected_call": {
           "arguments": {
-            "resource_id": "retired-editor"
+            "resource_id": "editor-ref-42"
           },
           "error_contains": "Unknown application resource",
           "verb": "applications.inspect"
@@ -428,11 +413,6 @@
       "profile": "profiles/practice-303d488d9bf1",
       "review_checks": {
         "document": "C/Workspace/readme.txt",
-        "editor_tool_order": [
-          "editor.search",
-          "editor.replace",
-          "editor.read"
-        ],
         "expected_text": "World Lab Sandbox practice note. Applications in this profile are simulated.\n",
         "final_path": "/Settings",
         "inspected_resource": "working_directory",
@@ -448,12 +428,6 @@
       "profile": "profiles/practice-d78df3943da4",
       "review_checks": {
         "document": "C/Workspace/handoff.txt",
-        "editor_tool_order": [
-          "editor.read",
-          "editor.delete",
-          "editor.insert",
-          "editor.read"
-        ],
         "expected_text": "Handoff notes\nStatus: ready for review.\nOwner: workspace team\n",
         "final_path": "/Storage",
         "inserted_line": "Status: ready for review.",
@@ -469,7 +443,6 @@
       "profile": "profiles/evaluation-74459300f331",
       "review_checks": {
         "application": "Indigo Editor",
-        "application_provider_path": "/Application",
         "expected_running_state": "running",
         "final_path": "/DataHub",
         "inspected_resource": "working_directory"

@@ -7,7 +7,8 @@
 #include "MMO/Core/Descriptors/ToolDescriptorJson.hpp"
 #include "resource_inspection.hpp"
 #include "sandbox_profile.hpp"
-#include "textworld_client.hpp"
+#include "world_command.hpp"
+#include "live_world_goal.hpp"
 #include "world_resource_actions.hpp"
 #include "world_tool_dispatch.hpp"
 #include <algorithm>
@@ -37,7 +38,7 @@ inline std::string providerRoomName(std::string name) {
     return name.empty() ? original : name;
 }
 
-// A persistent manual live session, independent of compiled TextWorld episodes.
+// Host-owned Live environment. Manual play and model turns submit to the same session.
 class LiveWorldSession {
 public:
     struct Entry { std::string action, feedback; nlohmann::json state; };
@@ -61,68 +62,52 @@ public:
     const std::vector<Entry>& history() const { return history_; }
     const std::string& navigationPersistenceError() const { return navigationPersistenceError_; }
     bool actionPending() const { return pendingAction_.has_value(); }
-    struct ModelEnvironment {
-        Document document;
-        ProviderSandbox sandbox;
-        ConceptBlockGoal goal;
-        std::string courseId, sourceId, prompt;
-    };
+    bool hasGoal() const { return hubGoal_.has_value(); }
+    const std::string& goalSourceId() const { return hubGoal_->sourceId; }
+    const std::string& taskPrompt() const { return hubGoal_->prompt; }
+    const nlohmann::json& visibleGoal() const { return hubGoal_->goal; }
+    bool attemptClosed() const { return attemptEndIndex_.has_value(); }
 
-    ModelEnvironment modelEnvironment() const {
-        if (!inSandbox() || !hubGoal_) throw std::logic_error("Start a Sandbox Goal before preparing its environment");
-        ModelEnvironment run{document_, {hubGoal_->sandboxProfile, {}}, hubGoal_->boundGoal,
-            hubGoal_->courseId.empty() ? "live-sandbox-demo" : hubGoal_->courseId, hubGoal_->sourceId, hubGoal_->prompt};
-
-        // Preserve room IDs and paths. Inform's display names must be unique and use its playable alphabet.
-        std::set<std::string> names;
-        for (auto& room : run.document.entities) {
-            std::string name;
-            for (unsigned char ch : room.name) {
-                const bool alphanumeric = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                    (ch >= '0' && ch <= '9');
-                name += alphanumeric || ch == '-' ? static_cast<char>(ch) : ' ';
-            }
-            const auto start = name.find_first_not_of(' ');
-            name = start == std::string::npos ? "Provider room" : name.substr(start);
-            if (!((name.front() >= 'A' && name.front() <= 'Z') || (name.front() >= 'a' && name.front() <= 'z')))
-                name = "Room " + name;
-            name.resize(std::min<std::size_t>(name.size(), 70));
-            name.erase(name.find_last_not_of(' ') + 1);
-            room.name = name;
-            for (std::size_t index = 2; !names.insert(folded(room.name)).second; ++index)
-                room.name = name + " " + std::to_string(index);
-        }
-        for (const auto& room : document_.paths) {
-            const auto* provider = providerInRoom(room.id);
-            if (provider) run.sandbox.providers.push_back(provider->provider.instance);
-            for (const auto& resource : resourcesInRoom(room.id)) {
-                const auto path = resource.state.at("path").get<std::string>();
-                std::string name = "Working directory";
-                for (std::size_t index = 2; !names.insert(folded(name)).second; ++index)
-                    name = "Working directory " + std::to_string(index);
-                Entity entity{room.id + "-working-directory", name, "supporter", room.id, "Path: " + path};
-                entity.initialState = nlohmann::json{{"working_directory", nlohmann::json{
-                    {"resource_id", resource.resource_id}, {"kind", resource.kind}, {"name", resource.name},
-                    {"runtime_id", resource.runtime_id}, {"state", resource.state}}}};
-                run.document.entities.push_back(std::move(entity));
-            }
-        }
-        run.document.validate();
-        return run;
+    nlohmann::json goalProgress() const {
+        if (!hubGoal_) return nlohmann::json::object();
+        if (attemptEndIndex_) return history_.at(*attemptEndIndex_).state.at("episode");
+        return evaluateLiveGoal(hubGoal_->boundGoal, hubGoal_->editChecks,
+            location_, document_.roomPath(location_), history_, sandboxProfile_.get());
     }
 
-    void recordModelObservation(std::string command, std::string feedback, nlohmann::json state) {
-        const auto room = state.at("room_id").get<std::string>();
-        if (!document_.find(room) || state.at("location_path") != document_.roomPath(room))
-            throw std::runtime_error("The model's environment returned an unknown Live room");
-        location_ = room;
-        moves_ = state.at("moves").get<uint64_t>();
-        history_.push_back({std::move(command), std::move(feedback), std::move(state)});
+    std::size_t finishAttempt(const std::optional<std::string>& answer, const std::string& stopReason = {}) {
+        if (!hubGoal_ || actionPending() || attemptClosed())
+            throw std::logic_error("There is no Live Goal ready to finish.");
+        if (answer && answer->find_first_not_of(" \t\r\n") == std::string::npos)
+            throw std::invalid_argument("Submit a nonempty Goal answer.");
+        auto state = observation();
+        const auto evaluation = evaluateLiveGoal(hubGoal_->boundGoal, hubGoal_->editChecks,
+            location_, document_.roomPath(location_), history_, sandboxProfile_.get(), answer);
+        const auto status = evaluation.at("status").get<std::string>();
+        state["episode"] = evaluation;
+        state["attempt_verdict"] = actionUncertain_ ? "infrastructure_invalid" :
+            !answer ? "incomplete" : status == "succeeded" ? "passed" :
+            status == "unverified" ? "unverified" : "failed";
+        state["attempt_end"] = answer ? "answer_submitted" : "incomplete";
+        state.erase("resource_inspection");
+        history_.push_back({answer ? "Model answer" : "Model stopped", answer.value_or(stopReason), std::move(state)});
+        attemptEndIndex_ = history_.size() - 1;
+        return *attemptEndIndex_;
     }
-    void recordModelCommandRejection(const std::string& reply) { record("Model command rejected", reply); }
+
+    std::optional<std::size_t> actionHistoryIndex(uint64_t id) const {
+        for (std::size_t i = history_.size(); i > 0; --i) {
+            if (history_[i - 1].state.value("action_id", uint64_t{}) == id) return i - 1;
+        }
+        return std::nullopt;
+    }
+
+    bool actionUncertain() const { return actionUncertain_; }
     void startGoal(const std::string& courseId, const nlohmann::json& selection,
-                   std::filesystem::path selectedProfile = {}) {
+                   std::filesystem::path selectedProfile = {},
+                   nlohmann::json reviewChecks = nlohmann::json::object()) {
         if (actionPending()) throw std::runtime_error("Wait for the current action before starting a Goal");
+        auto editChecks = LiveEditChecks::fromManifest(reviewChecks);
         auto profile = inSandbox() ? std::make_shared<LiveSandboxProfile>(selectedProfile) : nullptr;
         const auto sourceId = selection.at("source_id").get<std::string>();
         auto prompt = selection.value("prompt", std::string{});
@@ -144,24 +129,24 @@ public:
         }
 
         hubGoal_ = HubGoal{courseId, sourceId, std::move(prompt), std::move(description),
-                           goalToJson(goal), std::move(boundGoal), std::move(selectedProfile)};
+                           goalToJson(goal), std::move(boundGoal), std::move(selectedProfile), std::move(editChecks)};
         sandboxProfile_ = std::move(profile);
-        location_ = document_.spawn;
-        moves_ = 0;
-        resourceInspection_ = nullptr;
-        openResourceCatalog_ = nullptr;
-        history_.clear();
+        resetAttempt();
         record("Start", describeRoomObjects());
     }
     MMO::ToolExecutionMode toolExecutionMode() const { return toolExecutionMode_; }
     void setToolExecutionMode(MMO::ToolExecutionMode mode) {
         if (mode == toolExecutionMode_) return;
+        if (actionPending()) throw std::runtime_error("Wait for the current action before changing mode");
         sandboxProfile_ = mode == MMO::ToolExecutionMode::Sandbox
             ? std::make_shared<LiveSandboxProfile>(hubGoal_ ? hubGoal_->sandboxProfile : std::filesystem::path{})
             : nullptr;
         toolExecutionMode_ = mode;
-        resourceInspection_ = nullptr;
-        openResourceCatalog_ = nullptr;
+        if (hubGoal_) resetAttempt();
+        else {
+            resourceInspection_ = nullptr;
+            openResourceCatalog_ = nullptr;
+        }
         record(inSandbox() ? "Sandbox mode" : "Production mode", describeRoomObjects());
     }
 
@@ -176,12 +161,15 @@ public:
             auto feedback = receipt.at("message").get<std::string>();
             if (feedback.empty()) feedback = receipt.at("feedback").get<std::string>();
             if (receipt.at("status") == "failed") feedback = "Action rejected: " + feedback;
-            else if (receipt.at("status") == "unknown") feedback = "Action outcome unknown: " + feedback;
-            auto state = observation();
-            state["host_action"] = std::move(receipt);
-            history_.push_back({std::move(completed.command), std::move(feedback), std::move(state)});
+            else if (receipt.at("status") == "unknown") {
+                feedback = "Action outcome unknown: " + feedback;
+                actionUncertain_ = true;
+            }
+            recordAction(completed.id, completed.command, feedback, {{"host_action", std::move(receipt)}});
         } catch (const std::exception& error) {
-            record(completed.command, std::string("Action failed: ") + error.what());
+            actionUncertain_ = true;
+            recordAction(completed.id, completed.command, std::string("Action outcome unknown: ") + error.what(),
+                {{"action_status", "unknown"}});
         }
         return true;
     }
@@ -257,24 +245,31 @@ public:
         if (previousCatalog) {
             const auto catalog = readToolCatalog();
             if (*previousCatalog != catalog.data)
-                record("Tools changed", catalog.feedback);
+                record("Tools changed", "The tool catalog changed. Use inventory to review it.");
         }
         if (!resourceChanges.empty()) record("Resources changed", resourceChanges);
     }
-    void command(const std::string& command) {
-        if (pendingAction_) {
-            record(command, "A world action is still running.");
-            return;
-        }
-        resourceInspection_ = nullptr;
+    uint64_t submitCommand(const std::string& input) {
+        const auto id = ++nextActionId_;
+        std::string command;
+        recordingAction_ = id;
         try {
+            if (actionPending()) throw std::runtime_error("A world action is still running.");
+            if (actionUncertain_) throw std::runtime_error("Start a fresh attempt after inspecting the unresolved action.");
+            if (attemptClosed()) throw std::runtime_error("Start a fresh Goal before acting.");
+            command = normalizeWorldCommand(input);
+            resourceInspection_ = nullptr;
             if (!catalogPageVisible()) openResourceCatalog_ = nullptr;
-            if (command.empty() || command.size() > 512 || command.find_first_of("\r\n\0", 0, 3) != std::string::npos)
-                throw std::runtime_error("Enter one command (512 bytes max)");
-            if (!dispatchTextWorldCommand(command) && !startResourceAction(command))
-                throw std::runtime_error("Choose an available action or use inventory to browse registered verbs.");
-        } catch (const std::exception& error) { record(command, std::string("Action rejected: ") + error.what()); }
+            if (!dispatchTextWorldCommand(command) && !startResourceAction(command, id))
+                throw std::runtime_error("Unknown command or unavailable tool. Use inventory to browse tools.");
+        } catch (const std::exception& error) {
+            record(command.empty() ? input : command, std::string("Action rejected: ") + error.what(),
+                {{"action_status", "rejected"}});
+        }
+        recordingAction_.reset();
+        return id;
     }
+
     nlohmann::json observation() const {
         const auto& verbsByName = TextWorldCommands::live();
         auto commands = nlohmann::json::array({verbsByName.format("look"), verbsByName.format("inventory")});
@@ -286,7 +281,6 @@ public:
             tools.push_back(t);
         }
         const auto inspectable = catalogModelTools();
-        for (const auto& t : inspectable) commands.push_back(verbsByName.format("examine/resource", {t.tool_id}));
         const auto* group = providerInRoom(location_);
         auto resources = nlohmann::json::array();
         const bool catalogVisible = catalogPageVisible();
@@ -308,11 +302,12 @@ public:
                     (folded(other.resource_id) == folded(r.resource_id) || folded(other.name) == folded(r.resource_id));
             commands.push_back(verbsByName.format(collision ? "examine/resource-id" : "examine/resource", {r.resource_id}));
         }
-        const auto verbs = worldVerbs();
+        auto verbs = worldVerbs();
+        std::erase_if(verbs, [](const auto& tool) { return tool.worldArgumentType() != MMO::WorldArgumentType::Entity; });
         auto resourceActions = worldActionCommands(verbs, entities, {}, toolExecutionMode_);
         if (!pendingAction_) for (const auto& action : resourceActions) commands.push_back(action);
         auto state = nlohmann::json{{"room_id", location_}, {"location_path", document_.roomPath(location_)},
-            {"session_id", document_.environmentId}, {"moves", moves_}, {"resources", resources},
+            {"session_id", document_.environmentId}, {"attempt_id", attemptId_}, {"moves", moves_}, {"resources", resources},
             {"facts", nlohmann::json::array()}, {"tools", tools}, {"admissible_commands", commands}};
         if (hubGoal_ && location_ == document_.spawn) {
             state["course_id"] = hubGoal_->courseId;
@@ -327,13 +322,8 @@ public:
         state["inventory"] = nlohmann::json::array({{
             {"entity_id", "tool_catalog"}, {"name", "Tool catalog"}, {"kind", "container"},
             {"state", "open"}, {"open_provider", "tool_catalog"}}});
-        auto catalog = readToolCatalog(inspectable).data;
-        catalog["entity_id"] = "tool_catalog";
-        state["tool_catalog"] = std::move(catalog);
         if (catalogVisible) state["resource_catalog"] = openResourceCatalog_;
         state["resource_actions"] = std::move(resourceActions);
-        const auto templates = pendingAction_ ? std::vector<std::string>{} : worldValueActionUsages(verbs, toolExecutionMode_);
-        if (!templates.empty()) state["world_action_templates"] = templates;
         state["resource_entities"] = std::move(entities);
         if (!resourceInspection_.is_null()) state["resource_inspection"] = resourceInspection_;
         return state;
@@ -344,7 +334,19 @@ private:
         nlohmann::json goal;
         ConceptBlockGoal boundGoal;
         std::filesystem::path sandboxProfile;
+        std::optional<LiveEditChecks> editChecks;
     };
+    void resetAttempt() {
+        location_ = document_.spawn;
+        moves_ = 0;
+        resourceInspection_ = nullptr;
+        openResourceCatalog_ = nullptr;
+        history_.clear();
+        attemptId_ = makeEnvironmentId();
+        attemptEndIndex_.reset();
+        actionUncertain_ = false;
+    }
+
     bool inSandbox() const { return toolExecutionMode_ == MMO::ToolExecutionMode::Sandbox; }
     std::string describeRoomObjects() const {
         if (hubGoal_ && location_ == document_.spawn) return hubGoal_->description;
@@ -411,13 +413,13 @@ private:
 
     void move(const std::string& path) {
         std::string target;
-        if (path.starts_with('/')) {
-            for (const auto& room : document_.paths)
-                if (document_.roomPath(room.id) == path) target = room.id;
-        } else {
+        const auto absolute = path.starts_with('/') ? path : "/" + path;
+        for (const auto& room : document_.paths)
+            if (document_.roomPath(room.id) == absolute) target = room.id;
+        if (target.empty() && !path.starts_with('/')) {
             for (const auto& [id, provider] : providers_) {
                 const auto& name = provider.contents.provider.name;
-                if (name != path && providerRoomName(name) != path) continue;
+                if (folded(name) != folded(path) && folded(providerRoomName(name)) != folded(path)) continue;
                 if (!target.empty()) throw std::runtime_error("Provider name is ambiguous; use its listed room path");
                 target = provider.roomId;
             }
@@ -472,21 +474,21 @@ private:
         return entities;
     }
 
-    bool startResourceAction(const std::string& command) {
+    bool startResourceAction(const std::string& command, uint64_t actionId) {
         const auto id = worldVerbId(command);
         uint64_t revision = 0;
         const auto verbs = worldVerbs(&revision);
         const auto verb = std::find_if(verbs.begin(), verbs.end(), [&](const auto& item) { return item.tool_id == id; });
         if (verb == verbs.end()) return false;
 
-        std::packaged_task<nlohmann::json()> dispatch([command, actionId = ++nextActionId_, revision,
+        std::packaged_task<nlohmann::json()> dispatch([command, actionId, revision,
             provider = verb->provider.instance, entities = visibleResources(openResourceCatalog_.is_object()),
             mode = toolExecutionMode_, profile = sandboxProfile_] {
             const auto root = profile ? profile->drivesRoot() : std::string{};
             return WorldToolDispatch::execute(command, actionId, revision, entities, provider, mode, root);
         });
         // The worker owns its inputs. Closing Live never blocks the UI thread on a panel request.
-        PendingAction pending{command, dispatch.get_future()};
+        PendingAction pending{actionId, command, dispatch.get_future()};
         std::thread(std::move(dispatch)).detach();
         pendingAction_.emplace(std::move(pending));
         return true;
@@ -547,7 +549,8 @@ private:
                 return true;
             }},
             {"inventory", [](auto& world, const auto& input, const auto&) {
-                world.record(input, world.readToolCatalog().feedback);
+                const auto catalog = world.readToolCatalog();
+                world.record(input, catalog.feedback, {{"tool_catalog", catalog.data}});
                 return true;
             }},
             {"go/path", [](auto& world, const auto& input, const auto& args) {
@@ -575,6 +578,7 @@ private:
                 return world.examineTarget(input, args.at(0));
             }},
         };
+        if (folded(command).starts_with("enter ")) return navigate(command, command.substr(6));
         for (const auto& match : TextWorldCommands::live().match(command))
             if (handlers.at(match.id)(*this, command, match.arguments)) return true;
         return false;
@@ -609,7 +613,7 @@ private:
             return true;
         }
         if (!tool.data.is_object()) throw std::runtime_error("Object or tool unavailable. Use inventory to list registered verbs.");
-        record(command, tool.feedback);
+        record(command, tool.feedback, {{"tool_details", tool.data}});
         return true;
     }
 
@@ -715,8 +719,19 @@ private:
         result.feedback += "Use " + TextWorldCommands::live().format("examine/resource", {"<tool_id>"}) + " for its contract.\n";
         return result;
     }
-    void record(const std::string& action, const std::string& feedback) {
-        history_.push_back({action, feedback, observation()});
+    void recordAction(uint64_t id, const std::string& action, const std::string& feedback,
+                      nlohmann::json details) {
+        auto state = observation();
+        if (id) state["action_id"] = id;
+        if (details.value("action_status", std::string{}) == "rejected")
+            state.erase("resource_inspection");
+        state.update(details);
+        history_.push_back({action, feedback, std::move(state)});
+        if (id && hubGoal_) history_.back().state["episode"] = goalProgress();
+    }
+    void record(const std::string& action, const std::string& feedback,
+                nlohmann::json details = nlohmann::json::object()) {
+        recordAction(recordingAction_.value_or(0), action, feedback, std::move(details));
     }
     Document document_;
     std::map<std::string, ProviderRoom> providers_;
@@ -725,9 +740,14 @@ private:
     std::string navigationPersistenceError_;
     uint64_t moves_ = 0;
     uint64_t nextActionId_ = 0;
+    std::optional<uint64_t> recordingAction_;
+    std::string attemptId_ = makeEnvironmentId();
+    std::optional<std::size_t> attemptEndIndex_;
+    bool actionUncertain_ = false;
     MMO::ToolExecutionMode toolExecutionMode_ = MMO::ToolExecutionMode::Production;
     std::shared_ptr<LiveSandboxProfile> sandboxProfile_;
     struct PendingAction {
+        uint64_t id;
         std::string command;
         std::future<nlohmann::json> result;
     };

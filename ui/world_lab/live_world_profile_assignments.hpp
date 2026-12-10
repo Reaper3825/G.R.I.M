@@ -3,7 +3,12 @@
 
 namespace GRIM::WorldLab {
 // Profile assignments are host metadata. The model sees the profile's observations.
-inline std::filesystem::path liveGoalSandboxProfile(const std::filesystem::path& manifest,
+struct LiveGoalAssignment {
+    std::filesystem::path profile;
+    nlohmann::json reviewChecks = nlohmann::json::object();
+};
+
+inline LiveGoalAssignment liveGoalAssignment(const std::filesystem::path& manifest,
                                                      const std::string& sourceId) {
     namespace fs = std::filesystem;
     if (manifest.empty() || !fs::exists(manifest)) return {};
@@ -14,7 +19,8 @@ inline std::filesystem::path liveGoalSandboxProfile(const std::filesystem::path&
 
     for (const auto& assignment : document.at("assignments")) {
         if (assignment.at("source_id") != sourceId) continue;
-        if (!assignment.contains("profile")) return {};
+        auto checks = assignment.value("review_checks", nlohmann::json::object());
+        if (!assignment.contains("profile")) return {{}, std::move(checks)};
         const auto text = assignment.at("profile").get<std::string>();
         const fs::path relative(std::u8string(text.begin(), text.end()));
         if (relative.parent_path() != "profiles" || relative.filename().empty() ||
@@ -28,7 +34,7 @@ inline std::filesystem::path liveGoalSandboxProfile(const std::filesystem::path&
             !fs::is_regular_file(source / "file_list.json") ||
             !fs::is_regular_file(source / "applications.json"))
             throw std::runtime_error("Invalid or incomplete assigned Live Sandbox profile: " + text);
-        return source;
+        return {source, std::move(checks)};
     }
     return {};
 }

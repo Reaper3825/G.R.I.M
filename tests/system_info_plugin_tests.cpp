@@ -143,10 +143,10 @@ void runSystemInfoPluginTests(const std::filesystem::path& pluginDirectory) {
     });
     GRIM::WorldLab::LiveWorldSession live(std::move(feed.initial));
     liveSession = &live;
-    live.command("go " + live.providerPath(initialResource.provider.instance));
+    live.submitCommand("go " + live.providerPath(initialResource.provider.instance));
     const auto beforeInspection = detectionCalls();
     for (const auto& resource : initialResources) {
-        live.command("examine " + resource.resource_id + " by id");
+        live.submitCommand("examine " + resource.resource_id + " by id");
         check(live.history().back().state.at("resource_inspection").at("state") == resource.state &&
               live.history().back().feedback.find("Status: Current") != std::string::npos,
               "Live world did not expose organized resource state");

@@ -173,6 +173,9 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
             if (reply.is_object() && reply.contains("choice") && reply.contains("value")) {
                 field(reply, "choice", "Qwen's choice");
                 field(reply, "value", "Qwen's value");
+            } else if (reply.is_object() && reply.contains("operation") && reply.contains("text")) {
+                field(reply, "operation", "Qwen's operation");
+                field(reply, "text", "Qwen's text");
             } else section("Qwen's reply", asText(*content));
         }
         field(response, "error", "Ollama error");
@@ -180,7 +183,9 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
         field(response, "prompt_eval_count", "Prompt tokens reported by Ollama");
         field(response, "eval_count", "Output tokens reported by Ollama");
     } else if (!responseBody.empty() || turn.contains("response_body_bytes")) section("Ollama reply", "Open Raw JSON to inspect the undecodable reply.");
-    field(turn, "resolved_command", "Resolved command");
+    field(turn, "observed_history_index", "Observed history index");
+    field(turn, "action_id", "Session action ID");
+    field(turn, "resolved_command", "Submitted command");
     field(turn, "dispatched_command", "Dispatched command");
     field(turn, "transport_error", "Transport error");
     field(turn, "error", "Run error");
@@ -195,6 +200,7 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
         const auto& entry = history[index];
         section(label, entry.action + '\n' + entry.feedback);
         field(entry.state, "location_path", "Resulting room");
+        field(entry.state, "action_status", "World action status");
         if (const auto receipt = entry.state.find("host_action"); receipt != entry.state.end())
             field(*receipt, "status", "Host action status");
         if (const auto unresolved = entry.state.find("unresolved_action"); unresolved != entry.state.end()) {

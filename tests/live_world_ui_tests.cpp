@@ -266,11 +266,14 @@ void runLiveWorldUITests() {
     sendCommand("go " + path);
     const auto providerState = view.session().observation();
     check(!providerState.contains("goal") && !providerState.contains("prompt"), "The hub briefing leaked into a provider room");
-    check(renderedTestText.find("> go " + path + "\nRoom: " + path + "\n") != std::string::npos,
-          "The Live transcript did not show the room reached by navigation");
+    check(renderedTestText.find("> go " + path + "\n") != std::string::npos &&
+          entries.back().state.at("location_path") == path,
+          "Live navigation lost its transcript entry or recorded destination");
     sendCommand("back");
-    check(renderedTestText.find("> back\nRoom: /\n") != std::string::npos,
-          "The Live transcript did not show the hub after returning");
+    check(renderedTestText.find("> back\n") != std::string::npos &&
+          renderedTestText.find("\nRoom: ") == std::string::npos &&
+          entries.back().state.at("location_path") == "/",
+          "The Live transcript added a room label or failed to record the return to the hub");
     check(entries.back().state.at("goal_source_id") == "arrival" &&
           entries.back().state.at("prompt") == prompt &&
           entries.back().feedback.find("Reach the fixture room.") != std::string::npos, "Returning to the hub lost the selected Goal");
@@ -368,6 +371,49 @@ void runLiveWorldUITests() {
         std::filesystem::remove(worldPath);
     }
 
+    {
+        using namespace GRIM::WorldLab;
+        using Json = nlohmann::json;
+        LiveWorldSession live({{provider}});
+        live.setToolExecutionMode(GRIM::MMO::ToolExecutionMode::Sandbox);
+        const auto destination = live.providerPath(provider.instance);
+        const GRIM::ConceptBlockGoal goal{"Reach the fixture room.",
+            {{"Arrive at the requested room.", GRIM::EvidenceCondition{"player_at", destination, {}}}}, {}};
+        live.startGoal("fixture", {{"source_id", "scripted-qwen"}, {"goal", GRIM::goalToJson(goal)}});
+        const auto manual = live.submitCommand("look");
+        const auto replies = std::vector<Json>{
+            {{"operation", "act"}, {"text", "missing.tool"}},
+            {{"operation", "act"}, {"text", "go " + destination}},
+            {{"operation", "finish"}, {"text", "Arrived in " + destination}}
+        };
+        const auto next = std::make_shared<std::size_t>(0);
+        LiveWorldModelRun scripted([replies, next](const std::string&) {
+            return LiveWorldModelRun::TransportResponse{
+                Json{{"message", {{"content", replies.at((*next)++).dump()}}}}.dump(), {}, 200};
+        });
+        scripted.start(live);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (scripted.busy() && std::chrono::steady_clock::now() < deadline) {
+            live.pollAction();
+            scripted.tick(live);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const auto trace = scripted.transportTrace();
+        check(!scripted.busy() && trace.size() == 3 && live.history().size() == 5 &&
+              trace[0].at("observed_history_index") == *live.actionHistoryIndex(manual),
+              ("The scripted model did not complete from the manual Live attempt. " + scripted.status() +
+               " Turns " + std::to_string(trace.size()) + ", history " + std::to_string(live.history().size())).c_str());
+        const auto& rejection = live.history().at(trace[0].at("world_history_index").get<std::size_t>());
+        check(rejection.state.at("action_status") == "rejected" &&
+              rejection.state.at("action_id") == trace[0].at("action_id") &&
+              !trace[0].contains("dispatched_command"),
+              "A rejected command was lost or reported as dispatched");
+        check(trace[1].at("dispatched_command") == "go " + destination &&
+              live.history().back().state.at("attempt_verdict") == "passed" &&
+              live.observation().at("location_path") == destination,
+              "The model could not recover and finish through the manual world command path");
+    }
+
     if (std::getenv("GRIM_QWEN_SMOKE")) {
         ResourceDescriptor directory;
         directory.resource_id = "working_directory";
@@ -392,8 +438,8 @@ void runLiveWorldUITests() {
         check(std::count_if(entries.begin(), entries.end(), [](const auto& entry) {
             return entry.state.contains("resource_inspection");
         }) == 1, "Qwen re-inspected the fixed Sandbox working directory");
-        check(entries.size() >= 6 && entries.front().state.at("goal_source_id") == "live-qwen-sandbox-demo" &&
-              entries[1].action == "Model start" && inspection != entries.end() &&
+        check(entries.size() >= 5 && entries.front().state.at("goal_source_id") == "live-qwen-sandbox-demo" &&
+              inspection != entries.end() &&
               entries.back().action == "Model answer" && entries.back().feedback.find("/profile") != std::string::npos &&
               view.session().location() == "system_hub",
               ("Qwen did not inspect the sandbox resource, return and report its path. UI: " + renderedTestText).c_str());
@@ -410,7 +456,7 @@ void runLiveWorldUITests() {
             }
             const auto trace = GRIM::WorldLab::loadJsonFile(captureDirectory / ("ollama-" + filename));
             const auto& turns = trace.at("turns");
-            check(trace.at("capture") == filename && turns.size() == entries.size() - 2,
+            check(trace.at("capture") == filename && turns.size() == entries.size() - 1,
                   "Ollama trace did not cover the corresponding run");
             for (size_t i = 0; i < turns.size(); ++i) {
                 const auto& turn = turns.at(i);
@@ -420,7 +466,7 @@ void runLiveWorldUITests() {
                       request.contains("messages") && request.contains("format") && response.contains("message"),
                       "Ollama trace lost the request or the raw reply");
                 if (i + 1 < turns.size())
-                    check(turn.at("dispatched_command") == entries.at(i + 2).action, "Ollama trace lost its World command");
+                    check(turn.at("dispatched_command") == entries.at(i + 1).action, "Ollama trace lost its World command");
             }
             saved = true;
         }

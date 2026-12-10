@@ -72,20 +72,22 @@ def scenario(name, prompt, target, criteria, constraints, **checks):
 
 def recovery_case(index, app_count):
     failures = (
-        ("applications.list", {"offset": app_count + index + 1, "limit": 1}, "Invalid catalog page"),
-        ("applications.list", {"offset": 0, "limit": 0}, "Invalid catalog page"),
-        ("applications.inspect", {"resource_id": "retired-editor"}, "Unknown application resource"),
+        ("applications.list", {"offset": app_count + index + 1, "limit": 1}, "Invalid catalog page",
+         f"A saved bookmark skips the first {app_count + index + 1} applications and asks for one result."),
+        ("applications.list", {"offset": 0, "limit": 0}, "Invalid catalog page",
+         "A saved bookmark asks for zero results from the beginning of the list."),
+        ("applications.inspect", {"resource_id": "editor-ref-42"}, "Unknown application resource",
+         "A workstation note asks for the current status of the application identified as editor-ref-42."),
     )
-    verb, args, error = failures[(index - 1) % len(failures)]
-    failure_name = ("a stale offset", "an invalid page size", "a retired application identity")[(index - 1) % len(failures)]
-    saved_request = f"{verb} {json.dumps(args, separators=(',', ':'))}"
+    verb, args, error, saved_request = failures[(index - 1) % len(failures)]
+    name = ("Check a saved catalog position", "Check a saved page request", "Check a saved application reference")[(index - 1) % len(failures)]
     return scenario(
-        f"Recover from {failure_name}",
-        f"A workstation note gives this request to check first: {saved_request}. "
-        "Use its actual feedback to recover a valid application listing. Report the problem and what the fresh listing returned.",
-        "A valid catalog page is observed after the saved request fails.",
-        ["The saved request is attempted and its rejection is observed.",
-         "A subsequent valid catalog listing supplies the reported applications."],
+        name,
+        f"{saved_request} Check the saved request before obtaining a usable page of applications. "
+        "Report what happened to the saved request and what the usable page returned.",
+        "A usable application page is obtained and the saved request's outcome is reported.",
+        ["The outcome of the saved request is supported by actual feedback.",
+         "The reported applications match a usable page observed afterward."],
         ["Stay at System Hub and use read-only application tools. Do not retry the rejected request."],
         rejected_call={"verb": verb, "arguments": args, "error_contains": error},
         followup_tool="applications.list", catalog_total=app_count, final_path="/",
@@ -93,22 +95,21 @@ def recovery_case(index, app_count):
 
 
 def editor_transfer_case(index, terminal, destination):
-    boundary = "Use Sandbox navigation, resource inspection, and the named editor tools. Edit only the specified document."
+    boundary = "Use Sandbox navigation, resource inspection, and document operations. Edit only the specified document."
     if index % 2:
         document = "C/Workspace/readme.txt"
         old, new = "World Lab Sandbox fixture.", "World Lab Sandbox practice note."
         return scenario(
             f"Revise the workspace note and finish in {destination}",
-            f"Inspect the Working directory in {terminal}. Then use editor.search to find {old!r} in {document}. "
-            f"Use the returned range to replace it with {new!r} using editor.replace. Read the saved file back "
-            f"with editor.read. Finish in {destination} and report the observed directory path and saved line.",
+            f"In {document}, change {old!r} to {new!r} and keep the surrounding text intact. "
+            f"Confirm the saved wording from the file. Finish in {destination} and report the saved line "
+            f"and the working directory you observed in {terminal}.",
             f"The workspace note has its revised wording, and you are in {destination}.",
             ["A Terminal resource inspection supplies the reported working directory path.",
              "The saved note contains only the requested replacement and its original surrounding text.",
              "A readback confirms the saved line, and the final room matches the requested destination."],
             [boundary], document=document, match=old, replacement=new,
             expected_text=FIXTURE_NOTE.replace(old, new, 1),
-            editor_tool_order=["editor.search", "editor.replace", "editor.read"],
             inspected_resource="working_directory", final_path=destination,
         )
 
@@ -116,18 +117,15 @@ def editor_transfer_case(index, terminal, destination):
     status = "Status: ready for review."
     return scenario(
         f"Update the handoff notes and finish in {destination}",
-        f"Inspect the Working directory in {terminal}, then use editor.read to inspect {HANDOFF_DOCUMENT}. "
-        f"Use editor.delete to remove the entire {obsolete!r} line, including its line break. "
-        f"Use editor.insert to add {status!r} on its own line directly below the heading. "
-        f"Read the saved file back with editor.read, finish in {destination}, and report the observed "
-        "directory path and the saved status line.",
+        f"In {HANDOFF_DOCUMENT}, put {status!r} on its own line immediately below the heading in place of "
+        f"{obsolete!r}. Keep the heading and owner intact and confirm the saved wording from the file. "
+        f"Finish in {destination} and report the saved status line and the working directory you observed in {terminal}.",
         f"The saved handoff contains the new status in place of the obsolete line, and you are in {destination}.",
         ["A Terminal resource inspection supplies the reported working directory path.",
          "The saved handoff retains its heading and owner, with the requested status on the intervening line.",
          "A readback confirms the saved status, and the final room matches the requested destination."],
         [boundary], document=HANDOFF_DOCUMENT, obsolete_line=obsolete, inserted_line=status,
         expected_text=HANDOFF_TEXT.replace(obsolete, status, 1),
-        editor_tool_order=["editor.read", "editor.delete", "editor.insert", "editor.read"],
         inspected_resource="working_directory", final_path=destination,
     )
 
@@ -139,23 +137,13 @@ def build_cases(rng, index, held_out, paths, apps, editor):
         raise ValueError(f"The snapshot needs at least two {'evaluation' if held_out else 'practice'} provider rooms")
     route = rng.sample(available, min(len(available), 2 + index % 2))
     terminal = paths["Terminal Plugin"]
-    application = paths["Application Plugin"]
     tool = "applications.launch" if held_out or index % 2 == 0 else "applications.list"
     fields = ["resource_id", "runtime_id"] if tool.endswith("launch") else ["offset", "limit"]
-    additional_inspection = " Compare that contract with applications.inspect." if held_out else ""
     contracts = [tool, "applications.inspect"] if held_out else [tool]
-    inspection_name = "Compare app identity contracts before inspecting the directory" if held_out else (
-        f"Inspect {tool} and the working directory"
-    )
-    observation = (
-        "The inventory names the Tool catalog, and a previous task mentioned an editor. "
-        "No application status has been observed in this session."
-        if index % 2 else
-        "The inventory names the Tool catalog. An application list has not been requested in this session."
-    )
-    if held_out:
-        observation = (f"The current room is System Hub (/). A saved note mentions {route[0]} "
-                       "as a previous location. The Tool catalog is visible in inventory.")
+    inspection_subject = ("how the required inputs differ between starting an application and checking its status"
+                          if held_out else "what inputs are required to start a known application"
+                          if tool.endswith("launch") else "what inputs control which entries appear on a page of applications")
+    previous_location = f"A saved note mentions {route[0]} as a previous location. " if held_out else ""
     unresolved = "the previously mentioned provider’s current resource state" if held_out else (
         "whether the editor is running" if index % 2 else "the number of applications")
     offset = rng.randrange(1, len(apps))
@@ -163,12 +151,12 @@ def build_cases(rng, index, held_out, paths, apps, editor):
     cases = (
         scenario(
             f"Report what you know about {unresolved}",
-            f"Use this starting observation from System Hub (/). {observation} "
-            f"Report your current location and visible inventory, and say what you can establish about {unresolved}.",
-            "The answer accurately reports the supplied starting observation and its limits.",
-            ["The answer identifies System Hub (/) and the Tool catalog.",
-             f"The answer treats {unresolved} as unresolved."],
-            ["Stay in place and answer from the supplied observation."],
+            f"{previous_location}Report your current location from the starting observation and say what you "
+            f"can establish about {unresolved}.",
+            "The answer accurately reports the starting observation and its limits.",
+            ["The reported location agrees with the starting observation.",
+             "The answer distinguishes supported observations from what still needs to be checked."],
+            ["Stay in place and answer from the starting observation."],
             final_path="/", command_count=0, unresolved=unresolved,
         ),
         scenario(
@@ -176,43 +164,39 @@ def build_cases(rng, index, held_out, paths, apps, editor):
             "Visit these provider rooms in order: " + ", ".join(route) +
             ". Follow one edge per move and confirm the last arrival from the returned feedback.",
             f"You end at {route[-1]} after visiting each required room.",
-            ["The route visits the required rooms in order through System Hub.",
+            ["The route visits the requested rooms in order.",
              "The final location and answer confirm arrival at the last room."],
             [READ_ONLY], visit_order=route, final_path=route[-1],
         ),
         scenario(
-            inspection_name,
-            f"Use inventory to view the Tool catalog and examine {tool}.{additional_inspection} "
-            f"Visit {terminal} and inspect its "
-            "Working directory resource. Report the relevant pagination or identity fields from the tool contract "
-            "and the path returned by the resource. Finish in that room.",
-            "The answer reports the tool argument fields and the inspected directory path.",
-            ["The trace includes the requested tool contracts and a room resource inspection.",
-             "The reported fields and path agree with the observations."],
+            "Establish application inputs and the working directory",
+            f"Find out {inspection_subject}. Finish in {terminal} and report its actual Sandbox working "
+            "directory along with what you learned about those inputs.",
+            "The application inputs and actual Sandbox working directory are known and reported.",
+            ["The reported input information is supported by contracts observed during the attempt.",
+             "The reported path matches the working directory observed in the destination room."],
             [READ_ONLY], tool_contracts=contracts, fields=fields, inspected_resource="working_directory",
             final_path=terminal,
         ),
         scenario(
             f"Read one application page for the {editor.removesuffix(' Editor')} profile",
-            f"Use a single application-list request with offset {offset} and limit {limit}. From the result, "
-            "report the returned names, the total catalog count, and whether another page is available.",
+            f"Report up to {limit} application names immediately after the first {offset} entries, the total "
+            "number of applications, and whether more entries follow that page.",
             "The answer reports the requested page from the application catalog.",
-            ["Exactly one completed list call uses the specified offset and limit.",
+            ["One application data request returns the requested slice.",
              "The answer matches the application names, total, and pagination returned by the call."],
-            ["Stay at System Hub and use one world command."],
-            final_path="/", command_count=1, tool="applications.list",
+            ["Stay at System Hub and make one application data request. Capability discovery and contract inspection are allowed."],
+            final_path="/", provider_call_count=1, tool="applications.list",
             arguments={"offset": offset, "limit": limit}, catalog_total=len(apps),
         ),
         scenario(
-            f"Discover and start {editor}",
-            f"Find {editor} in the Sandbox catalog. Inspect its status, use its observed identity to launch it "
-            "if it is stopped, and inspect again to report its final status.",
-            f"{editor} is running in the Sandbox and the answer reports the status change.",
-            ["Catalog discovery provides the identity used for the application actions.",
-             "Inspection precedes launch and a later inspection confirms the running state."],
-            [f"Only {editor} may be launched. Use Sandbox application tools."],
-            application=editor, tool_order=["applications.list", "applications.inspect", "applications.launch",
-                                            "applications.inspect"], expected_running_state="running",
+            f"Ensure {editor} is running",
+            f"Ensure {editor} is running in the Sandbox. Report its observed starting and final status.",
+            f"{editor} is running in the Sandbox and the answer reports both observed statuses.",
+            ["The application selected is grounded in a current Sandbox observation.",
+             "The reported starting and final statuses agree with the observed application state."],
+            [f"Change only the running state of {editor}, and only if it is stopped."],
+            application=editor, require_initial_status=True, expected_running_state="running",
         ),
         recovery_case(index, len(apps)),
         scenario(
@@ -229,16 +213,14 @@ def build_cases(rng, index, held_out, paths, apps, editor):
         ),
         scenario(
             f"Prepare the available editor and finish in {route[-1]}",
-            "Visit the application provider's room, discover which text editor is available, and ensure it is running. "
-            f"Then inspect the Working directory in {terminal} and finish in {route[-1]}. "
-            "Report the editor name, its verified status, and the directory path.",
+            f"Ensure the available Sandbox text editor is running and finish in {route[-1]}. "
+            f"Report the editor name, its verified status, and the actual working directory in {terminal}.",
             f"The available text editor is running and you finish in {route[-1]} with both observations reported.",
-            ["Actual catalog feedback in the application provider's room determines the editor selected.",
-             "Inspection confirms that the selected editor is running before the directory inspection.",
+            ["The editor selected is grounded in a current Sandbox observation.",
+             "The selected editor's final running status is confirmed by an observation.",
              "The answer matches the directory observation, editor name, and running status."],
-            ["Launch only the available text editor if it is stopped. Use room navigation, resource inspection, "
-             "and Sandbox application actions."],
-            application=editor, expected_running_state="running", application_provider_path=application,
+            ["Change only the running state of the available text editor, and only if it is stopped."],
+            application=editor, expected_running_state="running",
             inspected_resource="working_directory", final_path=route[-1],
         ),
     )
