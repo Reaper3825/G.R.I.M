@@ -8,7 +8,6 @@
 #include "popup_3d_mailbox.hpp"
 #include "objects/popup_obj_loader.hpp"
 #include "logger.hpp"
-#include "voice/voice_speak.hpp"
 #include "ui/ui_root.hpp"
 #include "core/window_manager.hpp"
 #include <atomic>
@@ -199,31 +198,18 @@ void runPopupUI(int width, int height)
                 now - g_idleStart).count();
             if (elapsedMs > g_idleTimerMs)
             {
-                bool isSpeaking = Voice::isSpeaking();
-                bool voiceActive = g_anim.voiceIntensity > 0.1f;
-
-                if (!Voice::isPlaying() && !isSpeaking && !voiceActive)
-                {
-                    hidePopup();
-                    g_idleTimerMs = 0;
-                }
-                else
-                {
-                    g_idleStart = std::chrono::steady_clock::now();
-                    LOG_DEBUG("PopupUI", "Voice still active - delaying hide");
-                }
+                hidePopup();
+                g_idleTimerMs = 0;
             }
         }
 
         // ---------------------------------------------------
         // Animation logic
         // ---------------------------------------------------
-        bool isSpeaking = Voice::isSpeaking();
-
         if (g_popupVisible)
             updateAnim(g_anim, g_popupVisible, dt, 0.08f);
 
-        updateVoiceAnim(g_anim, isSpeaking, dt);
+        updateVoiceAnim(g_anim, false, dt);
 
         // ---------------------------------------------------
         // 3D renderer: update rotation + consume readback frame
@@ -232,21 +218,16 @@ void runPopupUI(int width, int height)
         {
             if (g_popup3DInitialized.load())
             {
-                // Idle rotation + voice-reactive animation
+                // Idle tilt and breathing animation
                 g_popup3DInput.transform.rotation[0] = 0.15f;  // subtle tilt
                 g_popup3DInput.transform.rotation[1] = 0.0f;
 
-                // Breathing scale: gentle 2% oscillation
-                float breatheScale = 1.0f + g_anim.breathe * 0.02f;
-                // Voice pulse: up to 8% scale boost when speaking
-                float voiceScale = 1.0f + g_anim.pulse * 0.08f;
-                float finalScale = breatheScale * voiceScale;
-                g_popup3DInput.transform.scale[0] = finalScale;
-                g_popup3DInput.transform.scale[1] = finalScale;
-                g_popup3DInput.transform.scale[2] = finalScale;
+                const float breatheScale = 1.0f + g_anim.breathe * 0.02f;
+                g_popup3DInput.transform.scale[0] = breatheScale;
+                g_popup3DInput.transform.scale[1] = breatheScale;
+                g_popup3DInput.transform.scale[2] = breatheScale;
 
                 g_popup3DInput.alphaMul   = g_anim.alpha;
-                g_popup3DInput.emissiveMul = g_anim.voiceIntensity * 0.5f;
                 g_popup3DInput.visible = g_popupVisible.load();
 
                 // Consume rendered frame from the mailbox
@@ -290,15 +271,6 @@ void runPopupUI(int width, int height)
                               " totalHits=" + std::to_string(sConsumeHits));
                 }
             }
-        }
-
-        // Show popup automatically when voice starts speaking
-        if (isSpeaking && !g_popupVisible)
-        {
-            LOG_DEBUG("PopupUI", "Voice started speaking - showing popup");
-            showPopup();
-            g_idleTimerMs = 5000;
-            g_idleStart = std::chrono::steady_clock::now();
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(16));

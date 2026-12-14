@@ -334,6 +334,7 @@ cache/geospatial/*.sqlite-wal
 !/plugins/voice_plugin/
 /plugins/voice_plugin/*
 !/plugins/voice_plugin/CMakeLists.txt
+!/plugins/voice_plugin/dependencies.cmake
 !/plugins/voice_plugin/voice_plugin.cpp
 !/plugins/voice_plugin/voice_commands.cpp
 !/plugins/voice_plugin/cache_commands.cpp

@@ -4,24 +4,22 @@ The current popup presents rendered 3D frames. It is separate from overlay
 panel styling; sprite-era window scaling and fragment-shader replacement
 tutorials are not the current animation workflow.
 
-## Speech-driven presentation
+## Popup animation
 
-[pop_ui.cpp](../../popup_ui/pop_ui.cpp) reads `Voice::isSpeaking()`, updates
-`PopupAnimState`, and switches persistent `presence_idle` / `speech_pulse`
-poses when speech state changes. Visibility requests use `load_in` / `fade_out`
-transitions; speech can request that a hidden popup be shown.
+Popup visibility follows UI activity and the idle timer. On Windows, visibility
+requests use `load_in` / `fade_out` transitions. The
+[voice plugin](../../plugins/voice_plugin/README.md) owns playback and exposes
+status through its tools and resources. Popup animation uses the idle state.
 
 The loop provides the 3D renderer's base transform scale:
 
 ```text
-scale = (1 + breathe * 0.02) * (1 + pulse * 0.08)
+scale = 1 + breathe * 0.02
 ```
 
-It supplies speech intensity as emissive input, while render-side clips layer
-their own scale/alpha effects. `updateVoiceAnim()` in
-[popup_anim.cpp](../../popup_ui/popup_anim.cpp) resets and decays a speech-start
-pulse, smooths intensity, and maintains an idle oscillation. It is not the old
-3-Hz perpetual pulse, "breathing removed", or fixed 20-FPS sprite contract.
+Render-side clips layer their own scale and alpha effects. `updateVoiceAnim()`
+in [popup_anim.cpp](../../popup_ui/popup_anim.cpp) maintains the idle oscillation
+and supports a speech pulse when given an active speaking state.
 
 [popup_3d_renderer.cpp](../../popup_ui/popup_3d_renderer.cpp) evaluates animation
 and produces frames. `popupMailboxConsume()` must deliver a new generation
@@ -47,7 +45,7 @@ Any chosen extension belongs here or in the separate [3D design](POPUP_3D.md).
 1. Check actual visibility and transition state.
 2. Check TTS readiness/playback independently of animation; failed synthesis
    is not necessarily a render failure.
-3. Check speaking-state changes, loop delta time, and renderer initialization.
+3. Check loop delta time and renderer initialization.
 4. If state changes but the image freezes, inspect render submission and mailbox
    generation before adding window-resampling code.
 5. Inspect actual asset/preset configuration rather than old sprite paths.
