@@ -139,8 +139,16 @@ void testWorldVerbArguments() {
           "Bare verb did not use its provider's empty argument representation");
     check(arguments("fixture.raw\t2 + 2") == "2 + 2" && arguments("fixture.literal 42") == "42",
           "Value verb changed its argument");
-    for (const auto* command : {"fixture.bare extra", "fixture.raw", "fixture.literal invalid", "fixture.ordinary"})
-        check(invoke(command).at("status") == "failed", "World dispatch accepted an invalid argument or an ordinary tool");
+    for (const auto* command : {"fixture.bare extra", "fixture.raw", "fixture.literal invalid"}) {
+        const auto result = invoke(command);
+        const auto examine = "Use examine " + std::string(worldVerbId(command)) + " for usage.";
+        check(result.at("status") == "failed" && result.at("feedback").get_ref<const std::string&>().ends_with(examine),
+              "World argument rejection did not point to the tool contract");
+    }
+    const auto unavailable = invoke("fixture.ordinary");
+    check(unavailable.at("status") == "failed" &&
+          unavailable.at("feedback").get_ref<const std::string&>().find("examine") == std::string::npos,
+          "World dispatch suggested examining an unavailable tool");
 
     const auto copied = Json(*registry.getTool("fixture.raw")).get<RegisteredTool>();
     check(copied.worldArgumentType() == WorldArgumentType::Value && copied.usage == "fixture.raw <text>",
@@ -158,6 +166,12 @@ void testWorldVerbArguments() {
         }
         check(!live.actionPending(), "Live tool dispatch timed out");
     };
+    live.submitCommand("fixture.literal invalid");
+    waitForAction();
+    check(live.history().back().feedback.ends_with("Use examine fixture.literal for usage."),
+          "Live did not record the tool usage guidance");
+    live.submitCommand("examine fixture.literal");
+    check(live.history().back().state.contains("tool_details"), "The suggested examine command did not show the tool contract");
     for (const auto* command : {"fixture.bare", "fixture.raw 2 + 2"}) {
         live.submitCommand(command);
         waitForAction();

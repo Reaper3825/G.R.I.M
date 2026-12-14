@@ -165,9 +165,8 @@ int main(int argc, char** argv) try {
         for (const auto [searchForRange, leaveDestination] : {std::pair{true, false}, {false, false}, {true, true}}) {
             start();
             const auto input = buildLiveModelInput(live, 12);
-            check(input.dump().find("editor.search") == std::string::npos && !input.contains("callable_tools") &&
-                  liveReplySchema(true).dump().find("editor.search") == std::string::npos,
-                  "The starting turn advertised provider tools or enumerated the registry in the schema");
+            check(input.dump().find("editor.search") == std::string::npos && !input.contains("callable_tools"),
+                  "The starting turn advertised provider tools");
             check(submit("go /Terminal").at("location_path") == "/Terminal" &&
                   submit("examine Working directory").at("resource_inspection").at("state").at("path") == "/profile",
                   "Room navigation and resource inspection did not use the active Live world");

@@ -381,15 +381,16 @@ void runLiveWorldUITests() {
             {{"Arrive at the requested room.", GRIM::EvidenceCondition{"player_at", destination, {}}}}, {}};
         live.startGoal("fixture", {{"source_id", "scripted-qwen"}, {"goal", GRIM::goalToJson(goal)}});
         const auto manual = live.submitCommand("look");
-        const auto replies = std::vector<Json>{
-            {{"operation", "act"}, {"text", "missing.tool"}},
-            {{"operation", "act"}, {"text", "go " + destination}},
-            {{"operation", "finish"}, {"text", "Arrived in " + destination}}
+        const auto replies = std::vector<std::string>{
+            "response: \t",
+            "missing.tool response: embedded",
+            "go " + destination,
+            "\n response: Arrived in " + destination
         };
         const auto next = std::make_shared<std::size_t>(0);
         LiveWorldModelRun scripted([replies, next](const std::string&) {
             return LiveWorldModelRun::TransportResponse{
-                Json{{"message", {{"content", replies.at((*next)++).dump()}}}}.dump(), {}, 200};
+                Json{{"message", {{"content", replies.at((*next)++)}}}}.dump(), {}, 200};
         });
         scripted.start(live);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -399,19 +400,45 @@ void runLiveWorldUITests() {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         const auto trace = scripted.transportTrace();
-        check(!scripted.busy() && trace.size() == 3 && live.history().size() == 5 &&
+        check(!scripted.busy() && trace.size() == 4 && live.history().size() == 5 &&
               trace[0].at("observed_history_index") == *live.actionHistoryIndex(manual),
               ("The scripted model did not complete from the manual Live attempt. " + scripted.status() +
                " Turns " + std::to_string(trace.size()) + ", history " + std::to_string(live.history().size())).c_str());
-        const auto& rejection = live.history().at(trace[0].at("world_history_index").get<std::size_t>());
+        check(trace[0].contains("error") && !trace[0].contains("action_id") &&
+              !trace[0].contains("attempt_history_index"),
+              "An empty completion report should allow another reply");
+        const auto request = Json::parse(trace[0].at("request_body").get<std::string>());
+        const auto instruction = request.at("messages")[0].at("content").get<std::string>();
+        check(!request.contains("format") && instruction.find("response:") != std::string::npos,
+              "Qwen was not instructed to use a plain-text completion prefix");
+        const auto& rejection = live.history().at(trace[1].at("world_history_index").get<std::size_t>());
         check(rejection.state.at("action_status") == "rejected" &&
-              rejection.state.at("action_id") == trace[0].at("action_id") &&
-              !trace[0].contains("dispatched_command"),
+              rejection.state.at("action_id") == trace[1].at("action_id") &&
+              !trace[1].contains("dispatched_command"),
               "A rejected command was lost or reported as dispatched");
-        check(trace[1].at("dispatched_command") == "go " + destination &&
+        check(trace[2].at("dispatched_command") == "go " + destination &&
+              trace[3].at("attempt_history_index") == live.history().size() - 1 &&
+              live.history().back().feedback == "Arrived in " + destination &&
               live.history().back().state.at("attempt_verdict") == "passed" &&
               live.observation().at("location_path") == destination,
               "The model could not recover and finish through the manual world command path");
+
+        live.startGoal("fixture", {{"source_id", "scripted-qwen"}, {"goal", GRIM::goalToJson(goal)}});
+        LiveWorldModelRun atLimit([](const std::string&) {
+            return LiveWorldModelRun::TransportResponse{
+                Json{{"message", {{"content", "look"}}}}.dump(), {}, 200};
+        });
+        atLimit.start(live);
+        const auto limitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (atLimit.busy() && std::chrono::steady_clock::now() < limitDeadline) {
+            live.pollAction();
+            atLimit.tick(live);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const auto limitTrace = atLimit.transportTrace();
+        check(!atLimit.busy() && limitTrace.size() == 13 && !limitTrace.back().contains("action_id") &&
+              live.history().back().state.at("attempt_verdict") == "incomplete",
+              "A plain-text command exceeded the World Lab action limit");
     }
 
     if (std::getenv("GRIM_QWEN_SMOKE")) {

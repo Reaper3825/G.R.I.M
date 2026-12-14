@@ -33,16 +33,16 @@ public:
             const auto type = *tool.worldArgumentType();
             switch (type) {
                 case MMO::WorldArgumentType::None:
-                    if (!argument.empty()) return "This verb takes no argument.";
+                    if (!argument.empty()) return worldToolUsageFeedback("This verb takes no argument.", tool.tool_id);
                     [[fallthrough]];
                 case MMO::WorldArgumentType::Value:
                     if (argument.empty()) {
                         if (type == MMO::WorldArgumentType::Value && !tool.world_value_optional)
-                            return "This verb requires a value.";
+                            return worldToolUsageFeedback("This verb requires a value.", tool.tool_id);
                         if (tool.argument_format == "json") arguments = "{}";
                     } else {
                         if (tool.argument_format == "json" && !nlohmann::json::accept(argument))
-                            return "Enter a valid JSON value for this verb.";
+                            return worldToolUsageFeedback("Enter a valid JSON value for this verb.", tool.tool_id);
                         arguments = argument;
                     }
                     break;

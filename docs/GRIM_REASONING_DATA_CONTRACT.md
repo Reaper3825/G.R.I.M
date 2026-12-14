@@ -110,9 +110,10 @@ supplied prompt + Goal text + available state
 - Runtime feedback cannot impersonate generated structural markers.
 
 Live has its own command and answer protocol. Manual commands and Qwen
-`act` replies use the same session command entry point. A Qwen `finish` reply
-submits the Goal attempt. The session records accepted actions and grades
-against observed state and receipts. See [Live World](LIVE_WORLD.md#run-a-goal-with-qwen).
+command replies use the same session command entry point. A Qwen reply
+beginning with `response:` and followed by a report submits the Goal attempt.
+The session records accepted actions and grades against observed state and
+receipts. See [Live World](LIVE_WORLD.md#run-a-goal-with-qwen).
 
 The context-only `environment_context` root follows `prompt` in the active span
 configuration and uses `<environment_context>` and `</environment_context>`

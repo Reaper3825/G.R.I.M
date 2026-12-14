@@ -42,15 +42,4 @@ inline nlohmann::ordered_json buildLiveModelInput(const LiveWorldSession& sessio
             {"world_commands", std::move(commands)}, {"remaining_actions", remainingActions}};
 }
 
-inline nlohmann::json liveReplySchema(bool canAct) {
-    const auto operation = [canAct] {
-        if (canAct) return nlohmann::json::array({"act", "finish"});
-        return nlohmann::json::array({"finish"});
-    }();
-    return {{"type", "object"}, {"properties", {
-        {"operation", {{"type", "string"}, {"enum", operation}}},
-        {"text", {{"type", "string"}, {"minLength", 1}}}}},
-        {"required", {"operation", "text"}}, {"additionalProperties", false}};
-}
-
 }

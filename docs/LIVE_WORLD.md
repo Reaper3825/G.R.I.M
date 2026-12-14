@@ -54,18 +54,22 @@ action history, and Sandbox copy.
 Without a selected course, the demo inspects a working directory and returns to
 System Hub.
 
-Each reply submits one command or the final answer. World commands in the model
-input are suggestions. `inventory` returns the active tool catalog, and
+Qwen replies with one plain-text world command while pursuing the Goal. When
+the observed results show the Goal is complete, Qwen starts its reply with
+`response:` and follows it with a brief report. The host submits that report
+as the final answer. World commands in the model input are suggestions.
+`inventory` returns the active tool catalog, and
 `examine <tool_id>` reads an available tool contract. Qwen can invoke a known
 eligible tool directly with its ID and arguments, including on the first turn.
 The host checks the session mode, current provider, argument type, and any
 required visible resource when dispatching.
 
-Qwen gets up to 12 action turns and a final answer turn at the limit. Rejected
-commands and confirmed tool failures become feedback. An unresolved provider
-operation ends the run with an infrastructure-invalid result and retains the
-receipt. **Stop Qwen** stops new submissions and records any command already in
-flight when it resolves.
+Qwen gets up to 12 action turns and one last opportunity to submit a final answer
+at the limit. The attempt ends as incomplete if Qwen reaches the limit without
+a final answer. Rejected commands and confirmed tool failures become feedback.
+An unresolved provider operation ends the run with an infrastructure-invalid
+result and retains the receipt. **Stop Qwen** stops new submissions and records
+any command already in flight when it resolves.
 
 The host grades the submitted answer against the current world and its receipts.
 Live evaluates supported typed evidence and the editor pilot fixtures' private

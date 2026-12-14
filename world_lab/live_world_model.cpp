@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cpr/cpr.h>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <thread>
 
@@ -31,14 +32,12 @@ std::string ollamaRequestBody(const nlohmann::ordered_json& input) {
     constexpr auto instruction =
         "You operate in GRIM World Lab. Pursue the Goal within its constraints. "
         "Use the current observation, location, and action results to track progress. "
-        "Return one JSON object with operation and text. For act, put one world command in text. "
-        "The world_commands are suggestions. You may submit a known active tool ID followed by its arguments. "
+        "Use one tool at a time for actions."
         "Use inventory to discover tools or examine followed by a tool ID for its contract. "
-        "Use finish to submit a brief report grounded in observed results and identify unmet requirements. "
-        "Finish when the requested state has been reached or further progress is unavailable.";
+        "When all Success criteria are Satisfied the Goal is complete, start your reply with response: to indicate completion"
+        "and briefly report what you accomplished.";
     const json body = {
         {"model", model}, {"think", false}, {"stream", false},
-        {"format", liveReplySchema(input.at("remaining_actions") != 0)},
         {"options", {{"temperature", 0}, {"num_ctx", 8192}, {"num_predict", 1024}}},
         {"messages", json::array({
             {{"role", "system"}, {"content", instruction}},
@@ -48,7 +47,7 @@ std::string ollamaRequestBody(const nlohmann::ordered_json& input) {
     return body.dump();
 }
 
-json readOllamaReply(const OllamaTurnTrace& trace) {
+std::string readOllamaReply(const OllamaTurnTrace& trace) {
     if (!trace.transportError.empty())
         throw std::runtime_error("Ollama at 127.0.0.1:11434: " + trace.transportError);
     const auto response = json::parse(trace.responseBody, nullptr, false);
@@ -60,7 +59,7 @@ json readOllamaReply(const OllamaTurnTrace& trace) {
         throw std::runtime_error("Ollama returned an incomplete turn.");
     if (response.value("done_reason", std::string{}) == "length")
         throw std::runtime_error("Ollama reached its output token limit before finishing the turn.");
-    return json::parse(response.at("message").at("content").get<std::string>());
+    return response.at("message").at("content").get<std::string>();
 }
 
 }
@@ -212,20 +211,24 @@ void LiveWorldModelRun::tick(LiveWorldSession& session) {
 
         receiveReply(false);
         auto& trace = transportTrace_.back();
-        const auto reply = readOllamaReply(trace);
-        if (!reply.is_object() || reply.size() != 2 || !reply.contains("operation") ||
-            !reply.at("operation").is_string() || !reply.contains("text") || !reply.at("text").is_string())
-            throw std::runtime_error("Qwen must return one operation with text.");
-        const auto& operation = reply.at("operation").get_ref<const std::string&>();
-        const auto& content = reply.at("text").get_ref<const std::string&>();
-        if (operation == "finish" && content.find_first_not_of(" \t\r\n") != std::string::npos) {
-            finishAttempt(session, content);
-            return;
+        const auto content = readOllamaReply(trace);
+        constexpr auto whitespace = " \t\r\n\f\v";
+        constexpr std::string_view responsePrefix = "response:";
+        const auto start = content.find_first_not_of(whitespace);
+        const bool isResponse = start != std::string::npos &&
+            std::string_view(content).substr(start).starts_with(responsePrefix);
+        if (isResponse) {
+            const auto answerStart = content.find_first_not_of(whitespace, start + responsePrefix.size());
+            if (answerStart != std::string::npos) {
+                finishAttempt(session, content.substr(answerStart));
+                return;
+            }
         }
         if (transportTrace_.size() > maxActions)
-            throw std::runtime_error("Qwen did not submit an answer at the action limit.");
-        if (operation != "act") {
-            turnFeedback_ = trace.error = "Use act with one command or finish with a nonempty answer.";
+            throw std::runtime_error("Qwen reached the action limit without submitting a final response.");
+        if (start == std::string::npos || isResponse) {
+            turnFeedback_ = trace.error =
+                "Reply with one world command. For a completed Goal, start with response: and include your report.";
             ++traceRevision_;
             return;
         }

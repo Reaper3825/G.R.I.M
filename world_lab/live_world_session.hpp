@@ -113,9 +113,9 @@ public:
         auto prompt = selection.value("prompt", std::string{});
         auto boundGoal = goalFromJson(selection.at("goal"));
         auto goal = boundGoal;
-        auto description = selection.value("name", sourceId);
-        if (description.empty()) description = sourceId;
-        if (!prompt.empty()) description = "Prompt\n" + prompt + "\n\nGoal\n" + description;
+        std::string description;
+        if (!prompt.empty()) description = "Prompt\n" + prompt + "\n\n";
+        description += "Goal";
         if (!goal.target_state.empty()) description += "\n" + goal.target_state;
         if (!goal.success_criteria.empty()) description += "\n\nSuccess criteria";
         for (auto& criterion : goal.success_criteria) {

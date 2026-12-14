@@ -38,11 +38,25 @@ int main() try {
         const auto staged = fs::path(copy.drivesRoot()).parent_path();
         check(staged != profile && loadJsonFile(staged / "applications.json") == applications,
               "Assigned Sandbox catalog was not staged from its own profile");
-        LiveWorldSession session({});
+        const ProviderDescriptor editor{ToolProviderType::Plugin, "Editor fixture", "editor-fixture", ""};
+        LiveWorldSession session({{editor}});
         const auto selection = [](const char* id) {
-            return nlohmann::json{{"source_id", id}, {"goal", GRIM::goalToJson({"Report the editor state.", {}, {}})}};
+            return nlohmann::json{{"source_id", id}, {"name", "Editor status review"},
+                {"prompt", "Inspect the editor."}, {"goal", GRIM::goalToJson({"Report the editor state.", {}, {}})}};
         };
         session.startGoal("dependencies", selection("fixture-goal"), profile);
+        session.submitCommand("look");
+        session.submitCommand("go " + session.providerPath(editor.instance));
+        session.submitCommand("back");
+        const auto modelInput = buildLiveModelInput(session, 3);
+        const auto& results = modelInput.at("action_results");
+        const auto& briefing = results.at(0).at("feedback").get_ref<const std::string&>();
+        check(modelInput.at("prompt") == "Inspect the editor." &&
+              modelInput.at("goal").at("target_state") == "Report the editor state." &&
+              briefing == "Prompt\nInspect the editor.\n\nGoal\nReport the editor state." &&
+              results.back().at("feedback") == briefing &&
+              modelInput.dump().find("Editor status review") == std::string::npos,
+              "System Hub feedback exposed the Goal title or lost the briefing");
         session.setToolExecutionMode(ToolExecutionMode::Sandbox);
         check(session.observation().at("sandbox_profile") == "practice-fixture",
               "Entering Sandbox lost the selected Goal profile");
