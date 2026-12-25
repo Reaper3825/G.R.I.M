@@ -1,144 +1,173 @@
-# Cursor, Capture, and Input Routing
+# Cursor, capture, and input routing
 
-Source-reviewed November 8, 2026. This guide replaces the old visibility-gated
-mouse quick reference. It describes source behavior, not a verified live
-desktop/game interaction or a guarantee that background applications ignore
-clicks.
+GRIM reads mouse and keyboard input even when its UI is hidden. This guide
+explains how GRIM decides which widget gets that input, how windows keep
+receiving events during a drag, and how GRIM changes the system cursor.
+
+The November 8, 2026 source review replaced the old guide to mouse input and
+panel visibility. That review covered the code for desktop and game
+interactions without testing them live.
+
+- [Cursor and capture](#cursor-and-capture)
+- [UI routing and focus](#ui-routing-and-focus)
+- [Native window hit-testing and capture](#native-window-hit-testing-and-capture)
+- [System cursor ownership](#system-cursor-ownership)
+- [Troubleshooting and review](#troubleshooting-and-review)
 
 ## Cursor and capture
 
-Four mechanisms must not be conflated:
-
 | Boundary | Owner | Meaning |
 |---|---|---|
-| Hardware observation | `InputState` / `PlatformInput` | Reads pointer/buttons/keys; does not consume or block OS events |
-| UI routing | `UIRoot` / `InputRouter` / widgets | Chooses which GRIM panel/widget receives observed input |
-| Native hit-test and capture | Overlay/viewport window procedures / `PlatformWindow` | Determines native window interaction and drag capture |
-| Cursor appearance | `GRIM::Input::Cursor` | Owns replacement/restoration of the OS normal cursor, not event filtering |
+| Hardware observation | `InputState`, `PlatformInput` | Reads the pointer position and button and key states without consuming OS events |
+| UI routing | `UIRoot`, `InputRouter`, widgets | Chooses which GRIM panel and widget receive input |
+| Native hit testing and capture | Overlay and viewport window procedures, `PlatformWindow` | Determines which window receives pointer input, including during a drag |
+| Cursor appearance | `GRIM::Input::Cursor` | Replaces the system's normal pointer and restores the configured cursor scheme |
 
 ### Capture is always enabled
 
-[InputState::shouldProcessMouseInput](../../core/input_parser.cpp#L27)
-**always returns true**. Both `capture()` and `captureFromHWND()` set
-`mouseInputEnabled = true`; they do not apply
-`isPopupVisible() || shouldReceiveInputAt(...)` as a visibility gate.
-Hidden panels/popups do not force mouse buttons up or suppress desktop clicks.
+[InputState::shouldProcessMouseInput](../../core/input_parser.cpp#L12)
+always returns `true`. Both `capture()` and `captureFromHWND()` set
+`mouseInputEnabled = true` regardless of
+`isPopupVisible() || shouldReceiveInputAt(...)`. Hiding a panel or popup leaves
+the recorded button state alone and does not block desktop clicks.
 
-`capture()` records desktop pointer/buttons/keys. The UI uses
-[captureFromHWND](../../core/input_parser.cpp#L79), which records window-relative
-coordinates (desktop coordinates without a window), derives press/release edges
-from previous button/key state, and resets per-frame wheel/text/clipboard data.
-Mouse position/delta and keyboard observation continue independently of panel
-visibility. [Windows PlatformInput](../../core/platform_input.cpp#L133) uses
-`GetAsyncKeyState` and `GetCursorPos`/`ScreenToClient`, not visibility-based
-suppression. This global-capable polling observes input while another app owns
-focus; it is not an OS input-blocking hook.
+`capture()` records the desktop pointer position and the state of mouse buttons
+and keys. The UI uses
+[captureFromHWND](../../core/input_parser.cpp#L64), which records window-relative
+coordinates and falls back to desktop coordinates without a window. It compares
+each button and key with its previous state to detect presses and releases. It
+also resets wheel, text, and clipboard data each frame.
+
+[Windows PlatformInput](../../core/platform_input.cpp#L132) polls buttons and
+keys with `GetAsyncKeyState` and reads the pointer with `GetCursorPos` and
+`ScreenToClient`. GRIM keeps tracking pointer position, movement, and key state
+regardless of panel visibility, even when another app has focus. Polling reads
+that state without blocking OS input.
 
 ## UI routing and focus
 
-[system_tick](../../core/system_tick.cpp#L49) captures raw input, updates shared
-Mouse/Key state and wake/global bindings, then sets `interactionCancelled` when
-the overlay is not the active input window. UI gestures are canceled while
-global bindings retain raw observation.
+[The application frame tick](../../core/system_tick.cpp#L19) captures raw input,
+updates the shared mouse and keyboard state, and processes wake and global
+bindings before checking whether the overlay is the active input window. If it
+is inactive, the tick sets `interactionCancelled` to cancel UI gestures. Global
+bindings still see the raw input.
 
-[UIRoot::update](../../ui/ui_root.cpp#L71) updates visible panels but suppresses
-pointer/keyboard input for nonowners. Pointer selection prefers an existing
-capture/popup owner; otherwise it picks the topmost visible panel under the
-pointer that is not pass-through there. Keyboard ownership follows popup,
-focus, then pointer panel. Clicking away can relinquish keyboard focus.
-Escape with capture or explicit interaction cancellation cancels a gesture.
+[UIRoot::update](../../ui/ui_root.cpp#L70) updates visible panels and routes
+pointer and keyboard input to their respective owners.
 
-[InputRouter](../../ui/input/ui_input_router.hpp#L16) is UI-thread-owned, with
-no OS polling. It tracks widget/panel capture, popup, focus, and wheel ownership;
-frame capture remains latched after release so a later sibling cannot receive
-the same click/release. Hidden/removed or no-longer-seen owners are forgotten/
-canceled. Bounds, clipping, and activation remain widget responsibilities:
-ordinary buttons activate on a valid release inside their hitbox, not every
-hardware press. See [widgets and layout](../ui/WIDGETS_INPUT_LAYOUT.md).
+- **Pointer.** GRIM uses the panel with capture if there is one. Otherwise it
+  uses the panel that owns an open popup or, if there is no popup, the topmost
+  visible panel that accepts input at the pointer position.
+- **Keyboard.** An open popup takes priority over the focused panel. If neither
+  has keyboard ownership, GRIM uses the panel receiving pointer input. Clicking
+  away can clear keyboard focus.
+- **Cancellation.** Pressing Escape while a widget has capture cancels the
+  gesture. Setting `interactionCancelled` also cancels it.
 
-Logical widget capture is mirrored to native pointer capture after panel update.
-It is not synonymous with replacing the cursor or globally disabling buttons.
+[InputRouter](../../ui/input/ui_input_router.hpp#L16) runs on the UI thread and
+uses the input already collected for that frame. It tracks who owns capture,
+popups, focus, and wheel input. After a widget releases capture, the router
+keeps pointer capture assigned to that widget for the rest of the frame so a
+sibling processed later cannot receive the same click or button release. The
+router clears ownership when a panel is hidden or removed or when an owning
+widget no longer reports in during the frame.
+
+Widgets check their own bounds and clipping and decide when to activate. A
+standard button activates on a valid release inside its hitbox. See
+[widgets and layout](../ui/WIDGETS_INPUT_LAYOUT.md).
+
+After updating the panels, GRIM uses the widget's capture state to set or
+release native pointer capture. That step leaves the system cursor and button
+states alone.
 
 ## Native window hit-testing and capture
 
 The Windows overlay's
-[WM_NCHITTEST](../../core/window_manager.cpp#L243) converts screen coordinates to
-client space and returns:
+[WM_NCHITTEST](../../core/window_manager.cpp#L243) handler converts screen
+coordinates to window-relative coordinates. It returns `HTCLIENT` if a panel
+accepts input there, a panel is being dragged or resized, the router has
+capture, or the popup is visible. Otherwise it returns `HTTRANSPARENT`.
 
-- `HTCLIENT` if a cached panel accepts the position, **any panel is dragging/
-  resizing or router capture is active**, or **the popup is visible**.
-- `HTTRANSPARENT` otherwise.
+GRIM [refreshes its hit-test cache](../../ui/ui_root.cpp#L290) each frame with
+panel rectangles and drag and capture state. The hit test checks pass-through
+rectangles before checking panel rectangles. A drag or visible popup can make
+the overlay claim positions outside a panel, including positions outside the
+popup itself.
 
-[Cached panel hit-testing](../../ui/ui_root.cpp#L291) refreshes each frame,
-checks pass-through rectangles before panel rectangles, and includes drag/
-capture state. Popup visibility is an additional broad hit-test condition:
-it is **not** restricted to the popup's own bounds in this overlay branch.
-Consequently, even positions outside a panel can be claimed while popup/drag
-state is active.
-
-`HTTRANSPARENT` is native hit-test behavior, not a system-wide suppression
-guarantee. Underlying desktop/apps can receive clicks according to Windows
-window, thread, activation, and capture rules. Claiming a window hit does not
-mean a GRIM widget must activate there. Never describe "clicks pass through" as
-"no accidental desktop clicks": those are different outcomes.
+When the overlay returns `HTTRANSPARENT`, Windows can deliver clicks to the
+desktop or an app underneath according to its window, thread, activation, and
+capture rules. When the overlay returns `HTCLIENT`, each widget still decides
+whether to activate.
 
 [setInputPointerCapture](../../core/platform_window_win32.cpp#L341) uses
-`SetCapture`/`ReleaseCapture` for the window; this retains drag delivery outside
-bounds. [ViewportWndProc](../../core/platform_window_win32.cpp#L82) also captures
-on button-down, releases after the final button-up, and releases on focus loss.
+`SetCapture` and `ReleaseCapture` so a drag can continue outside the window.
+[ViewportWndProc](../../core/platform_window_win32.cpp#L82) also captures the
+pointer on a button press and releases capture when the last button goes up or
+the window loses focus.
 The overlay's `WM_MOUSEACTIVATE` returns `MA_ACTIVATE`.
 
-[UIRoot::updateOverlayInteraction](../../ui/ui_root.cpp#L162) calls the platform
-click-through helper, but the
-[Windows helper](../../core/platform_window_win32.cpp#L408) is a **no-op**.
-On Windows, do not cite that call as the mechanism changing overlay styles;
-the actual overlay `WM_NCHITTEST` branch matters. Other platforms have their
-own window implementations; these Win32 details are not cross-platform promises.
-Separate native popup behavior belongs to [popup design](../ui/POPUP_3D.md).
+[UIRoot::updateOverlayInteraction](../../ui/ui_root.cpp#L161) calls the platform
+click-through helper. The [Windows helper](../../core/platform_window_win32.cpp#L408)
+does nothing. On Windows, the overlay's `WM_NCHITTEST` handler determines whether
+clicks can pass through. Other platforms implement window interaction
+separately. See [popup design](../ui/POPUP_3D.md) for the native popup's behavior.
 
 ## System cursor ownership
 
-[Cursor](../../core/input/Cursor.hpp#L24) is a noncopyable/nonmovable reusable
-appearance owner. Derived classes supply premultiplied ARGB bitmaps; dimensions
-must be 1–256 pixels, pixel count must match, and the hotspot must be inside.
+[Cursor](../../core/input/Cursor.hpp#L24) manages changes to the system cursor.
+Instances cannot be copied or moved. Derived classes supply a premultiplied ARGB
+bitmap. Its width and height must each be 1–256 pixels, the pixel count must
+match those dimensions, and the hotspot must be inside the bitmap.
 
-[Apply](../../core/input/Cursor.cpp#L150) validates/converts the bitmap, then
-replaces Windows `OCR_NORMAL` with `SetSystemCursor`. A mutex-protected,
-process-lifetime coordinator tracks one owner: a replacement marks the previous
-owner unapplied. The OS consumes the replacement native handle.
-[Restore](../../core/input/Cursor.cpp#L186) restores the user's configured cursor
-scheme through `SPI_SETCURSORS` only for the current owner; an older owner cannot
-undo a newer replacement. Unsupported platforms return failure from Apply.
+- [Apply](../../core/input/Cursor.cpp#L150) validates and converts the bitmap,
+  then replaces Windows `OCR_NORMAL` with `SetSystemCursor`. The OS consumes the
+  replacement handle. A mutex protects the record of the current owner for
+  the life of the process. Applying a new cursor clears the previous owner's
+  applied flag. `Apply()` returns failure on unsupported platforms.
+- [Restore](../../core/input/Cursor.cpp#L186) restores the user's configured
+  cursor scheme through `SPI_SETCURSORS` only for the current owner. An older
+  owner cannot undo a newer replacement.
 
-Callers must check `Apply()`/`Restore()` and `LastError()`. Restoration can fail
-and leave ownership active; the destructor attempts restoration but swallows
-exceptions and cannot report a successful restore guarantee. This changes
-system-wide normal-pointer appearance, not pointer position, click acceptance,
-capture ownership, or desktop input authorization.
+Check the return values of `Apply()` and `Restore()` and use `LastError()` to
+diagnose failures. If restoration fails, the object can remain the cursor owner.
+The destructor attempts to restore the cursor and catches any exceptions. Call
+`Restore()` on the current owner and check its return value to confirm
+restoration.
+
+The change affects the normal pointer's appearance across the system. Pointer
+position, click handling, capture ownership, and authorization to send desktop
+input are separate.
 
 ## Troubleshooting and review
 
-- Missing widget response: check activation/cancellation, visible bounds,
-  clipping, topmost panel selection, and capture/popup owner before blaming
-  `mouseInputEnabled`.
-- Clicks reaching desktop: inspect native hit-testing and capture. With no
-  accepting UI/popup/drag, underlying app interaction can be expected—not a
-  failed "mouse disabled" feature.
-- Broad interception outside panels: check popup visibility and drag/capture
-  state in the overlay hit-test.
-- Stuck or cross-widget gesture: inspect actual press/release edges, frame
-  ownership, focus loss, hidden-panel cancellation, and native release.
-- Cursor scheme not restored: inspect current cursor owner and explicit
-  `Restore()` result; appearance is separate from interaction state.
+- **A widget ignores a click.** Check how it activates and whether the gesture
+  was canceled. Then check the widget's visible bounds and clipping, which
+  panel is on top, and who owns capture or the popup. `mouseInputEnabled` is
+  already set by input capture.
+- **A click reaches the desktop.** Check the overlay's hit test and native
+  capture. Windows can deliver clicks to an app underneath when no panel
+  accepts the position and no popup, drag, resize, or router capture is active.
+- **GRIM intercepts clicks outside its panels.** Check popup visibility and
+  whether a panel is being dragged or resized or a widget has capture.
+- **A drag gets stuck or another widget responds to the release.** Check whether
+  the press and release were detected, which widget owned input that frame,
+  whether the window lost focus or the panel was hidden, and whether Windows
+  released native capture.
+- **The custom cursor stays visible.** Check which object owns the cursor
+  replacement and whether its `Restore()` call succeeded. Cursor appearance is
+  independent of input routing and capture.
 
-Safe manual QA should use a harmless desktop target, overlapping panels,
-drag-out/release, focus switching, popup-visible/hidden cases, and intended
-pass-through areas. Do not expect hidden GRIM UI to prevent desktop actions.
-There is no current configurable `mouse_filter_mode`, `require_panel_focus`, or
-`click_through_margin` contract from the historical proposal, nor a supported
-performance/click-success benchmark.
+For manual testing, use a desktop target where clicks have no consequences.
+Try overlapping panels, dragging outside a panel before releasing, switching
+focus, showing and hiding the popup, and clicking in areas intended to let
+input through. Desktop clicks are still possible while GRIM's UI is hidden.
 
-Existing [UI foundation checks](../../tests/run_ui_input_foundation.ps1) cover
-focused host input/widget contracts; native desktop behavior requires separate
-authorized QA. No tests, binaries, captures, or input were executed here.
-[Input tools](TOOLS.md#grounded-dispatch) describe the separate injection path.
+The historical proposal's `mouse_filter_mode`, `require_panel_focus`, and
+`click_through_margin` settings are unavailable. There is no supported benchmark
+for input performance or click success.
+
+The [UI foundation checks](../../tests/run_ui_input_foundation.ps1) cover host
+input and widget behavior. Verifying native desktop behavior requires a separate
+authorized manual test. The source review involved no test runs, program runs,
+captures, or desktop input. See [input tools](TOOLS.md) for commands that send
+input to the desktop.

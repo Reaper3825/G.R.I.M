@@ -1,20 +1,40 @@
-# Input tools — API v11
+# Input tools
 
-[input_plugin](../../plugins/input_plugin/README.md) owns four Debug tools:
+The [input provider](../../plugins/input_plugin/README.md) owns four Debug tools
+for sending input to the Windows desktop. Since API v11, the provider sends
+input directly, without host forwarding or a dependency on perception. The
+provider DLL must be loaded and handles one call at a time.
 
-| Tool | Raw arguments |
-|---|---|
-| `move_mouse` | signed `x y` or `x,y` desktop coordinates |
-| `click` | `left`, `right`, `middle`; empty means left |
-| `type` | nonempty raw text; legacy 15 ms typing delay |
-| `key` | key name or plus-separated combination, e.g. `ctrl+c` |
+## Tools and arguments
 
-All require INPUT permission and a current provider. Calls serialize inside
-the DLL. Native Windows device execution is provider-owned; no host forwarding
-or perception initialization is required. Unknown keys/buttons fail, as do OS
-send/move failures. Success is OS acceptance, not application verification.
-Non-Windows execution is unavailable. Typing retains byte-oriented limitations.
+The registry publishes the qualified IDs below. You can also use the aliases
+declared in the manifest.
 
-`click_on` is retired. Pure targeting geometry and checked delivery helpers are
-retained under `core/input` for focused tests; they are not registered tools.
-See the provider README for lifecycle and validation commands.
+| Tool ID | Alias | Raw arguments |
+|---|---|---|
+| `input.move_mouse` | `move_mouse` | Two signed desktop coordinates in `x y` or `x,y` form |
+| `input.click` | `click` | `left`, `right`, or `middle` at the current pointer position. An empty argument defaults to `left`. |
+| `input.type` | `type` | Nonempty raw text, including leading and trailing whitespace. Typing uses a 15 ms delay. |
+| `input.key` | `key` | A key name or plus-separated combination such as `ctrl+c` |
+
+## Results and limits
+
+- The provider rejects unknown key and mouse button names. It reports an
+  error if Windows fails to send input or move the pointer.
+- Success means Windows accepted the input. Check the focused application
+  separately to see how it responded.
+- Typing uses the byte-oriented `VkKeyScanA` function and skips characters
+  that it cannot map to a key.
+- Sending input through these tools requires Windows.
+- The tool manifest marks all four actions as requiring confirmation. The
+  [plugin API](../PLUGIN_API.md) records the removal of the older plugin
+  permission bitmask in v24.
+
+See the [provider README](../../plugins/input_plugin/README.md) for loading and
+unloading behavior and commands to test the provider.
+
+## Retired targeting helpers
+
+`click_on` is retired. The [host input code](../../core/input/README.md) still
+contains helpers for calculating click targets and checking click delivery.
+These helpers support focused tests and have no tool registrations.

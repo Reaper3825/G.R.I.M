@@ -1,37 +1,43 @@
 # OSINT provider — API v11
 
-This DLL exclusively owns seven existing Ignore tools: `profile_person`,
+The provider owns seven tools classified as `Ignore`: `profile_person`,
 `sherlock_sweep`, `osint_report`, `osint_status`, `osint_clear_cache`,
 `osint_scan_secrets`, and `osint_show_secrets`. Command handlers, collectors,
-report cache, retained async jobs and Python bridge sources live here.
-No OSINT collector is compiled into the host. The UI permission is no longer
-requested; FILESYSTEM, NETWORK and PROCESS are checked before tool execution.
+the report cache, asynchronous jobs, and Python bridges all live in the
+provider. The host reads copied tool results. Under the v11 permission model,
+OSINT stopped requesting UI permission and checked FILESYSTEM, NETWORK, and
+PROCESS before running a tool. The plugin ABI removed that permission bitmask
+in [v24](../../docs/PLUGIN_API.md#abi-changes-by-version).
 
-Load captures the absolute working directory as the provider root without
-starting Python, creating cache directories, or contacting websites. Bridges
-are resolved under `<root>/plugins/osint_plugin/python`; existing installed
-Python/Sherlock/scanner dependencies are used. No automatic installation occurs.
-The bridge's local Sherlock discovery still uses `<root>/osint/sherlock`.
-The Python scripts must accompany the provider source/runtime layout. Moving
-only the DLL to an unrelated directory does not package its scripts.
+At load, the provider records the absolute working directory as its root. It
+leaves Python stopped and does not create cache directories or contact websites.
+The provider finds its bridge scripts under `<root>/plugins/osint_plugin/python`
+and uses installed Python, Sherlock, and scanner dependencies. It installs
+nothing automatically. The bridge looks for a local Sherlock checkout under
+`<root>/osint/sherlock`. Keep the scripts in that provider layout when deploying
+the DLL.
 
-The existing `<root>/cache/osint` durable cache survives unload. Its 24-hour
-report expiry remains. Tool calls and storage access are serialized to avoid
-collisions with active jobs. Unique temporary scan files are cleaned on every exit and use the cache directory,
-not the Python source directory. Targets are bounded to 128 ASCII letters,
-digits, `_`, `-`, `.`, `@`, `+`, rejecting traversal, reserved device filenames and option-like names.
-Report export paths remain explicitly user-selected.
+The cache in `<root>/cache/osint` survives unload, and its reports expire after
+24 hours. The provider serializes tool calls and storage access to avoid
+collisions with active jobs. Each scan uses a unique temporary file in the cache
+directory and removes it when it exits. Target names can contain up to 128 ASCII
+letters, digits, or the characters `_`, `-`, `.`, `@`, and `+`. The provider
+rejects path traversal, reserved device filenames, and option-like names. Users
+choose report export paths explicitly.
 
-Child execution is shell-free. Windows uses a kill-on-close Job Object;
-POSIX uses a child process group. Cancellation/timeout terminates child work.
-Sherlock's outer timeout is max(300, per-site timeout * 15) + 30 seconds;
-sensitive scans have a 600-second limit. Shutdown signals cancellation before
-joining all retained async jobs. In-flight synchronous tools drain before the
-host calls shutdown, so unloading can wait for their bounded execution.
-Windows process behavior is tested; POSIX requires platform validation.
+The provider starts child processes directly. It uses a kill-on-close Job Object
+on Windows and a child process group on POSIX. Canceling a job or reaching its
+timeout terminates the child work.
+Sherlock's total timeout is `max(300, per-site timeout * 15) + 30` seconds.
+Sensitive scans have a 600-second limit. During shutdown the provider signals
+cancellation and then joins all remaining asynchronous jobs. The host waits
+for any synchronous tool calls to finish before invoking shutdown, so they can
+delay unload until they complete or reach their time limit. The Windows process
+path has tests. The POSIX path still needs platform validation.
 
-The retained question handler invokes `osint_report` and receives copied text.
-The host findings panel invokes `osint_show_secrets`; its structured output is
+Before its November 17, 2026 removal, the retained question handler called
+`osint_report` and received copied text. The host findings panel calls
+`osint_show_secrets`, which returns this structured output:
 `{format:"grim-osint-findings",version:1,username,entries:[...]}`. Entries retain
 JSONL source metadata and findings filtered by the requested severity. Missing
 reports return the legacy message without structured output. The UI consumes
@@ -45,7 +51,7 @@ cmake --build .codex-build/osint-owned --config Release --target osint_plugin os
 ctest --test-dir .codex-build/osint-owned -C Release --output-on-failure
 ```
 
-Provider tests use a private temporary root and a fake process boundary.
-Native process tests launch only the test executable itself, verifying argument
-quoting, timeout, cancellation and restart. No websites, Python dependencies,
-real cache, UI, GRIM or model runtimes are exercised.
+Provider tests use a private temporary root and stub process execution. Native
+process tests launch only the test executable to check argument quoting,
+timeout, cancellation, and restart. They run without websites, Python
+dependencies, the real cache, the UI, GRIM, or model runtimes.

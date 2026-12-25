@@ -1,13 +1,13 @@
 # Rendering and Theme
 
-Current source is authoritative. This guide replaces competing glassmorphism,
-renderer-taxonomy, and polish recipes; it does not prescribe a second palette
-or a replacement renderer.
+This guide describes the overlay renderer, its shared theme, and how it draws
+panels. Use the implementation to verify details from the older glass,
+renderer, and styling guides.
 
 ## Module ownership
 
 [OverlayRenderer](../../ui/overlay_renderer.hpp) has one public API with
-implementation units split by responsibility:
+the implementation split across these files.
 
 | Implementation | Owns |
 |---|---|
@@ -18,17 +18,18 @@ implementation units split by responsibility:
 | [overlay_renderer_backdrop.cpp](../../ui/overlay_renderer_backdrop.cpp) | Synthetic backdrop/noise and region copies |
 | [overlay_renderer_glass.cpp](../../ui/overlay_renderer_glass.cpp) | Panel composition, desktop capture, distortion, grain, and panel caches |
 
-Glass composition may call primitives/blur; it does not own font loading or
-platform frame lifetime. Panel/window interaction is separate from rasterization.
+Glass composition can call the drawing primitives and blur routines. Other
+modules load fonts and manage the platform frame. Panel and window interaction
+is handled separately from drawing.
 
 ## Rendering and theme
 
-[UITheme](../../ui/ui_theme.hpp) owns the actual shared colors, typography,
-spacing, sizes, and blur setting. The current palette is neutral charcoal with
-muted blue-gray accents, not the old amber/cyan replacement tables.
+[UITheme](../../ui/ui_theme.hpp) defines the shared colors, typography,
+spacing, sizes, and blur setting. The current palette uses neutral charcoal with
+muted blue-gray accents. The older amber and cyan tables describe a proposal.
 
-Useful retained design principles are readable dark/recessed surfaces,
-restrained borders/highlights, clear visual hierarchy, and consistent spacing.
+Use dark or recessed surfaces with legible text, subtle borders and highlights,
+and consistent spacing so readers can see which controls belong together.
 Use existing tokens instead of copying old hex values into each panel.
 [UIDrawHelpers](../../ui/ui_draw_helpers.hpp) supplies section/divider/widget
 helpers; that does not imply every panel already uses identical layouts.
@@ -53,16 +54,14 @@ backdrop sample changes; dragging/resizing can defer refresh. This is not a
 new instruction to capture desktop content from unrelated widget code.
 
 `blurRegion()` currently constructs normalized Gaussian weights and performs
-horizontal/vertical passes over a clipped buffer region. Its public header's
-older "box blur" comment does not change the actual implementation. Glass
-composition computes its effective distortion/frost radius from the authored
-theme radius and runtime blur intensity; the old constant radius-6 recipe is
-not the complete panel policy.
+horizontal and vertical passes over a clipped buffer region. The older header
+comment calls it a box blur. Glass composition calculates the distortion and
+frost radius from the theme radius and runtime blur intensity. The old recipe
+used a fixed radius of 6.
 
 Capture buffers, blur scratch, kernel caches, and per-panel caches have different
-owners. The code includes explicit reuse behavior when capture does not yield
-a fresh image. That is a description of current code, not a recommendation to
-introduce new silent recovery paths.
+owners. The glass code can reuse a previous capture when no fresh image is
+available.
 
 ## Authoring rules
 
@@ -83,7 +82,7 @@ accessibility contrast targets, and advanced theming. Those are design topics,
 not verified universal features or fixed 150-ms/60-FPS contracts. Reconsider
 them here against actual widget behavior before adopting a requirement.
 
-The old half-resolution/dirty-cache blur cost estimates were proposals, not
-measurements of today's desktop-capture/Gaussian pipeline. Any performance or
-visual-quality claim needs a named configuration, measurement, and authorized
-native UI test. No runtime test or build was performed for this consolidation.
+Earlier estimates for half-resolution blur and dirty-cache updates came from a
+proposal. Measuring the current desktop capture and Gaussian blur requires a
+named configuration and an authorized native UI test. Use measured results for
+performance or visual quality claims. No runtime test or build was performed for this consolidation.

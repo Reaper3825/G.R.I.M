@@ -6,9 +6,9 @@
 
 Namespace: `GRIM::Perception::Digital`
 
-This directory owns screen acquisition, OCR, optional native UI inspection, and
-the first reasoning handoff. It does not own multimodal inference, durable
-memory writes, or input control.
+This directory contains screen capture, OCR, and optional native UI inspection.
+It produces the observations used for reasoning. Multimodal inference, durable
+memory, and input control belong outside these capture and analysis stages.
 
 ## Runtime flow
 
@@ -18,18 +18,21 @@ memory writes, or input control.
 3. `DigitalFrameBus` publishes one immutable `DigitalFramePacket` per attempt.
    Failed attempts are published too, with an empty image and explicit status.
 4. `DigitalPerceptionPrimitivesLoop` consumes the exact immutable frame on a
-   separate worker. Cross-platform OCR always has first-class status. An
-   optional host-native automation provider can add structured controls.
+   separate worker. It reports OCR status across platforms. An optional native
+   automation provider can also describe UI controls.
 5. `DigitalPerceptionPrimitiveBus` publishes one coherent OCR + automation
    snapshot carrying the source frame counter.
+
+Before API v9, the host also used the following consumers.
+
 6. `DigitalContextProjector` pulls capture and primitive snapshots and updates
    `SessionContextManager::VisualContext::DigitalVisual` for the default session.
 7. `RouterMetadataBuilder` exposes both OCR and structured controls to reasoning.
 8. `UIDigitalEnvironmentPanel` consumes the same buses for human-visible preview
    and telemetry. It never captures pixels itself.
 
-All analyzers and the Digital Environment panel consume `DigitalFrameBus`. They
-must never recapture the desktop independently.
+Analyzers and the former Digital Environment panel read from `DigitalFrameBus`.
+Independent recapture would break the link between the image and its analysis.
 
 ## Files
 
@@ -56,11 +59,11 @@ awareness before any window is created.
 
 Every attempt carries timestamps, backend and duration, source rectangle and
 display DPI, foreground metadata, explicit status/error, and source device ID,
-platform, and transport. Device origin prevents host-native enrichment from
-being applied accidentally to a remote frame.
+platform, and transport. The device origin lets the analysis worker tell whether it can run native UI
+inspection for that frame.
 
-`DigitalFrameBus` clones a successful image once at publish time. Consumers pin
-the immutable packet and share its `cv::Mat` storage.
+`DigitalFrameBus` clones a successful image once at publish time. Consumers keep a reference to the immutable packet and share its `cv::Mat`
+storage.
 
 ## Windows capture backend
 
@@ -78,8 +81,8 @@ or a future browser/device agent. The default provider is Tesseract and can be
 replaced behind `DigitalOcrProvider` without changing the bus, panel, or router.
 
 OCR returns full text, line rectangles, confidence, provider status, timing, and
-the exact source frame counter. A slow pass may skip intermediate frames, but it
-never recaptures or labels results with the wrong frame.
+the exact source frame counter. A slow OCR pass can skip intermediate frames. It still analyzes the published
+image and tags the result with that image's frame counter.
 
 ## Optional native automation branch
 
@@ -89,28 +92,30 @@ automation IDs, enabled state, and desktop bounds. Password controls are marked
 and names are replaced with `[protected]`. The result records whether the target
 changed between capture and inspection.
 
-Native automation is preferred for structural grounding only when it succeeded,
-returned elements, and still matches the captured foreground target. OCR remains
-present in the same snapshot as the portable baseline and fallback text channel.
+Use native controls for structural grounding only when inspection succeeded,
+returned elements, and still matches the foreground target in the captured
+image. The same snapshot includes OCR as the portable source of text.
 The loop will not run host Windows automation against remote, non-Windows, or
 non-native frames. Other platforms can add optional providers later; none is a
 dependency of the portable pipeline.
 
 ## Digital Environment panel
 
-Open the panel with the `Digital` button in the Console toolbar. Capture controls
-select the source and cadence, request a frame, pause/resume, refresh displays,
-and toggle layered-window capture.
+Before API v9, the `Digital` button in the Console toolbar opened this panel.
+The capture controls selected the source and interval, requested a frame, paused
+and resumed capture, refreshed displays, and toggled layered-window capture.
 
-The `Capture`, `OCR`, and `Windows Automation` views show capture health or the
-corresponding primitives. OCR regions use frame-local coordinates. Automation
-controls map physical desktop rectangles into the captured source rectangle. A
-frame-sync indicator prevents stale boxes from appearing to belong to a newer
-preview.
+The `Capture`, `OCR`, and `Windows Automation` views showed capture health or
+analysis results. The panel drew OCR regions using frame-local coordinates and
+mapped automation controls from physical desktop coordinates into the captured
+rectangle. Its frame-sync indicator kept the panel from showing stale boxes as if they
+belonged to the current preview.
 
 ## Probe
 
-The executable contains an early-exit capture probe:
+Before the provider migration, the host executable ran this probe and exited.
+The command is retained here for historical reference. Use the current provider
+contract for capture tools.
 
 ```powershell
 GRIM.exe --digital-capture-probe --duration 60 --interval-ms 1000 `
@@ -135,12 +140,12 @@ Use `--monitor-index N` for a selected monitor.
 
 ## Next phase boundary
 
-The host input consumer now uses fresh active-window capture and these structured
-OCR/native-control bounds for `click_on`, outside the primitive providers and
-background loop. See [click targeting](../../docs/input/TOOLS.md#grounded-dispatch) for exact
-matching, coordinate conversion, failures, and input-delivery semantics.
+The former host `click_on` path used fresh active-window capture and these
+structured OCR/native-control bounds outside the primitive providers and
+background loop. See [retired targeting helpers](../../../docs/input/TOOLS.md#retired-targeting-helpers)
+for the current status of `click_on` and the retained helpers.
 
-The next semantic layer should merge overlapping OCR regions and native controls
-into device-neutral grounded UI entities, then add on-demand visual-language
-description for canvas, games, images, and video. Durable-memory/redaction policy
-must be decided before any captured text is persisted.
+The proposed semantic layer would combine overlapping OCR regions and native
+controls into UI entities that work across devices. A later step would add
+on-demand visual descriptions for canvases, games, images, and video. Decide
+what to retain and redact before saving any captured text.

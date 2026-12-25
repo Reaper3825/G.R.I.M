@@ -2,8 +2,8 @@
 
 The DLL owns microphone capture, silence detection, Whisper contexts, transcription
 workers, wake-word detection, TTS providers, Python bridge processes, synthesis and
-playback, audio device queries, and cached audio. Native implementations live in
-`runtime/`; the Coqui and CosyVoice bridge implementations live in `python/`.
+playback, audio device queries, and cached audio. Native code lives in `runtime/`.
+The Coqui and CosyVoice bridges live in `python/`.
 
 ## Breaking changes
 
@@ -11,10 +11,10 @@ The host `voice_service`, `GrimVoiceOperation`, `queue_tts`, `stop_tts`,
 `is_speaking`, and `GrimVoiceParams` ABI entries are removed. All plugins must be
 rebuilt for API v10. No host voice exports or compatibility wrappers remain.
 
-Old voice tool names are removed, including the placeholder `nevermind` and
-`create_embedding` tools. Old cache clear/reset and embedding-listing wrappers
-are not retained. Native synthesis, cache and platform-query primitives remain
-inside the provider. `voice.stop` actually stops the provider runtime.
+API v10 retired the old voice tool names, including the `nevermind` and
+`create_embedding` placeholders, the cache clear and reset wrappers, and the
+embedding list wrapper. Native synthesis, caching, and device queries remain
+inside the provider. Use `voice.stop` to stop the runtime.
 
 There is no startup greeting, model warmup, implicit precaching, automatic
 speech of command results, direct popup reaction, or settings side effect.
@@ -25,9 +25,10 @@ write memory. Application consumers must explicitly route these outputs.
 
 ## Lifecycle and configuration
 
-Loading the DLL only registers tools and an idle resource. It opens no device,
-loads no model, starts no subprocess and writes no cache. Configuration is
-explicit and is not read automatically from host ai_config.json:
+Loading the DLL registers its tools and an idle status resource. This step
+leaves audio devices, models, subprocesses, and the cache alone. Pass the
+desired configuration explicitly instead of relying on the host's
+`ai_config.json`.
 
 ```json
 {"root":"D:/G.R.I.M","voice":{"engine":"cosyvoice","speaker":"grim","language":"en"},"whisper":{"whisper_model":"ggml-base.en.bin","language":"en"}}
@@ -38,7 +39,8 @@ Call `voice.configure` with an existing absolute root directory and optional
 configuration names; CosyVoice paths and reference audio/text are nested under
 `voice.cosyvoice`. Paths default relative to the explicitly configured root.
 Coqui's Python bridge runs with that root as its working directory.
-Reconfiguration stops the previous runtime. It does not persist configuration.
+Reconfiguring stops the previous runtime. The new configuration is kept in
+memory.
 
 `voice.tts.start` explicitly initializes the selected provider and its cache.
 `voice.capture` / `voice.stream.start` explicitly load Whisper and acquire input.
@@ -57,24 +59,22 @@ All tools accept JSON objects and currently use Debug classification.
 | `voice.capture` | Capture one bounded utterance and return a transcript event; does not execute text. |
 | `voice.stream.start` / `voice.stream.stop` | Start/stop continuous transcription. |
 | `voice.tts.start` | Initialize the configured TTS provider. |
-| `voice.speak` | Queue `text` for speech. Completion means queued, not finished playback; inspect status. |
+| `voice.speak` | Queue `text` for speech. A completed call means the request is in the queue. Check status to see when playback finishes. |
 | `voice.synthesize` | Synthesize `text` to a file without playback; optional `speaker`, `language`, `rate`, `pitch`. Provider capabilities apply. |
 | `voice.play` | Play a WAV at `path`; waits for playback completion. |
 | `voice.stop` | Stop all workers, playback and models; keep configuration. |
-| `voice.precache` | Explicit synchronous common-phrase generation; waits for the speech queue to stop, then resumes it. |
+| `voice.precache` | Generate common phrases synchronously. Wait for the speech queue to stop, then resume it after generation. |
 | `voice.wake.start` / `voice.wake.stop` | Start/stop wake-word detection. |
 | `voice.devices` | Enumerate audio devices. This initializes PortAudio. |
 | `voice.cache.status` | Read cache statistics. |
 
-The `voice.status` resource is a copied snapshot refreshed by tool calls. Poll
-`voice.status` for fresh streaming output; events are bounded and not durable.
+Tool calls refresh the copied `voice.status` resource. Poll `voice.status`
+for new streaming output. The event list is bounded and is not saved.
 No C++ pointers, Whisper contexts, UI objects or memory references cross the ABI.
 
 Precaching has no detached worker. Shutdown joins transcription, wake and speech
-workers before releasing models, subprocesses and audio resources. Playback
-stops through its owning operation, rather than closing another thread's stream.
-Native/model calls can delay shutdown; no hard real-time cancellation guarantee
-is made. Loading the plugin alone does not test backend availability.
+workers before releasing models, subprocesses and audio resources. The operation that owns playback stops its stream. A native or model call can
+delay shutdown, so callers cannot rely on a fixed cancellation deadline. Loading the plugin alone does not test backend availability.
 
 ## Validation
 
@@ -96,9 +96,10 @@ the host when changing toolkit locations; changing `CUDA_PATH` alone after
 building does not change the recorded directory. CPU-only builds do not
 register or require a CUDA directory.
 
-Native load rejections report the platform loader error and the attempted path.
-Win32 error 126 can indicate a missing *transitive* DLL, not a missing plugin;
-127 indicates a missing imported procedure, and 193 an invalid binary format.
+When the loader rejects a DLL, it reports the platform error and the attempted
+path. Win32 error 126 can mean a dependency of the plugin is missing even when
+the plugin file is present. Error 127 means an imported procedure is missing.
+Error 193 indicates an invalid binary format.
 
 `tests\run_plugin_loader.ps1` exercises scoped dependency discovery and cleanup
 with tiny fixture DLLs; it does not build or run the application or voice runtime.
@@ -111,9 +112,10 @@ cmake --build .codex-build/voice-owned --config Release --target voice_plugin vo
 ctest --test-dir .codex-build/voice-owned -C Release --output-on-failure
 ```
 
-The DLL test covers ABI rejection, idle initialization, configuration without
-acquisition, invalid requests, repeated stop/reload, and publication failure. On Windows it also starts/stops/restarts the SAPI
-speech queue with a private temporary cache, without queuing any speech.
+The DLL test checks ABI rejection, idle initialization, configuration without
+opening devices, invalid requests, repeated stops and reloads, and publication
+failure. On Windows it also starts, stops, and restarts the SAPI speech queue
+using a private temporary cache and an empty queue.
 It does not record audio, play sound, execute inference, or start Python bridges.
 Windows is the validated build; Apple and optional Porcupine paths require their
 platform/SDK validation. No host build or deployment is part of this migration.

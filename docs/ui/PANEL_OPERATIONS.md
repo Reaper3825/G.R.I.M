@@ -3,32 +3,34 @@
 ## Automatic native panel registration
 
 `UIPanel` registers its address with `UIRoot` during construction and unregisters
-that exact instance during destruction. `m_panels` and the stable-key index are
-non-owning; a provider may own a native panel with a member or `unique_ptr`.
-Copying/moving panels is disabled. Duplicate stable keys throw during construction;
-a derived constructor failure unwinds registration through the base destructor.
+that exact instance during destruction. `m_panels` and the stable-key index
+borrow the panel. The provider can own it as a member or through a `unique_ptr`.
+Panels cannot be copied or moved. A duplicate stable key throws during
+construction. If the derived constructor throws, the base destructor
+unregisters the panel.
 
 Native panel construction, use and destruction must occur on the UI thread.
-Constructors must not reenter the UI pump: registration occurs before derived
-initialization finishes. Worker-thread construction is rejected. Lookup results
-are borrowed pointers and must not survive panel destruction. Worker callers use
-the queued operations returning copied state instead. Owners must destroy native
+Constructors must not process queued UI work. Registration occurs before the
+derived constructor finishes initializing the panel. The host rejects
+construction on worker threads. Lookups return borrowed pointers that become
+invalid when the panel is destroyed. Worker threads use queued operations that
+return copies of panel state. Owners must destroy native
 panels on the UI thread before unloading their implementation DLL.
 
-`addPanel(shared_ptr<UIPanel>)` remains a compatibility adoption operation for
-existing host factories and dynamic surfaces. It retains
-ownership separately and does not duplicate constructor registration. Removal
-releases this retained ownership after detachment. During provider initialization
-the loader supplies the provider-generation scope.
-Constructor registrations are staged, validated and attached after commit.
-Native provider retirement detaches synchronously before DLL shutdown/unload.
+Existing host factories and dynamic surfaces can still use
+`addPanel(shared_ptr<UIPanel>)`. It retains shared ownership without registering
+the panel a second time. When the host removes a panel, it detaches the panel
+before releasing its shared ownership. During initialization the loader sets
+which provider generation the constructors register under. The host stages and
+validates registrations, then attaches panels after commit. When that generation
+retires, the host detaches its native panels synchronously before the provider
+shuts down or the DLL unloads.
 Calendar now follows this path and owns its native widgets directly.
 
 ## Provider-defined panel ownership contract
 
-This is the required boundary for the provider-defined panel migration. It is
-not a claim that the current factory-key API already supports provider-defined
-content. The remaining sections describe the current implementation.
+These requirements govern panels defined by providers. The factory-key API only addresses existing types of panel content. The following sections explain
+how the current implementation registers and manages panels.
 
 ### Owners and responsibilities
 
@@ -41,11 +43,10 @@ content. The remaining sections describe the current implementation.
 | `ResourceRegistry` | Publishes and reads copied panel resource descriptors for provider generations. |
 | World Lab | Projects registered ownership into provider rooms and consumes discovered resources. It neither assigns nor transfers panel ownership. |
 
-The panel's owning provider and the provider submitting a UI operation are
-distinct identities. The latter owns that operation's request/result, not its
-target. A panel rendered by the host remains a resource of its declaring
-provider. The UI provider registers only panels that actually belong to it,
-not a central list of every provider's panels.
+A provider that submits a UI operation owns the request and its result. The
+panel remains a resource of the provider that declared it, even when the host
+draws it. The UI provider registers its own panels, and each other provider
+registers its own.
 
 ### Identity and state
 
@@ -67,9 +68,9 @@ not a central list of every provider's panels.
 
 ### Registration and lifetime
 
-- Registration MUST stage under the declaring provider until commit. Acceptance
-  is not activation; construction/attachment failures MUST have an explicit
-  observable result, and MUST NOT appear as a successfully active panel.
+- Registration MUST stay staged under the declaring provider until commit. A
+  panel becomes active only after construction and attachment succeed. The host
+  MUST report a failure in either step without marking the panel active.
 - Attachment, visual mutation, and detachment MUST execute on the UI thread.
   Provider work MUST NOT block that thread waiting for work queued to itself.
 - Retiring a provider MUST reject new panel work, invalidate its queued work,
@@ -113,10 +114,10 @@ They import the existing host UI implementation through its exported C++ interfa
 Native UI plugins require the matching compiler, CRT and UI class ABI; API v15
 rejects older binaries. Domain services remain with their respective providers.
 
-Calendar in Schedule, Console in Console Plugin, Settings in Settings Plugin, Training Control in Model Workspace, Shared Storage in Storage Plugin, DataHub in DataHub Plugin, and GeoSpatial in
-GeoSpatial Plugin use this path. Each provider passes its generation ID to its
-panel constructor, which stages ownership against that generation. Commit attaches the same object;
-retirement detaches it before provider shutdown destroys it. No JSON widget tree,
+All seven panels listed above use this path. Each provider passes its generation
+ID to its panel constructor, which stages the registration for that generation.
+At commit, the host attaches the same object. At retirement, it detaches the
+panel before the provider destroys it during shutdown. No JSON widget tree,
 interaction-event transport or generic copied-content panel remains.
 
 GeoSpatial Plugin also owns the Cesium runtime and registers its tick through
@@ -150,10 +151,9 @@ they are not generated from titles and require no database.
 | `calendar` | Calendar |
 | `geospatial` | GeoSpatial |
 
-These are the seven current provider-declared panels. Calendar belongs to
-Schedule; Console belongs to Console Plugin; Settings belongs to Settings Plugin; Training Control belongs to Model Workspace; Shared Storage belongs to Storage Plugin; DataHub belongs to DataHub Plugin; GeoSpatial belongs to GeoSpatial Plugin. Physical and digital
-environment panels are no longer registered; the Model Registry panel source is
-excluded from the host build.
+The table lists the seven provider-declared panels. The physical and digital
+environment panels are no longer registered. The host build excludes the Model
+Registry panel source.
 
 Discovery reports instantiated panels, not factories for panels that have not
 been created. Tabs are not separate root panels. Existing unkeyed panels remain
@@ -180,19 +180,20 @@ the renderer or application.
   success/error and a post-operation snapshot on success. Errors are `not_found`
   or `invalid_operation`. Operation requests accept keys only, never titles.
 
-Requests made on the UI thread execute immediately. Other threads enqueue work;
-their futures complete after the UI lifecycle processes that work. Do not block
-the UI thread waiting for a queued future. A target removed before execution
+Requests made on the UI thread execute immediately. Requests from other
+threads go into the UI queue. Their futures complete when the UI thread
+processes the requests. Do not block the UI thread waiting for a queued future. A target removed before execution
 returns `not_found`; requests address the current instance at a key, rather than
 pinning the instance that existed when the request was submitted. Show sets
 visibility and brings the panel forward; it does not restore minimized state.
 Bring-to-front alone does not show a hidden panel. No operation synthesizes
 pointer clicks or alters the numeric input-routing identity.
 
-`processPendingTasks()` is the owning-thread lifecycle pump used by `update`;
-calling it on another thread is rejected. Pending queued tasks are discarded
-on shutdown (their futures report a broken promise). Requests require an active
-UI lifecycle; there is no background UI executor or timeout mechanism here.
+`update` runs `processPendingTasks()` on the UI thread to drain the queue.
+Calls from other threads are rejected. On shutdown, the host discards tasks
+still in the queue, and their futures report a broken promise. Requests require
+an active UI lifecycle. The host provides no background executor or timeout for
+these requests.
 
 Legacy `getPanel`, `setVisible`, `removePanel`, and `bringToFront` accept a key
 first or a unique current display title as a compatibility path. Ambiguous titles
@@ -212,10 +213,11 @@ cancel work that is still queued. See [World Lab actions](../LIVE_WORLD.md#navig
 key. The renderer bridge addresses it by key, so different or renamed titles
 do not break lookup. Create/update callbacks defer registry reads to the UI task
 queue to avoid querying the registry while its notification mutex is held.
-Initial rendered visibility follows the registered spec. Generic show/hide also
-updates dynamic surface registry visibility. Registry lifecycle events only
-mutate dynamic panels, so a surface key colliding with a host panel cannot hide
-or remove that host panel; the bridge logs and rejects rendering that collision.
+A dynamic panel starts with the visibility specified in its registration.
+Generic show and hide operations also update visibility in the surface registry.
+Registry events affect dynamic panels only. If a surface uses the same key as a
+host panel, the bridge logs the collision and declines to render the surface.
+The host panel stays attached and keeps its visibility.
 
 Surface creation/destruction remains owned by `UISurfaceRegistry`. The generic
 panel operation interface deliberately exposes neither creation nor destruction.
@@ -261,7 +263,7 @@ its storage index, transfers and network lifecycle. UI-thread functions in
 `ui/storage_panel_services.*` return copied snapshots and execute explicit device
 operations without exposing a server pointer to the DLL. Network bootstrap binds
 the service before plugin initialization; teardown unbinds after all plugins retire.
-Missing services reject initialization with a logged error, not an empty panel.
+If a required service is missing, initialization fails and logs an error.
 Reload discards panel-local drafts but does not stop transfers or disconnect the hub.
 Malformed explicit hub ports produce visible validation errors without calling
 networking. The existing test command includes Storage DLL snapshot/action,

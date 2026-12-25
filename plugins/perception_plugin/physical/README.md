@@ -5,11 +5,11 @@
 # Physical Perception File Taxonomy
 
 > Namespace: `GRIM::Perception::Physical`  
-> Architecture guide: [`docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md`](../../docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md)
+> Architecture guide: [`docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md`](../../../docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md)
 
-This folder is the real-world camera perception stack. Keep the files grouped
-by **pipeline ownership**, not by model family. A stage loop owns its operators,
-publishes exactly one bus snapshot, and downstream stages only read buses.
+This directory implements the camera perception pipeline. Group files by the
+stage that owns them. Each stage loop owns its operators and publishes one
+snapshot. Downstream stages read those snapshots from the buses.
 
 ## Ownership Rules
 
@@ -18,8 +18,8 @@ publishes exactly one bus snapshot, and downstream stages only read buses.
 2. `*Bus` files are latest-snapshot handoff points. They do not run inference.
 3. `*Result` / `*DepthMap` files are data contracts. They must not own runtime
    resources, model handles, worker threads, or global singletons.
-4. Operator files own exactly one algorithm/model family and expose a loud
-   `Load*`, `RouteFrameTo*`, `Reset*`, state, and last-error surface.
+4. Each operator owns one algorithm or model family. It exposes `Load*`,
+   `RouteFrameTo*`, and `Reset*` entry points and reports its state and last error.
 5. Cross-stage fusion belongs in the downstream stage, never in the upstream
    producer.
 6. New files must land in one of the taxonomy rows below. If a file fits two
@@ -54,8 +54,8 @@ publishes exactly one bus snapshot, and downstream stages only read buses.
 ### Frame bus packet contract
 
 `PhysicalFrameBus` publishes an immutable `PhysicalFramePacket`. Each
-`FrameView` pins that packet with `std::shared_ptr<const PhysicalFramePacket>`
-and exposes shallow `cv::Mat` headers into the packet's `raw_image`,
+`FrameView` keeps the packet alive with `std::shared_ptr<const PhysicalFramePacket>`
+and exposes shallow `cv::Mat` headers that refer to the packet's `raw_image`,
 `calibrated_image`, and `model_image` buffers.
 
 Consumers MUST treat every image as read-only. `raw_image` is reserved for
@@ -73,15 +73,15 @@ replicated grayscale; consumers that interpret channel semantics must use
 
 `PhysicalCameraStream` retains a bounded queue of timestamped decoded frames in
 addition to its existing latest-frame slot. `PhysicalStereoCapture` owns an
-explicit left/right stream pair and rejects the older side until the two queue
-heads are within `maximum_pair_skew_ms`. Accepted pairs are published on
-`PhysicalStereoFrameBus`; rejection counters and signed skew are visible on the
-Physical Environment panel's Stereo tab. Positive skew means the left frame was
+explicit left/right stream pair and discards the older frame until the oldest frames in both queues are within
+`maximum_pair_skew_ms` of each other. Accepted pairs are published on
+`PhysicalStereoFrameBus`. The former Physical Environment panel showed rejected
+pairs and signed skew on its Stereo tab. Positive skew means the left frame was
 captured later than the right frame.
 
-Single-camera and stereo capture are mutually exclusive so local camera devices
-are never opened by both paths. This milestone does not rectify images or
-calculate disparity yet.
+Single-camera and stereo capture are mutually exclusive so both paths cannot
+open the same local camera. This milestone stops at pairing frames. Image
+rectification and disparity calculations are outside its scope.
 
 ## Stage 1 Auxiliary — Calibration
 
@@ -98,9 +98,8 @@ Intrinsic profiles are stored under
 `data/perception/physical/camera_calibrations/`. The profile key is a stable
 hash of the capture source URL and raw image resolution. Selecting a different
 camera or resolution clears incompatible in-memory samples and loads only the
-matching profile. Stored source provenance and resolution are validated again
-after loading; mismatches fail loudly instead of applying another camera's
-intrinsics.
+matching profile. After loading a profile, the calibrator checks its recorded source and
+resolution again. A mismatch returns an error and leaves the profile unapplied.
 
 ## Stage 2 — Perception Primitives
 
@@ -140,8 +139,9 @@ Local-device URLs accept driver-level focus controls through the existing
 camera-open path, with autofocus requested by default. Use
 `device:0?autofocus=0` to disable it, or
 `device:0?focus=120` to disable autofocus and request a manual lens position.
-Focus values and support are camera/driver specific; rejected settings remain
-nonfatal and the requested/negotiated state is reported in the Camera tab.
+Focus values and support depend on the camera and driver. Rejected settings
+do not stop capture. The former Camera tab showed both the requested and
+negotiated state.
 The existing calibration path asks the same controller to freeze the current
 lens position during sample capture and restore the configured mode afterward.
 
@@ -170,13 +170,11 @@ loop reuses the cached mask bundle instead of re-running SAM, with
 
 The interaction branch consumes `PhysicalFrameBus` independently of the main
 Stage-2 primitive bundle. It does not delay Stage 2/3/4/5, and Phase 1 does not
-project gestures into model context. Its queue is deliberately bounded to one
-frame: a new frame replaces stale pending work instead of allowing latency to
-grow without bound.
+project gestures into model context. The queue holds one pending frame. A new frame replaces that frame if the
+worker has not started processing it.
 
-The controller consumes completed interaction snapshots on the main thread. It never
-injects raw per-frame labels directly: confidence hysteresis and dwell/release
-timers first produce semantic gesture events. Once a pointer binding activates,
+The controller consumes completed interaction snapshots on the main thread. It uses confidence hysteresis and dwell and release timers to convert raw
+per-frame labels into gesture events. Once a pointer binding activates,
 motion follows a wrist-locked hand independently of short classifier dropouts.
 Its control point blends index-tip and index-PIP landmarks, then applies
 velocity outlier rejection, a time-aware One Euro filter, and a hysteretic
@@ -186,11 +184,11 @@ Interaction UI can edit and persist label/action/phase/hold/cooldown/hand
 mappings and provides a no-output dry-run mode. Pointer and mouse bindings are
 always forced to require an armed control session.
 
-The interaction worker targets 30 FPS and adapts downward from measured
-inference cost and queue replacement pressure. The Live diagnostics sidebar
-reports effective cadence, inference p95, pointer sample rate, raw/filtered
-coordinates, outlier rejections, classifier-bypass frames, and hand
-reacquisitions. These mechanisms are local and do not add a network path.
+The interaction worker targets 30 FPS. It reduces its rate based on measured
+inference time and how often a new frame replaces pending work. The former Live
+diagnostics sidebar reported the effective rate, inference p95, pointer sample
+rate, raw and filtered coordinates, rejected outliers, frames that skipped the
+classifier, and hand reacquisitions. These mechanisms are local and do not add a network path.
 
 ## Stage 3 — Spatial Grounding
 
@@ -216,8 +214,8 @@ reacquisitions. These mechanisms are local and do not add a network path.
 | `PhysicalOccupancyGridMapper.*` | Metric log-odds free-space grid. |
 | `PhysicalLocalizationLogTag.hpp` | Stage-5 log tag. |
 
-Stage 5 is numbered by dependency semantics: it runs before Stage 4 so the
-world-state snapshot can include localization-derived facts.
+Stage 5 runs before Stage 4 so the world-state snapshot can include
+localization results. The stage numbers do not represent execution order.
 
 ## Stage 4 — World State / Reasoning Bridge
 

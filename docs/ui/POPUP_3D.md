@@ -2,13 +2,21 @@
 
 The native 3D runtime already exists in
 [popup_3d_renderer.cpp](../../popup_ui/popup_3d_renderer.cpp) and
-[pop_ui.cpp](../../popup_ui/pop_ui.cpp). This document retains the original cutover
-design and phase ledger; references below to the "current sprite pipeline"
-describe the pre-cutover architecture, not today's active path.
+[pop_ui.cpp](../../popup_ui/pop_ui.cpp). This document records the original
+sprite-to-3D design and the planned implementation phases. References to the
+sprite pipeline describe how the popup worked before the 3D renderer.
 
 For current speech-reactive presentation, presets, and troubleshooting, use
-[Popup animation](POPUP_ANIMATION.md). Proposed capabilities and platform
-targets in this design are not automatically certified by its relocation.
+[Popup animation](POPUP_ANIMATION.md). The plan below lists proposed features
+and platform targets. Use it to understand the design decisions.
+
+- [Design decisions](#locked-design-decisions)
+- [Architecture](#final-architecture)
+- [Threading and resource lifetime](#thread-and-lifetime-ownership-contract)
+- [Offscreen rendering and readback](#offscreen-render-plan)
+- [Window presentation](#window-presentation-plan)
+- [Implementation phases](#implementation-phases)
+- [Validation checklist](#validation-checklist)
 
 ---
 
@@ -47,16 +55,14 @@ These decisions are fixed for implementation unless a later explicit design revi
 
 ## Problem Statement
 
-The current popup path is not a real 3D renderer:
+Before the cutover, the popup used a 2D sprite pipeline.
 
 - `popup_ui/popup_window.cpp` creates a transparent layered window and performs CPU-side pixel composition.
 - `popup_ui/popup_renderer.cpp` loads images on the CPU only.
 - `resources/shaders/vs_sprite.sc` and `resources/shaders/fs_sprite.sc` are only sufficient for a textured 2D quad with alpha.
-- Lighting is currently simulated by CPU-side mask blending rather than actual normals, camera transforms, or light equations.
+- The CPU simulates lighting by blending masks. That path uses no mesh normals, camera transforms, or lighting equations.
 
-That architecture cannot cleanly support a true textured 3D object with native lighting while preserving a transparent desktop background.
-
-The correct architecture is:
+The plan moves textured 3D shading to bgfx and preserves the transparent desktop background in three steps.
 
 1. Render the 3D object offscreen with bgfx into a straight-alpha `BGRA8` target cleared to transparent.
 2. Read back the rendered pixels.
@@ -137,7 +143,7 @@ Dedicated submission thread (single global bgfx API thread)
 
 ## Target File Layout
 
-The new layout should stay intentionally small.
+The proposed layout separates rendering, assets, and window presentation.
 
 ```text
 popup_ui/
@@ -167,7 +173,7 @@ docs/
 
 ### Files explicitly removed or retired
 
-The cutover is cleaner if these are deleted or reduced to non-compiled references:
+Delete these files during cutover or keep them as references outside the build.
 
 - `popup_ui/popup_renderer.hpp`
 - `popup_ui/popup_renderer.cpp`
@@ -199,21 +205,20 @@ It should contain only plain structs such as:
 
 ### Why this matters
 
-This keeps most headers from including heavy bgfx headers everywhere.
-
-Rule for includes:
+Keep bgfx and other large dependencies out of public headers where possible.
 
 - headers expose declarations and POD structs only
 - `.cpp` files include `bgfx/bgfx.h`, `bx/math.h`, stb headers, and other heavy dependencies
 - object-definition headers include only `popup_3d_types.hpp`
 
-This avoids include sprawl and keeps compile cost sane.
+Keeping those includes in implementation files reduces the number of files
+that need to compile when a dependency changes.
 
 ---
 
 ## Thread and Lifetime Ownership Contract
 
-This section is authoritative. If code and prose disagree, follow this section.
+These were the thread and lifetime requirements for the planned cutover.
 
 ### Thread model
 
@@ -224,9 +229,9 @@ This section is authoritative. If code and prose disagree, follow this section.
 - `pop_ui.cpp` does **not** submit draw calls, call `bgfx::frame()`, or create/destroy popup GPU resources.
 - On **macOS**, `NSWindow` / `NSView` / `CALayer` creation and mutation remain on the AppKit/main thread.
 
-This is a target-state change from the current repo architecture.
+The design proposed changing where the application submits bgfx work.
 
-- today, bgfx is initialized and pumped from the main thread
+- before the cutover, the main thread initialized bgfx and advanced its frames
 - if the app adopts a dedicated submission thread, that thread becomes the single global bgfx API thread for the whole process
 - platform window creation stays on the OS-required UI thread
 
@@ -282,7 +287,7 @@ Forbidden:
 
 ### Frame-pump contract
 
-The current hidden-window bgfx keepalive throttles to every 30th frame. That is not valid for popup readback.
+The pre-cutover hidden-window keepalive advanced bgfx every 30th frame. Pending popup readbacks require the frame loop to keep advancing at the render tick rate.
 
 When the 3D popup renderer is active:
 
@@ -320,7 +325,7 @@ There is no “destroy immediately and hope pending readbacks don’t matter” 
 
 ## Object Definition Strategy
 
-The object system should be **modular but not abstract for abstraction’s sake**.
+Give each popup object its own definition and use a builder function to construct it.
 
 ### Required rule
 
@@ -354,11 +359,9 @@ It should **not** own:
 
 Use builder functions, not an inheritance tree.
 
-Example conceptually:
-
-- `PopupObjectDefinition createGrimPopupObject(const PopupAssetPaths& assets);`
-
-That is enough. No interface class is required for version one.
+For example, the first object can use
+`PopupObjectDefinition createGrimPopupObject(const PopupAssetPaths& assets);`.
+Version one requires no interface class.
 
 If a second object is added later, add a second file pair and a small explicit factory file. Do not pre-build a generic plugin-style object registry.
 
@@ -413,7 +416,7 @@ Packed texture channels:
 
 ### Why keep this format
 
-This matches the spirit of the current popup asset flow while moving the actual lighting into shaders.
+The two textures follow the existing asset layout while moving lighting into shaders.
 
 ### `popup_3d_material.cpp` owns
 
@@ -425,7 +428,7 @@ This matches the spirit of the current popup asset flow while moving the actual 
 
 ### Uniform handle/value lifetime contract
 
-There are two distinct categories and they must not be mixed:
+Create uniform handles during initialization. Upload uniform values when submitting a draw.
 
 #### Immutable handles (created once)
 
@@ -448,7 +451,7 @@ Updated every submit as plain POD values:
 - light direction/intensity values
 - any per-frame material scalar values
 
-These are uploaded with `bgfx::setTransform` / `bgfx::setUniform` during submission and do not own bgfx lifetime.
+At submission, upload the values with `bgfx::setTransform` and `bgfx::setUniform`. The values have no bgfx handles to release.
 
 `Popup3DRenderer` owns the immutable uniform handles.
 Object-definition files never own bgfx handles.
@@ -541,7 +544,7 @@ It owns:
 
 ### Important rule
 
-The renderer must never paint a full opaque background. If it clears to opaque, desktop transparency is gone.
+Clear the target with zero alpha so the desktop stays visible outside the object.
 
 ### Readback contract
 
@@ -656,7 +659,7 @@ Readback from an MSAA target directly is not part of the v1 contract.
 
 ### Runtime invariant rule
 
-If a readback completes with a size that does not match the slot dimensions or the current mailbox copy contract after resize/reset, that is an invariant violation.
+After a resize or reset, a completed readback must match the slot dimensions and the size expected by the mailbox. Treat a mismatch as a fatal error.
 
 In v1 this is **fail-hard**:
 
@@ -712,7 +715,7 @@ This section fixes all default spatial conventions for the popup object path.
 
 ## Window Presentation Plan
 
-`popup_window.cpp` needs to get much simpler.
+After cutover, `popup_window.cpp` handles the platform window and presents the CPU frame.
 
 ### After cutover, `popup_window.cpp` should only do:
 
@@ -730,7 +733,7 @@ This section fixes all default spatial conventions for the popup object path.
 - occlusion-derived shadow generation
 - sprite-specific asset loading
 
-This file becomes a presenter, not a renderer.
+The offscreen renderer takes over image generation and lighting.
 
 ### Presenter contract
 
@@ -758,9 +761,7 @@ This file becomes a presenter, not a renderer.
 
 ## Animation Integration Plan
 
-`pop_ui.cpp` already owns timing and popup animation state.
-
-That should continue.
+`pop_ui.cpp` continues to manage timing and popup animation state.
 
 ### Existing animation values to reuse
 
@@ -790,7 +791,7 @@ It should only prepare and publish a simple render input struct for the dedicate
 
 ## One-Time vs Per-Frame Resource Contract
 
-The original phrase “renderer builds mesh/material/object state” is too loose and must not be implemented literally.
+Create static GPU resources during initialization. Recreate size-dependent resources on resize or reset, and update only the listed values each frame.
 
 ### One-time creation only
 
@@ -858,7 +859,7 @@ This keeps asset policy in one place instead of scattering string literals acros
 
 ## Build / Packaging Plan
 
-The project needs a real shader asset path, not the current mostly-stubbed arrangement.
+The cutover requires the build to compile and package the popup shaders and copy the texture assets.
 
 ### Required additions
 
@@ -874,7 +875,7 @@ If build logic becomes more than a few lines, move it into a dedicated CMake hel
 
 - `cmake/BgfxShaders.cmake`
 
-That keeps `CMakeLists.txt` from becoming shader-tool glue soup.
+Keep the shader tool and copy rules together in the helper so the main build file can invoke them in one place.
 
 ---
 
@@ -934,7 +935,7 @@ If a header starts accumulating unrelated responsibilities, split it immediately
 
 ## Cutover Plan (No Compatibility Layer)
 
-This feature should land as a clean replacement, not a branch maze.
+Remove the old sprite path when the 3D path takes over.
 
 ### Remove these legacy responsibilities
 
@@ -1119,7 +1120,7 @@ When implementation starts, change files in this order:
 7. wire `pop_ui.cpp` snapshot publishing to the new renderer handoff
 8. remove the sprite path entirely
 
-This order keeps the cutover controlled and avoids mixing deletion with unproven render code too early.
+This order keeps the sprite path available until the replacement renderer and presenter are working.
 
 ---
 
@@ -1133,6 +1134,6 @@ After this plan is implemented, the popup system should be:
 - organized into **small focused files**
 - free of **sprite compatibility code**
 - free of **hardcoded asset paths**
-- simple enough to maintain without turning into a mini-engine
+- limited to the resources and behavior required for one popup object
 
 That is the intended target architecture.

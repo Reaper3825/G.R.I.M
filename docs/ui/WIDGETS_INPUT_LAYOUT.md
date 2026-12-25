@@ -1,29 +1,27 @@
 # Widgets, Input, and Layout
 
-This is the shared contract for buttons, panel chrome, containers, Settings
-refresh, and the reusable canvas. It replaces overlapping fix summaries and
+This guide explains how buttons, panel controls, containers, and the canvas
+handle input and layout, and how Settings refreshes its widgets. It replaces overlapping fix summaries and
 the obsolete proposed generic-container migration.
 
 ## Buttons and panel chrome
 
 [UIButton::update](../../ui/primitives/ui_button.cpp) consumes routed
 `InputState`. It acquires pointer capture on a press within its five-pixel
-expanded hitbox; hover uses exact visual bounds. Activation requires an actual
-mouse-release edge within the expanded hitbox. Lost mouse-down state without
-that release cancels activation.
+expanded hitbox; hover uses exact visual bounds. The button activates when it detects a release inside the expanded hitbox.
+If the button state changes to up without a release event, activation is
+canceled.
 
-Capture is released before the callback. The inside/release condition is tested
-before callback execution, so the old "always call the callback regardless of
-inside state" Settings fix must not be restored.
+The widget checks whether the release occurred inside its hitbox and gives up
+capture before running the callback. The older Settings fix bypassed that check.
 [InputRouter](../../ui/input/ui_input_router.hpp) latches frame ownership so
 releasing capture does not deliver the same event to a later sibling.
 [InputState::captureFromHWND](../../core/input_parser.cpp) derives platform
 press/release edges; widgets should not add unrelated hardware polling paths.
 
 [UIPanel::handleChromeButtons](../../ui/primitives/ui_panel.cpp) closes on the
-press edge, unlike a normal button's release callback. Hiding/minimizing forgets
-input ownership; hiding also clears panel dragging/resizing. Visibility changes
-can cancel interactions rather than promising completion after layout changes.
+press edge, unlike a normal button's release callback. Hiding or minimizing the panel clears its input ownership. Hiding also clears
+its drag and resize state. Interactions can be canceled when visibility changes.
 The Console Settings button opens the existing host Settings panel; see
 [Console](CONSOLE.md) for access and [panel operations](PANEL_OPERATIONS.md)
 for model-selectable operations.
@@ -32,7 +30,7 @@ for model-selectable operations.
 
 | Owner | Current responsibility |
 |---|---|
-| [UIRoot](../../ui/ui_root.hpp) | Root panels, focus/Z-order, keyed requests, and owning-thread work pump |
+| [UIRoot](../../ui/ui_root.hpp) | Root panels, focus/Z-order, keyed requests, and processing tasks on the UI thread |
 | [UIPanel](../../ui/primitives/ui_panel.hpp) | Panel children, chrome, drag/resize, and content rectangle |
 | [UIScrollBox](../../ui/primitives/ui_scrollbox.hpp) | Child collection, content height/offset, wheel ownership, clipping, and `autoLayoutChildren()` |
 | [UILayoutBox](../../ui/primitives/ui_layout_box.hpp) | Existing layout primitive |
@@ -43,8 +41,8 @@ implemented generic `UIContainer` base to migrate every widget into.
 The old plan's index-based Coqui speaker example and "delete all widget vectors"
 recipe do not describe the current tabbed Settings source.
 
-`UISettingsMenu::update()` handles a requested `needsWidgetRefresh` before its
-normal replacement-widget update path, calls `createWidgets()`, and returns for
+If `needsWidgetRefresh` is set, `UISettingsMenu::update()` calls
+`createWidgets()` and returns without running the normal widget updates for
 that frame. Callbacks should request that refresh rather than rebuild a
 collection while it is being traversed.
 
@@ -93,10 +91,11 @@ navigation. Leaf content routes that input; containers forward it to children
 which route themselves. Use `screenToWorld` for model hit tests.
 Do not forward already-suppressed input to children.
 
-Child capture or wheel consumption prevents canvas navigation from stealing
-the event. Returning true also reserves navigation for that frame. Established
-middle-button pan skips content updates until release; root Escape/focus-loss
-cancellation clears pan via `cancelInput`.
+If a child has capture or handles the wheel event, the canvas leaves the event
+with the child. Returning `true` from `updateCanvasContent` also prevents canvas
+navigation for that frame. Once a middle-button pan starts, the canvas skips
+content updates until release. When the root cancels input on Escape or focus
+loss, `cancelInput` clears the pan.
 
 The primitive does not transform ordinary child widgets automatically. Render
 node geometry with world helpers and position editors/menus explicitly in
@@ -118,9 +117,11 @@ class GameCanvas : public UICanvas {
 
 ## Troubleshooting and verification
 
-Check routed/clipped input, panel identity, true press/release edges, capture
-ownership, callback lifetime, deferred refresh, and coordinate conversion.
-Distinguish intended drag-out cancellation from a missed event.
+If a widget ignores a click, check which panel received input, whether clipping
+excluded the pointer, and whether the widget saw both the press and the release.
+Releasing outside a button's hitbox cancels activation. If the callback still
+fails to run, check capture ownership, callback lifetime, deferred refresh, and
+coordinate conversion.
 
 From the repository root,
 [run_ui_input_foundation.ps1](../../tests/run_ui_input_foundation.ps1) supplies

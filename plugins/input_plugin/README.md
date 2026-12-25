@@ -1,20 +1,22 @@
 # Input provider — API v11
 
-The provider owns raw argument parsing, key/button interpretation and native
-Windows execution in `InputController` and `input_service`. It imports no host
-input implementation and has no perception runtime dependency. The public ABI
-has no input forwarding slot. Load/unload never injects input.
+The provider parses raw arguments, interprets key and button names, and sends
+input through `InputController` and `input_service` on Windows. It runs without
+host input forwarding or perception. API v11 removed the public input
+forwarding slot. Loading or unloading the DLL leaves desktop input untouched.
 
 Four Debug tools retain raw-text arguments: `move_mouse`, `click`, `type`, `key`.
-Execution requires a current provider. Calls are
-serialized; the host registry drains active tool calls before unloading the DLL.
-Unknown buttons/keys and empty combinations fail. Windows send/move failures
-fail explicitly; success does not verify the focused application's response.
-Non-Windows native input is unavailable. Typing retains the legacy byte-oriented
-`VkKeyScanA` behavior and skips unmappable characters; Unicode typing is not added.
+The provider must be loaded and handles one call at a time. The host registry
+waits for active calls before unloading the DLL. The provider rejects unknown
+buttons and keys and empty key combinations. It reports failures when Windows
+cannot send input or move the pointer. Success reports OS acceptance. Check the
+focused application separately to determine how it responded.
 
-Pure observation targeting and checked-click helpers stay under `core/input`.
-They do not register `click_on`. Host UI keybindings, cursor presentation and
+Native execution requires Windows. Typing uses byte-oriented `VkKeyScanA` and
+skips characters it cannot map to a key. Unicode typing is unavailable.
+
+Helpers for calculating click targets and checking delivery remain under
+`core/input`. The `click_on` tool is retired. Host UI keybindings, cursor presentation and
 platform window event handling are separate and remain host-owned.
 
 ## Validation (no deployment)
@@ -27,6 +29,7 @@ powershell -File tests/run_plugin_shutdown.ps1 -InputPluginDirectory .codex-buil
 powershell -File tests/run_click_target.ps1
 ```
 
-Provider tests substitute native device calls. DLL integration only invokes
-invalid arguments. No test injects input or launches GRIM. Rebuild the host and
-all providers against v11 before deploying; existing v10 DLLs are incompatible.
+Provider tests stub native device calls. The DLL integration test sends only
+invalid arguments. These tests run without injecting input or launching GRIM.
+The API v11 transition required rebuilding the host and all providers because
+v10 DLLs were incompatible.

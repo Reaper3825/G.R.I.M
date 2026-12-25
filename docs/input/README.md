@@ -1,42 +1,37 @@
-# Input Documentation
+# Desktop input
 
-Input has three separate boundaries: registered tools that send desktop input,
-host capture/UI routing of observed input, and ownership of the system cursor.
-Use input tools only with authorization; they affect the current desktop and
-focused application.
+GRIM can send input to the desktop, route keyboard and mouse events to its own
+UI, and change the system cursor. Use input tools only with authorization because
+they act on the current desktop and the focused application.
 
-| Guide | Scope |
+| Guide | What it covers |
 |---|---|
-| [Tools and grounded dispatch](TOOLS.md#grounded-dispatch) | Five plugin tools, raw arguments, exact targeting, revalidation, and results |
-| [Cursor and capture](CURSOR_FILTERING.md#cursor-and-capture) | Always-on capture, UI ownership, OS hit-testing/capture, and cursor lifetime |
-| [UI widgets/input/layout](../ui/WIDGETS_INPUT_LAYOUT.md) | Widget hitboxes, activation, clipping, and canvas geometry |
-| [UI panel operations](../ui/PANEL_OPERATIONS.md) | UI-thread requests and panel lifecycle, not synchronous input calls |
+| [Input tools](TOOLS.md) | The four registered tools, their raw arguments, and what success means |
+| [Cursor and capture](CURSOR_FILTERING.md#cursor-and-capture) | How GRIM observes input, how Windows handles clicks and drags, and who can restore the cursor |
+| [UI widgets, input, and layout](../ui/WIDGETS_INPUT_LAYOUT.md) | Widget hitboxes, activation, clipping, and canvas geometry |
+| [UI panel operations](../ui/PANEL_OPERATIONS.md) | Panel lifecycle and requests to the UI thread, separate from synchronous desktop input calls |
 
-## Source boundary
+## Ownership
 
-Source-reviewed November 8, 2026; this consolidation ran no binaries, input
-actions, captures, builds, or focused runtime tests.
+- The [input provider](../../plugins/input_plugin/README.md) owns the four
+  desktop tools, argument parsing, and native Windows execution. API v11 moved
+  Windows input execution into the provider and removed the host forwarding
+  slot from the plugin API.
+  See [plugin deployment](../../plugins/README.md#input-plugin).
+- The host owns input observation, UI routing, native window hit testing, and
+  cursor appearance. Hiding GRIM UI leaves desktop input available.
+- The perception provider handles its own capture and observation data. See
+  [physical perception](../PHYSICAL_PERCEPTION_SUBSYSTEM.md) for camera and
+  gesture control.
 
-[input_plugin](../../plugins/input_plugin/input_plugin.cpp#L47) owns registration
-and result copying. [Host input service](../../perception/input_command_service.cpp#L5)
-owns handler dispatch; perception/capture/InputController remain host-owned.
-API v3.9 introduced this seam; the plugin checks the current compiled ABI, which
-can be newer. See [API](../PLUGIN_API.md#input-tool-migration-v39) and
-[plugin deployment](../../plugins/README.md#input-plugin).
+## Historical notes
 
-## Current versus historical claims
+On November 8, 2026, a review of the source brought the earlier input-control,
+intelligent-input, exact-click, and mouse-filtering notes together in these
+guides. That review was limited to source inspection and involved no builds,
+program runs, desktop input, captures, or runtime tests.
 
-These guides consolidate the input-control, intelligent-input, exact-click, and
-mouse-filtering notes. Old self-learning/ActionExecutor tutorials do not define
-the registered tool surface. Retained parsers or low-level scroll/double-click
-methods do not create new tools.
-
-`InputState::shouldProcessMouseInput()` now always returns true. Hidden UI does
-not disable desktop mouse buttons. Widget routing and native window hit-testing
-decide who responds; they do not guarantee "desktop clicks ignored." Sending
-input does not verify the application's response, and raw input paths can mask
-invalid keys or OS failures. Custom cursor appearance is separate from pointer
-capture and event suppression.
-
-See [physical perception](../PHYSICAL_PERCEPTION_SUBSYSTEM.md) for camera/gesture
-control, rather than treating desktop injection as the physical-input contract.
+Old self-learning and `ActionExecutor` tutorials describe earlier designs.
+`click_on` is retired. The codebase still has parsers, geometry helpers, and
+low-level methods for scrolling and double-clicking. Those helpers have no tool
+registrations.

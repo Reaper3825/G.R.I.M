@@ -1,8 +1,8 @@
 # Popup Animation and Presentation
 
-The current popup presents rendered 3D frames. It is separate from overlay
-panel styling; sprite-era window scaling and fragment-shader replacement
-tutorials are not the current animation workflow.
+The popup displays rendered 3D frames. Overlay panel styling is handled
+separately. Window scaling and fragment-shader replacement tutorials describe
+the former sprite popup.
 
 ## Popup animation
 
@@ -17,15 +17,15 @@ The loop provides the 3D renderer's base transform scale:
 scale = 1 + breathe * 0.02
 ```
 
-Render-side clips layer their own scale and alpha effects. `updateVoiceAnim()`
+Animation clips apply their own scale and alpha effects on top of that base. `updateVoiceAnim()`
 in [popup_anim.cpp](../../popup_ui/popup_anim.cpp) maintains the idle oscillation
 and supports a speech pulse when given an active speaking state.
 
 [popup_3d_renderer.cpp](../../popup_ui/popup_3d_renderer.cpp) evaluates animation
 and produces frames. `popupMailboxConsume()` must deliver a new generation
 before `presentPopup3DFrame()` updates the native layered window.
-Changing animation inputs alone does not certify that a fresh frame was
-rendered/presented.
+Changing animation inputs does not show whether the renderer produced a new
+frame or the window displayed it.
 
 ## Presets and style changes
 
@@ -34,17 +34,16 @@ one-shot clips from persistent blend poses. Presets can layer scalar
 alpha/scale/emissive effects, spin, pose offsets, and mesh-cache animation.
 Initialization loads built-ins and configured JSON overrides.
 
-Use the current preset/asset contract for style changes; do not replace a
-sprite shader or invent a new animation branch from old snippets.
-Alternative fade/flash/wave styles, amplitude-driven effects, and waveform
-visualization are design possibilities, not advertised implemented settings.
+Change the popup's style through its presets and assets. Alternative fades,
+flashes, waves, effects driven by audio amplitude, and waveform displays are
+possible extensions.
 Any chosen extension belongs here or in the separate [3D design](POPUP_3D.md).
 
 ## Troubleshooting
 
 1. Check actual visibility and transition state.
-2. Check TTS readiness/playback independently of animation; failed synthesis
-   is not necessarily a render failure.
+2. Check whether TTS is ready and playing. A synthesis failure can occur even
+   when rendering works.
 3. Check loop delta time and renderer initialization.
 4. If state changes but the image freezes, inspect render submission and mailbox
    generation before adding window-resampling code.
@@ -59,7 +58,8 @@ is not a SAPI/XTTS animation requirement.
 The old GDI `StretchBlt` fix described a sprite-scaling pipeline and unverified
 2-to-60-FPS/GPU-acceleration claims. It is not proof of the current 3D readback
 or presentation cost and must not be reapplied as the active renderer design.
-Likewise, a 16-ms loop sleep is not a measured 60-FPS guarantee.
+A 16 ms sleep specifies the pause between iterations. It does not measure the
+frame rate.
 
 Measure current render, readback/mailbox, presentation, and visibility costs
 separately before claiming performance. This consolidation ran no host,

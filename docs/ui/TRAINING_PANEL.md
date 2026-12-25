@@ -1,16 +1,16 @@
 # Training Panel: Current Connections and Legacy Control API
 
-Source-verified November 15, 2026. Distinguish implemented server routes from
-actual UI callers. The current panel does not launch/monitor a local training
-session through the old training-control API.
+The Training panel checks the tokenizer bridge and runs the model config
+compiler. It does not start or monitor local training through the old control
+API. The source was reviewed on November 15, 2026.
 
 ## Current source: connected UI
 
 [UITrainingPanel::setView / update / pollServer](../../plugins/model_workspace_plugin/ui_training_panel.cpp#L276)
 dispatch the panel tabs. `pollServer` calls
 `TokenizerClient(modelWorkspaceServerURL()).isServerRunning()`.
-Polling occurs on entering Tokenizer and periodically while that tab is active;
-`serverConnected` is tokenizer bridge health, not training progress.
+The panel checks the bridge when you open Tokenizer and periodically while the
+tab stays active. `serverConnected` reports whether that bridge is running.
 
 [beginConfigCompile / compileConfigPreset](../../plugins/model_workspace_plugin/training_panel/ui_training_panel_training_tab.cpp#L556)
 run the host-only `compile_model_config` utility asynchronously to create
@@ -18,9 +18,9 @@ run the host-only `compile_model_config` utility asynchronously to create
 They do not POST a training-start request or launch the trainer.
 
 [Tokenizer tab callers](../../plugins/model_workspace_plugin/training_panel/ui_training_panel_tokenizer_tab.cpp#L21)
-invoke `TokenizerClient::runTokenizer` and `encodeText` in background work;
-`applyTokenizerResults` consumes their futures on the UI thread.
-[TokenizerClient](../../control/tokenizer_client.hpp#L15) actually calls:
+run `TokenizerClient::runTokenizer` and `encodeText` in the background.
+`applyTokenizerResults` reads their futures on the UI thread.
+[TokenizerClient](../../control/tokenizer_client.hpp#L15) makes these requests.
 
 | Request | Contract |
 |---|---|
@@ -57,21 +57,20 @@ The uncalled host `TrainingServerManager` and `commands_training` adapters were
 removed on November 8, 2026, together with the manager's teardown hook. This does
 not remove the standalone control server or connect it to `UITrainingPanel`.
 
-The legacy server and current worker share **11436 as a default** but are
-different protocols/services; do not launch the legacy server alongside the
-default worker or point the JSON tokenizer client at its FlatBuffer health route.
-No current TrainingPanel call to the legacy start/stop/config/status routes was
-found. Local start/stop/pause/progress UI integration is an explicit gap, not an
-implemented feature. The old "every batch → progress bar" and pause instructions
-therefore do not describe the current panel.
+Both the legacy server and the current worker default to **port 11436**. Running
+both on that port causes a conflict. The JSON tokenizer client expects the
+bridge's JSON health response and cannot read the legacy FlatBuffer response.
+The current panel does not call the legacy start, stop, config, or status routes.
+Local training controls and progress reporting are still unimplemented. The old
+instructions for pausing and updating a progress bar after each batch do not
+apply to the current panel.
 
 ## Verification boundary
 
-This update checked actual request expressions, their URL owner, route handlers,
-and config-compiler call sites. It did not launch a server/trainer, perform SSH
-training, certify status-file freshness, or validate the retained control
-server's ability to run today's trainer. No runtime/build instructions from the
-obsolete local-training tutorial remain.
+The source review checked the requests, URL configuration, route handlers, and
+config compiler call sites. The review did not run the server or trainer, train
+over SSH, check whether the status file was up to date, or test the legacy
+server against the current trainer.
 
 ## Model Workspace provider ownership
 
@@ -95,9 +94,9 @@ and server URL data; it also supplies host-owned World Lab goal-access callbacks
 This migration does not transfer model/server/dataset service ownership.
 
 Shutdown destroys composed views and waits for tokenizer-health, tokenizer-run,
-encode, and configuration-compile futures before unloading provider code. These
-operations are not detached or canceled; an in-flight request/compiler can delay
-unload. Unsaved panel-local edits and queues are not preserved across reload.
+encode, and configuration-compile futures before unloading provider code. The
+provider lets those operations finish, so an active request or compiler process
+can delay unload. Reloading discards unsaved edits and queued panel work.
 
 Native builds require matching host/compiler/CRT/UI ABI and a matching Windows
 host import library, as with Console and Settings.
