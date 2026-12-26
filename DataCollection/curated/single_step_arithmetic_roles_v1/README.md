@@ -1,7 +1,7 @@
 # Single-step arithmetic: requested quantity supplement
 
 The main 60,000-row generator now incorporates these relationship patterns;
-see [the regeneration notes](../../../docs/SINGLE_STEP_ARITHMETIC_TOOL_V1.md).
+see [the regeneration notes](../../../docs/development/history/data/single-step-arithmetic-tool-v1.md).
 The files here remain separate review/evaluation seeds and are not separately
 merged into the main course.
 

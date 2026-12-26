@@ -87,7 +87,7 @@ struct TelemetryState {
     float beta_mu_power = 1.0f; // beta_mu^t — decays each step
 
     // σ-decoupled companions (spike attribution, see
-    // docs/TELEMETRY_SIGMA_DEPENDENCY.md "Resolution"). Every other
+    // docs/reference/model/telemetry.md "Lattice statistics"). Every other
     // derived metric flows through σ or σ_prev; these mirrors do not,
     // so a spike in (e.g.) delta_bar can be split into
     //   raw input movement   ↔ delta_raw / delta_bar_raw

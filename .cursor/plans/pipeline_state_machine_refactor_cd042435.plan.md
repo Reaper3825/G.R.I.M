@@ -71,7 +71,7 @@ The current data pipeline is a 1807-line monolith (`[grim_data_pipeline.cpp](Dat
 - **No state machine** -- purely procedural with hardcoded ordering
 - **No I/O abstraction** -- JSON parsing/writing scattered across functions
 - **Whole-corpus materialization** -- the current flow loads and duplicates large in-memory vectors between phases, which becomes the first scaling ceiling
-- **Metadata tagging** from `[DATA_HUB_IMPLEMENTATION_PLAN.md](docs/DATA_HUB_IMPLEMENTATION_PLAN.md)` not yet bridged
+- **Metadata tagging** from `[DATA_HUB_IMPLEMENTATION_PLAN.md](../../docs/development/plans/data-hub-implementation-plan.md)` not yet bridged
 
 ## Architecture: Stage-Based State Machine
 
@@ -659,7 +659,7 @@ resources/models/GRIM-text/data/
 
 ### StageTag (NEW)
 
-**Bridges with**: `DatasetTarget::SequenceHandle` and metadata tagging from `[DATA_HUB_IMPLEMENTATION_PLAN.md](docs/DATA_HUB_IMPLEMENTATION_PLAN.md)`
+**Bridges with**: `DatasetTarget::SequenceHandle` and metadata tagging from `[DATA_HUB_IMPLEMENTATION_PLAN.md](../../docs/development/plans/data-hub-implementation-plan.md)`
 
 - Assigns unique IDs to each entry (UUID-based, deterministic from content hash for idempotency)
 - Auto-tags `sourceType` (already available from collection metadata)

@@ -153,4 +153,4 @@ For backend/model changes that touch GPU/RAM, optionally submit `[ResourceClaim]
 3. Extract `settings_apply`.
 4. Optional: ResourceCoordinator for hot paths.
 
-Docs: optionally add a short note to `[docs/CONFIG_SYSTEM.md](docs/CONFIG_SYSTEM.md)` distinguishing **GRIM.exe runtime** (resources + settings module) from **training** (`ai_config_paths.hpp`)—only if you want that file updated.
+Docs: optionally add a short note to `[docs/reference/configuration/config-system.md](../../docs/reference/configuration/config-system.md)` distinguishing **GRIM.exe runtime** (resources + settings module) from **training** (`ai_config_paths.hpp`)—only if you want that file updated.

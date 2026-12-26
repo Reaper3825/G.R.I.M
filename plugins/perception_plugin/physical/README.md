@@ -5,7 +5,7 @@
 # Physical Perception File Taxonomy
 
 > Namespace: `GRIM::Perception::Physical`  
-> Architecture guide: [`docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md`](../../../docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md)
+> Historical architecture: [`docs/development/history/perception/physical-perception-subsystem.md`](../../../docs/development/history/perception/physical-perception-subsystem.md)
 
 This directory implements the camera perception pipeline. Group files by the
 stage that owns them. Each stage loop owns its operators and publishes one
@@ -238,7 +238,7 @@ localization results. The stage numbers do not represent execution order.
 2. Include via repository-root-relative paths from outside this folder, e.g.
    `#include "perception/physical/PhysicalFrameBus.hpp"`.
 3. Keep local implementation includes minimal and direct.
-4. Update this taxonomy and `docs/PHYSICAL_PERCEPTION_SUBSYSTEM.md` in the same
-   change.
+4. Update this taxonomy and the [provider contract](../README.md) when the
+   change affects public behavior.
 5. Build Release after any physical file move; the recursive CMake glob will
    find sources, but include paths still enforce the ownership boundary.

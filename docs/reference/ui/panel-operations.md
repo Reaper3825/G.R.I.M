@@ -1,0 +1,274 @@
+# Stable panel identity and host operation foundation
+
+## Automatic native panel registration
+
+`UIPanel` registers its address with `UIRoot` during construction and unregisters
+that exact instance during destruction. `m_panels` and the stable-key index
+borrow the panel. The provider can own it as a member or through a `unique_ptr`.
+Panels cannot be copied or moved. A duplicate stable key throws during
+construction. If the derived constructor throws, the base destructor
+unregisters the panel.
+
+Native panel construction, use and destruction must occur on the UI thread.
+Constructors must not process queued UI work. Registration occurs before the
+derived constructor finishes initializing the panel. The host rejects
+construction on worker threads. Lookups return borrowed pointers that become
+invalid when the panel is destroyed. Worker threads use queued operations that
+return copies of panel state. Owners must destroy native
+panels on the UI thread before unloading their implementation DLL.
+
+Existing host factories and dynamic surfaces can still use
+`addPanel(shared_ptr<UIPanel>)`. It retains shared ownership without registering
+the panel a second time. When the host removes a panel, it detaches the panel
+before releasing its shared ownership. During initialization the loader sets
+which provider generation the constructors register under. The host stages and
+validates registrations, then attaches panels after commit. When that generation
+retires, the host detaches its native panels synchronously before the provider
+shuts down or the DLL unloads.
+Calendar now follows this path and owns its native widgets directly.
+
+## Provider-defined panel ownership contract
+
+These requirements govern panels defined by providers. The factory-key API only addresses existing types of panel content. The following sections explain
+how the current implementation registers and manages panels.
+
+### Owners and responsibilities
+
+| Owner | Responsibility |
+|---|---|
+| Individual provider | Registers its own panels; owns their definitions, content, panel-specific state, actions, and lifecycle. |
+| UI provider | Owns its provider state and generic UI discovery/interaction tools. Operating on another provider's panel does not confer ownership of that panel or its domain state. |
+| `UIRoot` | Borrows provider-owned native panels, owns remaining host factory instances, and executes attachment, layout, rendering, focus, input routing, and detachment on the UI thread. It implements shared UI mechanics, not provider-specific feature logic. |
+| `ProviderRegistry` | Owns provider generations, including their resource collections. |
+| `ResourceRegistry` | Publishes and reads copied panel resource descriptors for provider generations. |
+| World Lab | Projects registered ownership into provider rooms and consumes discovered resources. It neither assigns nor transfers panel ownership. |
+
+A provider that submits a UI operation owns the request and its result. The
+panel remains a resource of the provider that declared it, even when the host
+draws it. The UI provider registers its own panels, and each other provider
+registers its own.
+
+### Identity and state
+
+- Ownership MUST be derived from the registering provider's API context and
+  bound to its loaded generation; a supplied provider name cannot assign it.
+- Every live panel MUST have an unambiguous stable identity and a distinct
+  runtime identity. Titles are presentation, not identity. Conflicting
+  registrations MUST fail explicitly rather than replace another panel.
+- Panel resources MUST be published under the declaring provider's generation,
+  including when host infrastructure publishes copied visual state on its behalf.
+- Providers own content and domain state. `UIRoot` is authoritative for actual
+  visual state such as geometry, visibility, focus, and ordering. UI tools and
+  World Lab consume snapshots; neither maintains a second authoritative copy.
+- Provider-specific actions MUST route to the owning provider. Generic UI
+  operations remain with the UI provider and do not change resource ownership.
+- Discovery MUST identify the owning provider and generation as well as panel
+  identity. Updates and queued interactions MUST validate the target generation
+  and runtime identity before affecting a live panel.
+
+### Registration and lifetime
+
+- Registration MUST stay staged under the declaring provider until commit. A
+  panel becomes active only after construction and attachment succeed. The host
+  MUST report a failure in either step without marking the panel active.
+- Attachment, visual mutation, and detachment MUST execute on the UI thread.
+  Provider work MUST NOT block that thread waiting for work queued to itself.
+- Retiring a provider MUST reject new panel work, invalidate its queued work,
+  drain in-flight callbacks, and withdraw its panel resources. No retired
+  generation may modify or remove a replacement generation's panels.
+- All objects, callbacks, workers, and attachments that require provider code
+  MUST be released before its DLL unloads. Deferred host-only visual cleanup
+  may outlive the DLL only when it retains no provider code or data references.
+- Unloading the UI provider MUST cancel its own requests and remove only its
+  own panels. Other providers' panels and registrations MUST remain intact.
+- Reload MUST NOT promise preservation of unsaved panel-local state without an
+  explicit provider-owned persistence contract.
+
+### Approved provider mapping
+
+The migration preserves the seven existing root panels and their tab composition.
+Schedule owns Calendar; Console Plugin owns Console; Settings Plugin owns Settings;
+Model Workspace owns Training Control; Storage Plugin owns Shared Storage; DataHub
+Plugin owns DataHub. GeoSpatial Plugin owns GeoSpatial.
+
+| Panel key | Owning provider |
+|---|---|
+| `calendar` | Schedule |
+| `console` | Console Plugin (migrated) |
+| `settings` | Settings Plugin (migrated) |
+| `training_control` | Model Workspace Plugin (migrated) |
+| `data_hub` | DataHub Plugin (migrated) |
+| `storage` | Storage Plugin (migrated) |
+| `geospatial` | GeoSpatial Plugin |
+
+Model Workspace retains Home, Knowledge Gaps, Tool Gaps, Model Config, Tokenizer,
+Observatory, World Lab, Assets, and Tools in the existing Training Control panel.
+World Lab does not become a separate provider or root panel in this migration.
+DataHub also retains its existing tabs. Owning a composed panel does not transfer
+the domain services it consumes to that provider.
+
+### Implementation boundary
+
+Providers own concrete `UIPanel` subclasses and their native widgets and callbacks.
+They import the existing host UI implementation through its exported C++ interface.
+Native UI plugins require the matching compiler, CRT and UI class ABI; API v15
+rejects older binaries. Domain services remain with their respective providers.
+
+All seven panels listed above use this path. Each provider passes its generation
+ID to its panel constructor, which stages the registration for that generation.
+At commit, the host attaches the same object. At retirement, it detaches the
+panel before the provider destroys it during shutdown. No JSON widget tree,
+interaction-event transport or generic copied-content panel remains.
+
+GeoSpatial Plugin also owns the Cesium runtime and registers its tick through
+the host's gated frame dispatch. The host supplies the viewport primitives and
+bgfx context. Dynamic surfaces and OSINT use their own lifecycle paths. World
+Lab reads panel ownership from the resource registry.
+
+## Current panel identity
+
+`UIPanel` has two independent identities:
+
+- `getPanelID()` is the existing numeric runtime identity for focus/input routing.
+  It is generated for each instance and is not a persistent address.
+- `getPanelKey()` is an immutable string supplied as the third constructor
+  argument. It addresses the panel independently of its mutable display title.
+  A recreated built-in panel reuses its semantic key and receives a new runtime ID.
+
+The host UI must first be initialized on its owning UI thread, as in
+`bootstrap/ui_bootstrap.cpp`. Panel keys are explicit application conventions;
+they are not generated from titles and require no database.
+
+## Built-in keys
+
+| Key | Panel |
+|---|---|
+| `console` | Console |
+| `settings` | Settings |
+| `training_control` | GRIM-text Training Control (including World Lab and Assets tabs) |
+| `data_hub` | DataHub |
+| `storage` | Shared Storage |
+| `calendar` | Calendar |
+| `geospatial` | GeoSpatial |
+
+The table lists the seven provider-declared panels. The physical and digital
+environment panels are no longer registered. The host build excludes the Model
+Registry panel source.
+
+Discovery reports instantiated panels, not factories for panels that have not
+been created. Tabs are not separate root panels. Existing unkeyed panels remain
+usable by legacy host code but are excluded from stable-key discovery. OSINT
+panel content and command behavior are outside this change.
+
+`UIRoot::addPanel` registers a nonempty key and rejects/logs a duplicate without
+replacing the original. Adding the same object twice is idempotent. Distinct
+keys may have identical titles. Removing a panel releases its key for recreation.
+
+## Host operations
+
+The host-facing C++ interface is in `ui/ui_root.hpp`; panel management and request
+execution live in `ui/ui_root_panels.cpp` so they can be tested without starting
+the renderer or application.
+
+- `getPanelByKey(key)` performs an exact lookup. Its returned live object is for
+  host use; lookup locking does not make arbitrary panel mutation thread-safe.
+- `requestPanelList()` returns a future of copied, key-sorted `UIPanelInfo`
+  records: key, title, runtime ID, visibility, minimized/maximized state,
+  position, size, and Z-order.
+- `requestPanelOperation(key, operation)` supports `Inspect`, `Show`, `Hide`, and
+  `BringToFront`. It returns a future of `UIPanelOperationResult`, containing
+  success/error and a post-operation snapshot on success. Errors are `not_found`
+  or `invalid_operation`. Operation requests accept keys only, never titles.
+
+Requests made on the UI thread execute immediately. Requests from other
+threads go into the UI queue. Their futures complete when the UI thread
+processes the requests. Do not block the UI thread waiting for a queued future. A target removed before execution
+returns `not_found`; requests address the current instance at a key, rather than
+pinning the instance that existed when the request was submitted. Show sets
+visibility and brings the panel forward; it does not restore minimized state.
+Bring-to-front alone does not show a hidden panel. No operation synthesizes
+pointer clicks or alters the numeric input-routing identity.
+
+`update` runs `processPendingTasks()` on the UI thread to drain the queue.
+Calls from other threads are rejected. On shutdown, the host discards tasks
+still in the queue, and their futures report a broken promise. Requests require
+an active UI lifecycle. The host provides no background executor or timeout for
+these requests.
+
+Legacy `getPanel`, `setVisible`, `removePanel`, and `bringToFront` accept a key
+first or a unique current display title as a compatibility path. Ambiguous titles
+do not resolve. Legacy void mutation methods remain fire-and-forget; new callers
+needing completion should use the future-based interface.
+
+## Dynamic surfaces
+
+World Lab binds `ui.inspect`, `ui.show`, `ui.hide`, and `ui.bring_to_front` to
+visible `ui.panel` entities. It supplies the selected panel's stable key and
+runtime ID to the UI provider. `submitPanelRequest` checks that identity on the
+UI thread before applying the operation. A mismatch returns `stale_panel`.
+`GRIM_UI_CANCEL` and `ui.poll` with `cancel:true` release owned requests and
+cancel work that is still queued. See [World Lab actions](../world/live-world.md#navigation-and-inspection).
+
+`DynamicSurfacePanel` uses its existing `UISurfaceSpec::surface_id` as its panel
+key. The renderer bridge addresses it by key, so different or renamed titles
+do not break lookup. Create/update callbacks defer registry reads to the UI task
+queue to avoid querying the registry while its notification mutex is held.
+A dynamic panel starts with the visibility specified in its registration.
+Generic show and hide operations also update visibility in the surface registry.
+Registry events affect dynamic panels only. If a surface uses the same key as a
+host panel, the bridge logs the collision and declines to render the surface.
+The host panel stays attached and keeps its visibility.
+
+Surface creation/destruction remains owned by `UISurfaceRegistry`. The generic
+panel operation interface deliberately exposes neither creation nor destruction.
+Dynamic keys persist across restarts only if a caller saves/restores the surface
+definition; this foundation adds no surface persistence.
+
+## Plugin migration boundary
+
+The UI Plugin registers four panel verbs and the System-only `ui.poll` tool.
+Providers publish panel entities through the host. The retained panel list
+handler serves the internal UI service contract. For asynchronous callers, the
+provider returns an owned request ID. The Play dispatcher waits for completion.
+Requests belong to a plugin instance, are capped at 64 per instance, and are
+cancelled before execution if that instance unloads.
+
+The old `console`, `toggle_settings`, `ui.show_surface`, and `ui.hide_surface`
+registrations are removed; their handler logic remains for host compatibility.
+Surface creation/destruction handlers remain host-owned but unregistered. No OSINT migration is
+included. See [API completion/ownership semantics](../plugins/plugin-api.md#generic-ui-operations-v38)
+and [plugin build/deployment instructions](../../../plugins/README.md#ui-plugin).
+
+Focused validation with the installed toolchain:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_ui_input_foundation.ps1
+```
+
+`tests/ui_panel_operations_tests.cpp` exercises the real panel management,
+request queue, surface registry, and renderer bridge with native window/render
+effects stubbed. It covers identity, title changes/ambiguity, duplicate keys,
+recreation, queued completion, removed targets, dynamic lifecycle and host-key
+collisions. No GRIM executable, model server, training, or package installation
+is needed.
+
+Console now follows the native provider-owned path; its bootstrap factory and
+UI Plugin factory declaration have been removed. See [Console ownership](console.md#provider-ownership).
+
+Settings also follows the native provider-owned path. See [Settings ownership](settings.md).
+
+Storage follows the same native path and retains My Files and Devices. The plugin
+owns widgets, drafts and presentation caches; the host retains DeviceCommServer,
+its storage index, transfers and network lifecycle. UI-thread functions in
+`ui/storage_panel_services.*` return copied snapshots and execute explicit device
+operations without exposing a server pointer to the DLL. Network bootstrap binds
+the service before plugin initialization; teardown unbinds after all plugins retire.
+If a required service is missing, initialization fails and logs an error.
+Reload discards panel-local drafts but does not stop transfers or disconnect the hub.
+Malformed explicit hub ports produce visible validation errors without calling
+networking. The existing test command includes Storage DLL snapshot/action,
+ownership, replacement, missing-service, permission and unload-before-activation tests.
+
+DataHub follows the native path with all six existing tabs. See
+[DataHub provider ownership](../../../plugins/README.md#datahub-plugin) for host jobs,
+reload-safe persistence and validation. The provider owns no worker threads.

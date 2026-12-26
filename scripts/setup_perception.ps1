@@ -248,5 +248,5 @@ if ($AllGood) {
 }
 
 Write-Host ""
-Write-Host "Documentation: docs/PERCEPTION_SETUP.md" -ForegroundColor Gray
+Write-Host "Documentation: plugins/perception_plugin/README.md" -ForegroundColor Gray
 Write-Host ""

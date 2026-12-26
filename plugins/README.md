@@ -1,7 +1,7 @@
 # Native GRIM tool plugins
 
 Use this guide to build and deploy native providers and find their individual
-contracts. The current host uses [plugin ABI v29](../docs/PLUGIN_API.md).
+contracts. The current host uses [plugin ABI v29](../docs/reference/plugins/plugin-api.md).
 
 - [Build and deployment](#build-and-deployment)
 - [Terminal and editor](#terminal-provider)
@@ -13,7 +13,7 @@ contracts. The current host uses [plugin ABI v29](../docs/PLUGIN_API.md).
 
 Native UI plugins import host UI classes and must match the host compiler, CRT,
 and class ABI. API v15 uses this provider-owned panel model. See
-[native panels](../docs/PLUGIN_API.md#native-provider-panels).
+[native panels](../docs/reference/plugins/plugin-api.md#native-provider-panels).
 Windows standalone native UI builds require a matching
 `-DGRIM_HOST_IMPORT_LIBRARY=<path>`. Host-tree all-target builds link these
 plugins against `GRIM_EXPORT` after building the host. Focused native panel
@@ -32,12 +32,12 @@ API v3.13 adds guarded panel show and cancellation through the existing UI servi
 `ui.show` accepts optional `expected_runtime_id`; `ui.poll` accepts optional `cancel`.
 No table or registration layout changes. World Lab uses these to protect observed
 panel references and release interrupted requests. See
-[manual UI dispatch](../docs/WORLD_LAB.md#live-provider-resources).
+[manual UI dispatch](../docs/how-to/world/world-lab.md#live-provider-resources).
 
 Pair each provider library with a `<library-stem>.tools.json` sidecar.
 Set `TOOL_MANIFEST` on `grim_configure_plugin` to copy the manifest alongside
 the library in the build output and deployment folder. See
-[tool manifests](../docs/PLUGIN_API.md#tool-registration).
+[tool manifests](../docs/reference/plugins/plugin-api.md#tool-registration).
 
 Use installed dependencies. Standalone builds write to
 `.codex-build/plugins-standalone/plugins` by default. Set
@@ -80,7 +80,7 @@ plugin data, stop the host before copying `plugins/memory_plugin_data/` into
 `deployed_plugins/memory_plugin/`. The plugin opens its data beside the library.
 
 See the API reference for ownership, startup and shutdown, limits, and focused
-verification. [Plugin API](../docs/PLUGIN_API.md)
+verification. [Plugin API](../docs/reference/plugins/plugin-api.md)
 
 The deployment regression suite builds a small fixture for host and plugin
 dependencies without building GRIM. Run it with
@@ -216,7 +216,7 @@ and refreshes it on each tool invocation through the generic resource API.
 The provider uses its own detector and cache. If capture fails, it keeps the
 last successful snapshot and reports it as stale with an error. Reloading starts
 a fresh cache.
-See [System Information resources](../docs/SYSTEM_INFO_RESOURCES.md).
+See [System Information resources](../docs/reference/plugins/system-info-resources.md).
 
     cmake -S plugins/system_info_plugin -B .codex-build/system-info-plugin -G "Visual Studio 17 2022" -A x64 -DGRIM_DEPLOY_PLUGINS=OFF
     cmake --build .codex-build/system-info-plugin --config Release --target system_info_plugin --parallel 2
@@ -231,7 +231,7 @@ can be checked with `tests/run_system_info_native.ps1`.
 
 `memory_plugin` owns staging, storage, and persistence. The orchestrator reads
 copied hits through the System tool `memory.retrieve`. Pending and short-term
-records survive unload and reload. See [Manual memory](../docs/PLUGIN_API.md#manual-memory).
+records survive unload and reload. See [Manual memory](../docs/reference/plugins/plugin-api.md#manual-memory).
 
 Build the focused Schedule DLL fixture and run lifecycle checks with:
 
@@ -313,15 +313,15 @@ resource under Schedule for World Lab.
 No Calendar-specific host class, factory, or UI-plugin declaration remains.
 Saved records survive unload; overdue delivery resumes on the next provider poll.
 There is no host scheduling service or calendar factory.
-See [tool contract](../docs/SCHEDULING_TOOLS.md) and
-[ownership](../docs/SCHEDULING_SUBSYSTEM.md).
+See [tool contract](../docs/reference/plugins/scheduling-tools.md) and
+[ownership](../docs/explanation/plugins/scheduling-subsystem.md).
 
 ## Application discovery (API v3.18)
 
 The Application plugin publishes its catalog and registers resource verbs for
 refresh, inspect, and launch. It also registers `applications.open`, `applications.search`,
 and `applications.list` as value verbs.
-See [Application discovery](../docs/APPLICATION_DISCOVERY.md) for backend boundaries,
+See [Application discovery](../docs/reference/plugins/application-discovery.md) for backend boundaries,
 resource identities, guarded launch arguments, testing and platform limitations.
 
 ## Native panels
@@ -338,7 +338,7 @@ excluded from the host's reverse deployment dependencies to avoid a build cycle.
 
 No host-factory request creates Console. Removing Console Plugin removes its
 panel; notifications still trigger popup activity when the panel is absent.
-See [Console lifecycle](../docs/ui/CONSOLE.md#provider-ownership).
+See [Console lifecycle](../docs/reference/ui/console.md#provider-ownership).
 
 ### Settings plugin
 
@@ -363,7 +363,7 @@ all nine tabs. It imports shared host UI components and existing host model,
 configuration, resource, and dataset services. No agent tools are added. Its
 native build requires the matching host import library; it is excluded from
 reverse host deployment dependencies to avoid a build cycle. See
-[Training panel ownership and validation](../docs/ui/TRAINING_PANEL.md#model-workspace-provider-ownership).
+[Training panel ownership and validation](../docs/reference/ui/training-panel.md#model-workspace-provider-ownership).
 
 ### Storage plugin
 

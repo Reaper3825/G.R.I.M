@@ -177,8 +177,8 @@ Project-specific knowledge lives in [`resources/models/GRIM-text/GRIM/Docs/`](..
 | Removed subsystems — do not recreate | [Docs/DeletedCode.md](../resources/models/GRIM-text/GRIM/Docs/DeletedCode.md) |
 
 External references:
-- [docs/LOG_FILE_CONVENTION.md](../docs/LOG_FILE_CONVENTION.md) — verify which log file before making claims
-- [docs/PLATEAU_BUG_INVESTIGATION.md](../docs/PLATEAU_BUG_INVESTIGATION.md) — active training investigation notes
+- [docs/reference/model/log-file-convention.md](../docs/reference/model/log-file-convention.md) — verify which log file before making claims
+- [docs/development/investigations/plateau-bug-investigation.md](../docs/development/investigations/plateau-bug-investigation.md) — active training investigation notes
 
 When you discover new feature-level knowledge, add it to the appropriate `Docs/*.md` file (or create a new one and add an index row), **not** to this file. This file is for cross-cutting rules only.
 

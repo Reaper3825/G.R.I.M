@@ -1,13 +1,11 @@
-# OSINT provider — API v11
+# OSINT provider
 
-The provider owns seven tools classified as `Ignore`: `profile_person`,
-`sherlock_sweep`, `osint_report`, `osint_status`, `osint_clear_cache`,
-`osint_scan_secrets`, and `osint_show_secrets`. Command handlers, collectors,
-the report cache, asynchronous jobs, and Python bridges all live in the
-provider. The host reads copied tool results. Under the v11 permission model,
-OSINT stopped requesting UI permission and checked FILESYSTEM, NETWORK, and
-PROCESS before running a tool. The plugin ABI removed that permission bitmask
-in [v24](../../docs/PLUGIN_API.md#abi-changes-by-version).
+The provider owns seven tools classified as `Ignore`. The
+[manifest](osint_plugin.tools.json) defines their qualified IDs under
+`osint` and compatibility aliases. See the [tool reference](../../docs/reference/osint/tools.md)
+for arguments and behavior. Command handlers, collectors, the report cache,
+asynchronous jobs, and Python bridges live in the provider. The host reads
+copied tool results.
 
 At load, the provider records the absolute working directory as its root. It
 leaves Python stopped and does not create cache directories or contact websites.
@@ -17,8 +15,8 @@ nothing automatically. The bridge looks for a local Sherlock checkout under
 `<root>/osint/sherlock`. Keep the scripts in that provider layout when deploying
 the DLL.
 
-The cache in `<root>/cache/osint` survives unload, and its reports expire after
-24 hours. The provider serializes tool calls and storage access to avoid
+The cache in `<root>/cache/osint` survives unload, and its reports expire on lookup when their age in whole hours exceeds
+24. The provider serializes tool calls and storage access to avoid
 collisions with active jobs. Each scan uses a unique temporary file in the cache
 directory and removes it when it exits. Target names can contain up to 128 ASCII
 letters, digits, or the characters `_`, `-`, `.`, `@`, and `+`. The provider
@@ -35,9 +33,8 @@ for any synchronous tool calls to finish before invoking shutdown, so they can
 delay unload until they complete or reach their time limit. The Windows process
 path has tests. The POSIX path still needs platform validation.
 
-Before its November 17, 2026 removal, the retained question handler called
-`osint_report` and received copied text. The host findings panel calls
-`osint_show_secrets`, which returns this structured output:
+The host findings panel calls the provider through the registry ID
+`osint.show_secrets`, which returns this structured output:
 `{format:"grim-osint-findings",version:1,username,entries:[...]}`. Entries retain
 JSONL source metadata and findings filtered by the requested severity. Missing
 reports return the legacy message without structured output. The UI consumes

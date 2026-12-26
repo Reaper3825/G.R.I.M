@@ -142,7 +142,7 @@ Use `--monitor-index N` for a selected monitor.
 
 The former host `click_on` path used fresh active-window capture and these
 structured OCR/native-control bounds outside the primitive providers and
-background loop. See [retired targeting helpers](../../../docs/input/TOOLS.md#retired-targeting-helpers)
+background loop. See [retired targeting helpers](../../../docs/reference/input/tools.md#retired-targeting-helpers)
 for the current status of `click_on` and the retained helpers.
 
 The proposed semantic layer would combine overlapping OCR regions and native

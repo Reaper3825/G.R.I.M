@@ -219,8 +219,6 @@ venv_rl/*
 out/*
 osint/*
 osint/
-!docs/osint/
-!docs/osint/*.md
 venv_rl/
 out/build/
 out/build/
@@ -476,3 +474,9 @@ cache/geospatial/*.sqlite-wal
 !/plugins/*_plugin/*_plugin.tools.json
 
 /deployed_plugins/
+
+# Documentation topic directories can share names with ignored runtime folders.
+!/docs/**/plugins/
+!/docs/**/data/
+!/docs/**/osint/
+!/docs/**/*.md

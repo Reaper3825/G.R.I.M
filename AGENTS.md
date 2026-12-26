@@ -16,11 +16,18 @@ at that boundary and use its established interface from callers. Consult the
 [subsystem ownership index](docs/README.md#subsystem-ownership) and flag any
 conflict between the documented contract and the current code.
 
+## Documentation
+
+Use [the documentation index](docs/README.md) to locate the relevant Diátaxis
+type and subsystem. Place tutorials, how-to guides, reference, and explanation
+under their corresponding directories. Development records belong under
+`docs/development/`. Maintain provider-specific READMEs with their source.
+
 ## Retired agent tools
 
 - `reload_nlp`, `clear_context`, `grim_ai`, `test_intent`, `test_nlp`, `nlp_stats`, `nlp_learn`, `nlp_save`, `settings`, `question`, and `ai_backend` are retired from agent tool registration. Do not re-register them, migrate them into tool plugins, or advertise them as available agent tools unless the user explicitly requests their reintroduction.
 - Preserve their underlying handler logic and host services for potential host/developer use. Retirement of these tool registrations does not authorize deleting conversation handling, model routing, grammar support, or session administration.
-- Read [retained-handler documentation](docs/RETIRED_AGENT_TOOLS.md) before changing or reusing these handlers. Keep that document current when their behavior or retention purpose changes.
+- Read [retained-handler documentation](docs/reference/plugins/retired-agent-tools.md) before changing or reusing these handlers. Keep that document current when their behavior or retention purpose changes.
 - Input tools and native device execution are owned by `plugins/input_plugin` through API v11, independently of perception. Do not restore host input forwarding. Perception implementations, devices, workers, models, caches, and observation resources belong exclusively to `plugins/perception_plugin`. Do not restore host perception globals, legacy forwarding services, context-manager connections, or duplicate tool registrations. `click_on` and the old perception command names are retired; preserve the underlying capture/OCR/native-control/detection primitives. Generic panel operations are supplied by `ui_plugin`; fixed UI surface creation/destruction and OSINT remain separate scopes. The retired AI/NLP/settings wrappers are not pending migrations.
 
 - OSINT commands, collectors, jobs, cache and Python bridge execution are owned exclusively by `plugins/osint_plugin`. Host consumers use copied tool results; do not restore host collector implementations or cache-file coupling.
@@ -37,8 +44,8 @@ conflict between the documented contract and the current code.
 
 ## Reasoning data contract
 
-- Before creating, transforming, or reviewing GRIM ConceptBlock reasoning examples, read `docs/GRIM_REASONING_DATA_CONTRACT.md`.
-- Changes to `DataCollection/concept_block.fbs`, `DataCollection/concept_block.hpp`, `DataCollection/concept_block_canonical.hpp`, ConceptBlock/Goal span projection, or concept supervision policy must update `docs/GRIM_REASONING_DATA_CONTRACT.md` when they affect the documented contract.
+- Before creating, transforming, or reviewing GRIM ConceptBlock reasoning examples, read `docs/reference/data/grim-reasoning-data-contract.md`.
+- Changes to `DataCollection/concept_block.fbs`, `DataCollection/concept_block.hpp`, `DataCollection/concept_block_canonical.hpp`, ConceptBlock/Goal span projection, or concept supervision policy must update `docs/reference/data/grim-reasoning-data-contract.md` when they affect the documented contract.
 
 ## Removed collapse interventions
 

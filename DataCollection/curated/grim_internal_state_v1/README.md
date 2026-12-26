@@ -57,4 +57,4 @@ regeneration instructions. Native recurrent training ingestion remains pending.
 
 These checked-in snapshots were produced by the former authored TextWorld
 replay pipeline. The generator and replay checks have been retired. Current
-environment interaction uses [Live World](../../../docs/LIVE_WORLD.md).
+environment interaction uses [Live World](../../../docs/reference/world/live-world.md).

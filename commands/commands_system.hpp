@@ -1,6 +1,6 @@
 #pragma once
 // Retained host/legacy handlers, not registered agent tools.
-// Behavior and possible future uses: docs/RETIRED_AGENT_TOOLS.md.
+// Behavior and possible future uses: docs/reference/plugins/retired-agent-tools.md.
 #include <string>
 #include "commands_core.hpp"
 

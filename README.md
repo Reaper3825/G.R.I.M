@@ -474,6 +474,8 @@ Bridges include: Coqui XTTS (TTS with voice cloning), Mistral via Ollama (intent
 
 ## Project Structure
 
+Browse the [documentation index](docs/README.md) by learning goal or subsystem.
+
 ```
 G.R.I.M/
 ├── ai/                     # AI backend, intent gate, task planner, RL reward, server managers
@@ -522,7 +524,7 @@ G.R.I.M/
 │
 ├── external/               # Vendored deps: bgfx, flash-attention, Porcupine, Whisper.cpp, vcpkg
 ├── cmake/                  # Build system modules (Options, Sources, Config, Dependencies, Resources)
-├── docs/                   # 70+ architecture docs, debugging guides, decision records
+├── docs/                   # Tutorials, how-to guides, reference, explanation, development records
 ├── scripts/                # Training and deployment automation
 ├── data/                   # Training and validation datasets
 │
@@ -579,7 +581,7 @@ G.R.I.M/
 | **Porcupine** | Offline wake word detection |
 | **flash-attention** | Reference kernels for Flash Attention v2 |
 | **vcpkg** | C++ package manager |
-| **TextWorld** | Optional text-game environment; pinned source submodule, isolated Docker runtime ([setup](docs/TEXTWORLD_SETUP.md)) |
+| **TextWorld** | Optional text-game environment; pinned source submodule, isolated Docker runtime ([setup](docs/how-to/build/textworld-setup.md)) |
 
 ### Python Bridges (in `resources/python/`)
 
@@ -591,7 +593,7 @@ G.R.I.M/
 The standalone [intent bridge script](resources/python/mistral_bridge.py) and
 [PPO bridge script](resources/python/rl_bridge.py) remain on disk, but their
 disconnected host adapters were removed. GRIM no longer starts the PPO bridge
-at bootstrap. See [host cleanup boundaries](docs/RETIRED_AGENT_TOOLS.md#removed-disconnected-host-paths).
+at bootstrap. See [host cleanup boundaries](docs/reference/plugins/retired-agent-tools.md#removed-disconnected-host-paths).
 
 ---
 

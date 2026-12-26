@@ -15,9 +15,9 @@ same core-plus-tab layout as DataHub.
 - **Observatory** — inspect the loaded model through the same public bridge.
 - **World Lab** — author rooms, nested objects, passages, and player starts.
   The editor supports undo, redo, and recovery. Open **Live** for provider
-  commands and Goal attempts. See [World Lab](../docs/WORLD_LAB.md).
+  commands and Goal attempts. See [World Lab](../docs/how-to/world/world-lab.md).
 - **Assets** — create, edit, save, and insert independent room/object templates.
-  See the [feature reference](../docs/WORLD_LAB_REFERENCE.md).
+  See the [feature reference](../docs/reference/world/world-lab-reference.md).
 - **Tools** — browse registered tools and inspect their metadata without execution.
 
 ## Registered tools viewer
@@ -66,7 +66,7 @@ API v3.9; live capture, targeting, and mouse/keyboard services remain in the hos
 
 The eleven legacy AI/NLP/settings command wrappers are no longer registered
 agent tools. Their implementations remain in the host source; see
-[retained handlers and rationale](../docs/RETIRED_AGENT_TOOLS.md).
+[retained handlers and rationale](../docs/reference/plugins/retired-agent-tools.md).
 
 Generic panel discovery/inspection/visibility operations now come from the
 **UI Plugin** through API v3.8, with explicit request IDs and `ui.poll` completion.
@@ -75,7 +75,7 @@ by these stable-key operations. Surface create/destroy and OSINT remain in the h
 
 Application panels now have stable keys and a host foundation for generic
 discovery, inspection, visibility, and bring-to-front operations. See
-[UI panel operations](../docs/ui/PANEL_OPERATIONS.md) for the keys, completion
+[UI panel operations](../docs/reference/ui/panel-operations.md) for the keys, completion
 semantics, and remaining plugin migration boundary.
 
 ## Tokenizer diagnostics
