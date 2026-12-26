@@ -1,8 +1,6 @@
 # Rendering and Theme
 
-This guide describes the overlay renderer, its shared theme, and how it draws
-panels. Use the implementation to verify details from the older glass,
-renderer, and styling guides.
+The overlay renderer draws panel surfaces and controls using a shared theme. Its modules share frame and cache ownership while widget interaction follows the input router.
 
 ## Module ownership
 
@@ -65,24 +63,8 @@ available.
 
 ## Authoring rules
 
-- Keep drawing in drawing methods and widget interaction state in widgets.
-- Use theme tokens/helpers; do not duplicate hover-state arrays in Settings.
-- Keep input clipping/hit testing aligned with displayed geometry.
-- Preserve renderer clip-stack and frame ownership when adding drawing helpers.
-- Do not couple `popup_ui`'s native 3D lifecycle to overlay styling changes.
-- Generic panel visibility/discovery comes through
-  [panel operations](../../reference/ui/panel-operations.md), not renderer draw commands.
-- Use [widget/input/layout contracts](widgets-input-layout.md) for callback
-  lifetime, pointer capture, scrolling, and coordinate transforms.
+See [Authoring rules](../../how-to/ui/extend-overlay-widgets.md#authoring-rules).
 
 ## Future design work
 
-The old polish proposal listed tooltips, keyboard navigation, smooth transitions,
-accessibility contrast targets, and advanced theming. Those are design topics,
-not verified universal features or fixed 150-ms/60-FPS contracts. Reconsider
-them here against actual widget behavior before adopting a requirement.
-
-Earlier estimates for half-resolution blur and dirty-cache updates came from a
-proposal. Measuring the current desktop capture and Gaussian blur requires a
-named configuration and an authorized native UI test. Use measured results for
-performance or visual quality claims. No runtime test or build was performed for this consolidation.
+See [Future design work](../../development/history/ui/overlay-rendering-history.md#future-design-work).

@@ -1,4 +1,4 @@
-# Fun-CosyVoice 3 local provider
+# Provision and configure local Fun-CosyVoice 3
 
 GRIM's CosyVoice provider runs as a persistent local Python process. It does
 not download code, models, or packages during `grim.exe` startup.
@@ -28,10 +28,10 @@ paths resolve from the GRIM repository root. `reference_audio` may be used by
 itself for cross-lingual cloning. When `reference_text` contains an exact
 transcript of the reference clip, the bridge uses zero-shot cloning instead.
 
-The active configuration uses `cosyvoice` for `voice.engine` and its neural
-entries in `voice.rules`. Missing local dependencies are treated as provider
-initialization errors and never trigger an automatic download or Coqui
-fallback.
+Set `voice.engine` to `cosyvoice` in the configuration passed to
+`voice.configure`. Supply the desired nested `voice.cosyvoice` object and an
+existing absolute root. The host configuration provides example values; the
+provider requires explicit configuration. Missing dependencies cause initialization errors.
 
 Text-normalization FSTs are provisioned under `resources/models/wetext` and
 injected into the bridge directly. Normal GRIM startup therefore does not call
@@ -55,3 +55,10 @@ The downloaded model's `spk2info.pt` is not modified.
 The bridge protocol uses newline-delimited JSON on standard input/output.
 Diagnostics are written only to standard error so they cannot corrupt protocol
 responses.
+
+## Verify the provider
+
+1. Invoke `voice.configure` with the prepared configuration.
+2. Invoke `voice.tts.start` and inspect the result.
+3. Request `voice.synthesize` with a short text and inspect its returned audio path.
+4. Invoke `voice.stop` after verification. See the [voice provider tools](../../../plugins/voice_plugin/README.md#tools).

@@ -26,6 +26,12 @@ and operating procedures.
 ## History
 
 - [GRIM-text development history](history/model/README.md)
+- [Configuration consolidation](history/model/configuration-consolidation.md)
+- [Historical log attribution notes](history/model/log-attribution-notes.md)
+- [Plugin ABI migrations](history/plugins/plugin-abi-migrations.md)
+- [Retired handler migrations](history/plugins/retired-handler-migrations.md)
+- [Overlay and popup development history](history/ui/overlay-rendering-history.md)
+- [Legacy ConceptBlock curation](history/data/legacy-concept-block-curation.md)
 - [Arithmetic dataset revision](history/data/single-step-arithmetic-tool-v1.md)
 - [Original physical perception architecture](history/perception/physical-perception-subsystem.md)
 - [Stage 1 physical environment](history/perception/stage1-physical-environment.md)

@@ -1,14 +1,12 @@
-# GRIM Configuration System Documentation
+# GRIM configuration reference
 
-## Overview
-
-The GRIM project uses a three-tier configuration system:
+The GRIM configuration system defines three ownership layers.
 
 1. **Compile-time constants and typed runtime handoff** - `HyperParameters_GPU.hpp`
 2. **Runtime configuration** - `ai_config.json`
 3. **Raw configuration loader** - `ai_config_paths.hpp`
 
-## File Organization
+## Configuration files
 
 ### 1. HyperParameters_GPU.hpp
 **Location:** `resources/models/GRIM-text/Shared/HyperParameters/`
@@ -28,7 +26,7 @@ The GRIM project uses a three-tier configuration system:
 **Rule:** ALL compile-time constants must be defined here. Other files include this header and use its constants.
 
 ### 2. ai_config.json
-**Location:** `d:\G.R.I.M\ai_config.json`
+**Location:** `ai_config.json` in the repository root
 
 **Purpose:** Runtime configuration that can be changed without recompilation
 
@@ -93,7 +91,7 @@ when `latest` finds no checkpoint. SFT, DPO, and RLHF require a usable checkpoin
 An explicitly named missing checkpoint always fails, including during PT.
 
 ### 3. ai_config_paths.hpp
-**Location:** `d:\G.R.I.M\control\ai_config_paths.hpp`
+**Location:** `control/ai_config_paths.hpp`
 
 **Purpose:** Raw C++ snapshot loader for `ai_config.json`
 
@@ -106,7 +104,7 @@ An explicitly named missing checkpoint always fails, including during PT.
 
 **Rule:** `ai_config_paths.hpp` is the raw authored-config layer only. It must not own runtime policy defaults or formula-derived values.
 
-## Configuration Flow
+## Configuration flow
 
 ```
 Compile Time:
@@ -164,140 +162,11 @@ float rms = std::sqrt(variance + EPSILON_RMSNORM);
 
 ## Adding New Configuration Values
 
-### For Compile-Time Constants (CUDA, Math, etc.):
-
-1. Add to `HyperParameters_GPU.hpp`:
-   ```cpp
-   namespace GRIM::HyperParameters {
-       constexpr float MY_NEW_CONSTANT = 0.5f;
-   }
-   ```
-
-2. Use in code:
-   ```cpp
-   #include "HyperParameters/HyperParameters_GPU.hpp"
-   float value = GRIM::HyperParameters::MY_NEW_CONSTANT;
-   ```
-
-### For Runtime Configuration:
-
-1. Add the authored leaf to `ai_config.json` under `training.config`:
-  ```json
-  {
-    "training": {
-     "config": {
-      "my_new_feature": false
-     }
-    }
-  }
-  ```
-
-2. Add the typed owner field to `TrainingHyperparameters` in `HyperParameters_GPU.hpp`:
-   ```cpp
-  bool my_new_feature = false;
-   ```
-
-3. Read the authored value in `loadTrainingHyperparameters()`:
-   ```cpp
-  assign(params.my_new_feature, "my_new_feature");
-  ```
-
-4. Use typed config after the HyperParameters handoff:
-   ```cpp
-  auto snapshot = GRIM::Config::loadAiConfigSnapshot();
-  TrainingHyperparameters hp;
-  GRIM::HyperParameters::loadTrainingHyperparameters(snapshot, hp);
-  if (hp.my_new_feature) {
-     // ...
-  }
-   ```
-
-## Common Pitfalls
-
-### ❌ Wrong: Hardcoding values in training code
-```cpp
-const int block_size = 256;  // BAD: Should use HyperParameters
-```
-
-### ✅ Correct: Using centralized constant
-```cpp
-const int block_size = GRIM::HyperParameters::CUDA_BLOCK_SIZE_STANDARD;
-```
-
-### ❌ Wrong: Mismatched defaults
-```cpp
-// HyperParameters_GPU.hpp
-constexpr float DEFAULT_LOSS_FOCAL_GAMMA = 2.0f;
-
-// ai_config.json / HyperParameters typed load
-// Missing or mismatched authored value fails loud during load/validation.
-```
-
-### ✅ Correct: Matching defaults
-```cpp
-// HyperParameters_GPU.hpp
-constexpr float DEFAULT_LOSS_FOCAL_GAMMA = 2.0f;
-
-// Pure formulas stay in HyperParameters; runtime policy is authored once in ai_config.json.
-```
-
-### ❌ Wrong: Duplicate configuration sections
-```json
-{
-  "prediction_comparison": {...},  // Root level
-  "training": {
-    "config": {
-      "prediction_comparison": {...}  // DUPLICATE!
-    }
-  }
-}
-```
-
-### ✅ Correct: Single source per configuration
-```json
-{
-  "training": {
-    "config": {
-      "prediction_comparison": {...}  // Only here
-    }
-  }
-}
-```
-
-## Troubleshooting
-
-### "Value not loading from JSON"
-1. Check JSON syntax is valid (use JSON validator)
-2. Verify key name matches exactly in the `loadTrainingHyperparameters()` assignment
-3. Ensure struct field type matches JSON value type
-4. Check `loadAiConfigSnapshot()` loaded the canonical document
-
-### "Compile error: undefined constant"
-1. Verify `#include "HyperParameters/HyperParameters_GPU.hpp"` present
-2. Check constant is in correct namespace: `GRIM::HyperParameters::CONSTANT_NAME`
-3. For CUDA files: Ensure include path configured in CMakeLists.txt
-
-### "Training uses wrong config value"
-1. Verify the authored JSON key is present and spelled correctly
-2. Check `loadTrainingHyperparameters()` requires the field at the correct path
-3. Look for typos in `HyperParameters_GPU.hpp` assignments or grouped view slicing
+See [Adding New Configuration Values](../../how-to/configuration/add-configuration-values.md#adding-new-configuration-values).
 
 ## Recent Changes (Dec 2024)
 
-### Consolidation Updates
-- **Removed duplicates:** `prediction_comparison`, `attention_diagnostics` now only in `training.config`
-- **Removed defaults:** Authored runtime fields must be present in `ai_config.json`; pure formulas are derived in `HyperParameters_GPU.hpp`
-- **Collapsed raw config:** `ai_config_paths.hpp` now returns only `AiConfigSnapshot::{config_path, document}`; typed parsing moved to `HyperParameters_GPU.hpp`
-- **Organized constants:** All hyperparameters now follow Rule 20 (single source of truth)
-
-### Derived Constants
-Made 13 constants explicitly derived from base values in `HyperParameters_GPU.hpp`:
-- Block sizes: `CUDA_QUANTIZATION_THREADS`, `CUDA_REDUCTION_MAX_BLOCKS` from `CUDA_BLOCK_SIZE_STANDARD`
-- Tile dimensions: `CUDA_TILE_DIM_TRANSPOSE` from `CUDA_WARP_SIZE`
-- Static tokenizer workspace: `UNIGRAM_MAX_SEQUENCE_LENGTH` documents implementation capacity, not model sequence policy
-- Model arch: runtime `d_ff` is derived from authored `d_model * D_FF_MULTIPLIER` in `HyperParameters_GPU.hpp`
-- Flash Attention: Block sizes from `CUDA_WARP_SIZE` and `CUDA_BLOCK_SIZE_STANDARD`
-- Tokenizer: `ATOM_TOKEN_START`, `ATOM_TOKEN_END` from `BYTE_TOKEN_END` and derived formulas
+See [Recent Changes (Dec 2024)](../../development/history/model/configuration-consolidation.md#recent-changes-dec-2024).
 
 ## Related Documentation
 

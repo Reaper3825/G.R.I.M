@@ -1,27 +1,21 @@
 # Native Observatory
 
-Open **Model + Training Hub → Observatory**. Select a model from the **Model
-store** menu. The menu uses `paths.grim_text.model_store` from the runtime AI
-configuration, resolving relative paths against the GRIM root just like Model
-Config. The menu lists directories that contain `model.grimcfg`. Selecting a
-model loads that file and clears the previous capture. The list refreshes when
-you open the tab or select **Refresh store**. After recompiling a model, choose
-**Reload model** to reread its file. If the store is empty, compile a model in
-Model Config.
+Observatory reads model architecture from `model.grimcfg` in the selected
+model-store directory and displays native or flat inspection views. The
+**Model store** menu uses `paths.grim_text.model_store`, resolving relative paths
+against the GRIM root. Selecting a model clears the current in-memory capture.
+The menu refreshes when opened or when **Refresh store** is selected.
 
 The config reader verifies the artifact and reads the architecture for the
 layer count, width, attention head counts, and sequence limit. The view reads
 the file in a background job and applies the result on the UI thread.
 
-Choose **Synthetic preview** to exercise the controls without running a model.
-This uses the configured number of layers with an explicitly labeled six-token
-toy vocabulary and fabricated probabilities. It is not a Jacobian calculation
-or a capture from the checkpoint. **Run inspection** saves the complete validated
-response to `observatory_capture.json` beside the selected model's `model.grimcfg`.
-When you select a model, the view creates a `capture_pending` placeholder if no
-capture file exists. **Load capture** reads the file from the selected model
-directory and prompts you to run an inspection if the file is pending. The view
-has no manual path field.
+The **Synthetic preview** control displays fabricated probabilities for a
+six-token vocabulary at the configured layer count. **Run inspection** saves a
+validated response in `observatory_capture.json` beside the model configuration.
+When the directory has no capture, selection creates a `capture_pending`
+placeholder. **Load capture** reads that selected directory and reports pending
+captures. The view has no manual path field.
 
 Selecting a model preserves an existing file. A successful inspection writes a
 complete temporary file before replacing the saved capture. If saving fails,
@@ -30,12 +24,7 @@ previews leave saved captures alone. The recorded capture mode and attention
 visibility describe how the report was produced. Changing either setting does
 not reinterpret a saved report.
 
-The panel reports HTTP errors before it tries to parse a response as capture
-JSON. If it reports HTTP 404, the running bridge or worker lacks the inspection
-endpoint. Rebuild and restart those components with the current endpoint code.
-If the worker is unavailable, load the model through the model loader. The view
-reports empty or malformed HTTP 200 responses as server errors, separately from
-errors opening a saved capture.
+For setup and error recovery, see [Inspect a model in Observatory](../../how-to/ui/inspect-model.md).
 
 ## Views and controls
 
@@ -94,9 +83,8 @@ The loaded `.grimcfg` summary remains above both views.
 
 ## Selected hidden-state Jacobian row
 
-Enter a prompt, set **Target pos** (`-1`: last real input position), set
-**Output dim** (zero-based; defaults to `0`), and choose **Jacobian row**.
-This computes one final post-encoder-block hidden dimension with respect to
+The **Jacobian row** capture accepts a prompt, **Target pos** (`-1` selects the last real input position), and **Output dim** (zero-based, default `0`).
+The request computes one final post-encoder-block hidden dimension with respect to
 every source hidden dimension, token position and encoder layer:
 
 `J[layer, source_position][out, in] = d h_final[target_position, out] / d h_layer[source_position, in]`.

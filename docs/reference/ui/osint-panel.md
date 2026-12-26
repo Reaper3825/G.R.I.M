@@ -67,11 +67,7 @@ Hover over a row to highlight it. Click it to open the detail panel.
 
 ## Example workflow
 
-Request discovery and wait for completion before requesting sensitive scanning.
-See the [OSINT tool workflow](../osint/tools.md#authorized-workflow).
-When the retained panel is opened by host code, filter the loaded results and
-select a row to inspect its details. Request `osint.show_secrets myusername
---severity critical` for the corresponding text output.
+See [Review findings](../../how-to/osint/self-audit.md#review-the-result) for the workflow.
 
 ## UI layout
 
@@ -153,14 +149,6 @@ The retained panel supports:
 - Non-technical users
 - Presentations/demos
 
-## Tips
-
-1. Select **CRITICAL** to review the highest-severity findings first.
-2. Drag the corner to show more rows or columns.
-3. Use the console when you need a text copy of a finding.
-4. Review each username’s scan separately.
-5. Review and redact sensitive values before sharing findings.
-
 ## Commands summary
 
 | Command | Purpose |
@@ -183,11 +171,3 @@ The table shortens matches and surrounding text. For example, it may show
 view still shows the full finding.
 
 The provider owns the log described in [scanner storage and privacy](../osint/scanner.md#storage-and-privacy).
-
-## Use cases
-
-1. **Security Audit** - Quick visual check for leaks
-2. **Reports** - Review and redact findings before sharing
-3. **Incident Response** - Rapid triage of exposed data
-4. **Training** - Teach users about data exposure
-5. **Monitoring** - Regular scans with visual tracking

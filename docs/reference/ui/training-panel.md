@@ -2,7 +2,7 @@
 
 The Training panel checks the tokenizer bridge and runs the model config
 compiler. It does not start or monitor local training through the old control
-API. The source was reviewed on November 15, 2026.
+API.
 
 ## Current source: connected UI
 
@@ -67,10 +67,8 @@ apply to the current panel.
 
 ## Verification boundary
 
-The source review checked the requests, URL configuration, route handlers, and
-config compiler call sites. The review did not run the server or trainer, train
-over SSH, check whether the status file was up to date, or test the legacy
-server against the current trainer.
+The panel connection indicator reports public bridge liveness. Training status
+and legacy server compatibility require independent runtime verification.
 
 ## Model Workspace provider ownership
 

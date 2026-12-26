@@ -5,7 +5,7 @@ construction, command handling, and cleanup. During initialization it captures
 once and exposes copied resources through `grim_plugin_read_resources`. The
 host reads the initial snapshot and commits it with the provider and its tools. No host
 hardware service or per-plugin hardware state remains in `plugin_api_impl`.
-The provider declares SYSTEM permission and supplies resources of kind
+The provider supplies resources of kind
 `system_info.snapshot`:
 
 | Resource ID | Component | Data |
@@ -51,7 +51,7 @@ changes. Replacement and unload retire the provider's whole batch; an old
 generation cannot republish into a replacement. No plugin callbacks or C++
 records cross the ABI.
 
-The retained capture handler refreshes all hardware objects atomically. The provider captures hardware during initialization.
+The capture handler refreshes all hardware objects atomically; initialization performs the first capture.
 The plugin serializes captures and owns last-good state. Detection failure during
 initialization publishes the fixed objects with explicit unavailable state; a
 failed initial resource read rejects the candidate. A failed command refresh

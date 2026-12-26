@@ -22,6 +22,12 @@ Add implementation details to the guide for the feature they describe.
 | [Training panel](../reference/ui/training-panel.md) | Tokenizer and config compiler integration, plus the limits of the legacy control API |
 | [OSINT panel](../reference/ui/osint-panel.md) | OSINT-specific result presentation |
 
+## How-to guides
+
+- [Troubleshoot overlay input and rendering](../how-to/ui/troubleshoot-overlay.md)
+- [Extend overlay widgets and canvases](../how-to/ui/extend-overlay-widgets.md)
+- [Inspect a model in Observatory](../how-to/ui/inspect-model.md)
+
 ## Design history
 
 - [Popup 3D design](../development/plans/ui/popup-3d.md)

@@ -86,7 +86,7 @@ registers its own.
 
 ### Approved provider mapping
 
-The migration preserves the seven existing root panels and their tab composition.
+The seven root panels and their tab composition have the following owners.
 Schedule owns Calendar; Console Plugin owns Console; Settings Plugin owns Settings;
 Model Workspace owns Training Control; Storage Plugin owns Shared Storage; DataHub
 Plugin owns DataHub. GeoSpatial Plugin owns GeoSpatial.
@@ -94,16 +94,16 @@ Plugin owns DataHub. GeoSpatial Plugin owns GeoSpatial.
 | Panel key | Owning provider |
 |---|---|
 | `calendar` | Schedule |
-| `console` | Console Plugin (migrated) |
-| `settings` | Settings Plugin (migrated) |
-| `training_control` | Model Workspace Plugin (migrated) |
-| `data_hub` | DataHub Plugin (migrated) |
-| `storage` | Storage Plugin (migrated) |
+| `console` | Console Plugin |
+| `settings` | Settings Plugin |
+| `training_control` | Model Workspace Plugin |
+| `data_hub` | DataHub Plugin |
+| `storage` | Storage Plugin |
 | `geospatial` | GeoSpatial Plugin |
 
 Model Workspace retains Home, Knowledge Gaps, Tool Gaps, Model Config, Tokenizer,
 Observatory, World Lab, Assets, and Tools in the existing Training Control panel.
-World Lab does not become a separate provider or root panel in this migration.
+World Lab is a tab within Model Workspace.
 DataHub also retains its existing tabs. Owning a composed panel does not transfer
 the domain services it consumes to that provider.
 
@@ -235,8 +235,7 @@ cancelled before execution if that instance unloads.
 
 The old `console`, `toggle_settings`, `ui.show_surface`, and `ui.hide_surface`
 registrations are removed; their handler logic remains for host compatibility.
-Surface creation/destruction handlers remain host-owned but unregistered. No OSINT migration is
-included. See [API completion/ownership semantics](../plugins/plugin-api.md#generic-ui-operations-v38)
+Surface creation and destruction handlers remain host-owned and unregistered. OSINT findings use a separate host panel. See [API completion/ownership semantics](../plugins/plugin-api.md#generic-ui-operations-v38)
 and [plugin build/deployment instructions](../../../plugins/README.md#ui-plugin).
 
 Focused validation with the installed toolchain:
@@ -252,8 +251,7 @@ recreation, queued completion, removed targets, dynamic lifecycle and host-key
 collisions. No GRIM executable, model server, training, or package installation
 is needed.
 
-Console now follows the native provider-owned path; its bootstrap factory and
-UI Plugin factory declaration have been removed. See [Console ownership](console.md#provider-ownership).
+Console follows the native provider-owned path. See [Console ownership](console.md#provider-ownership).
 
 Settings also follows the native provider-owned path. See [Settings ownership](settings.md).
 

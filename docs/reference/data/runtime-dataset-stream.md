@@ -82,8 +82,7 @@ commits final writes through the same writer lock. It publishes a refreshed
 catalog immediately after writing. A mismatched output destination is rejected.
 Pipeline shutdown requests stop and joins its worker before runtime teardown;
 closing DataHub does not stop it. UI search/preview/download presentation and its
-download queue remain in DataHub; this change does not introduce a headless
-download-queue API.
+download queue remain in DataHub. The service exposes no headless download-queue API.
 
 For maintenance, write a complete replacement file and atomically replace the
 destination, using one external writer. In-process catalog and pipeline writes

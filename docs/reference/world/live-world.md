@@ -38,21 +38,19 @@ assignment can supply its own profile. See [terminal image setup](../../how-to/b
 
 ## Start with a course Goal
 
-Choose a course and Goal, then select **Start Goal**. The session returns to
-System Hub with a fresh attempt. The briefing starts with the ConceptBlock prompt
-and lists the Goal target, success criteria, and constraints. Use `look` at the
-hub to read it again. In Sandbox mode the attempt uses the assigned profile
-when available and the configured profile otherwise.
+Starting a Goal returns the session to System Hub with a fresh attempt. The
+briefing contains the ConceptBlock prompt, Goal target, success criteria, and
+constraints. Sandbox uses the assigned profile when available and the configured
+profile otherwise. The hub's `look` command repeats the briefing.
 
 ## Run a Goal with Qwen
 
-With Ollama serving locally, select **Sandbox mode**, choose a Goal, and select
-**Run Qwen**. Qwen drives the same host-owned Live world and staged Sandbox
-used by manual commands. It can continue an open attempt for the selected Goal.
-Starting a fresh attempt or changing the execution mode resets the room,
-action history, and Sandbox copy.
-Without a selected course, the demo inspects a working directory and returns to
-System Hub.
+Qwen uses the same host-managed Live session and staged Sandbox as manual
+commands. A selected Goal can continue an open attempt. Starting a new attempt
+or changing modes resets the location, history, and Sandbox copy. Without a
+course, the demo inspects a working directory and returns to System Hub.
+
+See [Run a Live World Goal](../../how-to/world/run-a-live-goal.md) for the procedure.
 
 Qwen replies with one plain-text world command while pursuing the Goal. When
 the observed results show the Goal is complete, Qwen starts its reply with
@@ -131,6 +129,48 @@ or is removed. The session retains the recorded inspection in its history.
 
 The first opening exports the fixed room list for offline navigation authoring.
 See [Live-world navigation](live-world-navigation.md) for its format.
+
+## Live provider resources
+
+Live provider cards automatically separate using their rendered width and full
+content height, leaving a 36-world-pixel gap. The hub stays fixed while provider
+cards move apart. Adding/removing providers or contents recomputes spacing;
+state-only updates retain positions. Reflow is immediate, with the viewer's
+existing automatic fit. Authored-world positions remain manually controlled.
+
+The live canvas and side viewer share a `UISplitPane`. Drag the divider to resize
+their widths; right-click it to restore the default split. Custom widths remain
+when leaving and returning to the live view. Use Fit to reframe the map after resizing.
+The bottom resource viewer uses a second, vertical `UISplitPane`: drag its divider
+up or down to adjust its height, or right-click to restore the default height.
+
+The live viewer reads panel resources from their owning providers. Panel
+references use the `panel:` prefix, such as `panel:calendar`. Hidden panels
+remain discoverable. Enter the owning provider's room and use
+`examine panel:calendar by id` to see its current state and available panel
+verbs.
+
+Resource revisions and room observations update as the actual panel changes.
+Mouse changes are sampled each UI frame and may reach the live view on its next
+update. Unloading the provider removes its resources. Reloading preserves the
+stable reference with a new runtime ID.
+
+### Live inventory tool catalog
+Use `inventory` in any Live room to display the Tool Catalog and its active
+world verbs across providers. Use `examine <tool_id>` to read a verb contract.
+The catalog follows registry updates. Known eligible tools can be invoked
+directly. Live uses the same host session for typed commands and Qwen
+submissions. The current room's action suggestions describe navigation and
+visible resources.
+
+### Application provider resources
+
+API v3.18 lets the Application plugin opt into native application discovery.
+Its discovered applications appear as resources in its provider room after commit;
+`applications.refresh` updates them and provider unload removes them. The carried
+tool catalog exposes the application refresh, inspect, and launch verbs. Live
+dispatches them against visible entities in the Application room.
+See [Application discovery](../plugins/application-discovery.md) for architecture and coverage.
 
 ## Validation
 

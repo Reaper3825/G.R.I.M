@@ -14,17 +14,7 @@ only `found` entries into site → `{url, status:"Claimed", http_status}` input,
 runs the Python scanner synchronously, and returns its JSONL path.
 The tool does not expose browser/timeout flags.
 
-Authorized workflow:
-
-```text
-sherlock myusername
-osint.scan_secrets myusername
-osint.show_secrets myusername --severity critical
-```
-
-Wait for discovery if using an async tool. A cache miss can trigger another scan.
-Review [tools/cache](tools.md#reports-and-cache) and
-[prerequisites](../../how-to/osint/setup.md#prerequisites) first.
+See [Run an authorized self-audit](../../how-to/osint/self-audit.md) for the procedure.
 
 ### Standalone input and options
 
@@ -35,12 +25,7 @@ objects. The cache wrapper `cache\osint\<username>.json` is **not** that format.
 Use a reviewed compatible file or the raw JSON exported by `osint.report`;
 there is no guaranteed persistent `cache\osint\sherlock_<username>.json`.
 
-To scan an authorized input file with optional browser rendering, use:
-
-```powershell
-python plugins\osint_plugin\python\sherlock_sensitive_scanner.py my_audit.json --out cache\osint\sensitive_myusername_enhanced.jsonl --use-playwright
-python plugins\osint_plugin\python\sherlock_sensitive_scanner.py my_audit.json --out cache\osint\sensitive_myusername_selected.jsonl --js-sites linkedin.com reddit.com
-```
+See [Scan an exported report](../../how-to/osint/self-audit.md#scan-an-exported-report) for standalone invocation examples.
 
 An arbitrary `--out` file is not automatically loaded by the username-based
 console/panel readers. Without `--out`, output is `osint_sensitive_log.jsonl`

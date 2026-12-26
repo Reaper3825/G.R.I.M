@@ -1,10 +1,20 @@
-# World Lab
+# Edit, save, and assign a World Lab environment
 
-World Lab opens the world editor in Training Control. Use it to build and save
-room layouts and reusable assets. Open **Live** to interact with the host's
+Use **Training Control → World Lab** to create room layouts, save
+environments, and reuse assets. Open **Live** to interact with the host's
 provider rooms, run manual commands, or pursue a Goal with Qwen. The editor
 document and the Live session have separate lifecycles.
 See [Live World](../../reference/world/live-world.md) and the [control reference](../../reference/world/world-lab-reference.md).
+
+## Quick workflow
+
+1. Open World Lab and choose New or a game from Saved games.
+2. Create rooms with **+ Room**, or drag a compass handle into empty canvas space.
+3. Connect rooms by dragging a compass handle onto another room.
+4. Add objects using Inspect, or insert presets from Assets.
+5. Select the starting room and choose **Set player start**.
+6. Save the world to retain environment edits.
+7. Open **Live** to interact with provider rooms and start a Goal.
 
 ## Assign and resolve an environment
 
@@ -115,32 +125,11 @@ names and object containment are independent of navigation addresses. Renaming
 a parent updates descendant paths while preserving entity IDs. Deleting a room
 deletes its navigation subtree and contained objects; Undo restores it.
 
-Path worlds save a separate `navigation` tree:
-
-```json
-"navigation": {
-  "mode": "path",
-  "rooms": [
-    {"id": "r1", "parent": "", "segment": ""},
-    {"id": "r2", "parent": "r1", "segment": "section"}
-  ]
-}
-```
-
-Every room must occur exactly once; exactly one root has an empty segment.
-Nonroot segments contain 1–80 ASCII letters, digits, underscores or hyphens.
-Paths are case-sensitive, unique, and limited to 509 bytes (leaving room for
-`go ` in the command limit). Missing parents, cycles, and compass passages are
-rejected. Compass worlds use passages. Switching back to Compass removes
-address metadata in one undoable edit.
-
-The offline composer offers `go <room path>` and `back` for path documents.
-Live room commands follow the [Live navigation contract](../../reference/world/live-world.md#navigation-and-inspection).
-Room assets remain individual room and object trees without external links.
+See the [path navigation reference](../../reference/world/world-lab-reference.md#path-navigation) for address constraints and the saved schema.
 
 ## Reusable assets
 
-Training Control now includes an **Assets** tab. The library lives under
+Training Control includes an **Assets** tab. The library lives under
 `resources/models/world_assets/rooms` and `resources/models/world_assets/objects`.
 Each version-1 `.grimasset.json` contains a library name, root entity ID, and a
 self-contained entity tree. It does not contain passages, player start, goals,
@@ -174,51 +163,35 @@ synthetic preview room for standalone objects cannot be edited in this tab.
 Asset copies are independent; linked updates and multi-room templates are not
 implemented.
 
-The host-only UI test command above also covers asset round trips, invalid
+The host-only UI test command below also covers asset round trips, invalid
 references, repeated insertion, unique names/IDs, failed placement rollback,
 atomic undo, saving, library selection, dirty-edit protection and recoverable deletion.
 
 ## Live provider resources
 
-Live provider cards automatically separate using their rendered width and full
-content height, leaving a 36-world-pixel gap. The hub stays fixed while provider
-cards move apart. Adding/removing providers or contents recomputes spacing;
-state-only updates retain positions. Reflow is immediate, with the viewer's
-existing automatic fit. Authored-world positions remain manually controlled.
-
-The live canvas and side viewer share a `UISplitPane`. Drag the divider to resize
-their widths; right-click it to restore the default split. Custom widths remain
-when leaving and returning to the live view. Use Fit to reframe the map after resizing.
-The bottom resource viewer uses a second, vertical `UISplitPane`: drag its divider
-up or down to adjust its height, or right-click to restore the default height.
-
-The live viewer reads panel resources from their owning providers. Panel
-references use the `panel:` prefix, such as `panel:calendar`. Hidden panels
-remain discoverable. Enter the owning provider's room and use
-`examine panel:calendar by id` to see its current state and available panel
-verbs.
-
-Resource revisions and room observations update as the actual panel changes.
-Mouse changes are sampled each UI frame and may reach the live view on its next
-update. Unloading the provider removes its resources. Reloading preserves the
-stable reference with a new runtime ID.
+Choose **Live** when you need to inspect provider rooms or use the Tool Catalog.
+See the [Live World resource reference](../../reference/world/live-world.md#live-provider-resources).
 
 ### Live inventory tool catalog
-Use `inventory` in any Live room to display the Tool Catalog and its active
-world verbs across providers. Use `examine <tool_id>` to read a verb contract.
-The catalog follows registry updates. Known eligible tools can be invoked
-directly. Live uses the same host session for typed commands and Qwen
-submissions. The current room's action suggestions describe navigation and
-visible resources.
+
+See [Tool Catalog behavior](../../reference/world/live-world.md#live-inventory-tool-catalog).
 
 ### Application provider resources
 
-API v3.18 lets the Application plugin opt into native application discovery.
-Its discovered applications appear as resources in its provider room after commit;
-`applications.refresh` updates them and provider unload removes them. The carried
-tool catalog exposes the application refresh, inspect, and launch verbs. Live
-dispatches them against visible entities in the Application room.
-See [Application discovery](../../reference/plugins/application-discovery.md) for architecture and coverage.
+See [Application provider resources](../../reference/world/live-world.md#application-provider-resources).
+
+## Troubleshooting
+
+| Symptom | Check / action |
+|---|---|
+| Game or asset missing from dropdown | Check category, extension, and folder; close the dropdown and wait for refresh. |
+| Add to world fails for an object | Select a valid holder in World Lab first; apply valid pending world edits. |
+| New/Open/capture blocked in Assets | Save or Discard the edited asset draft. |
+| Lower inspector controls missing | Scroll the inspector or enlarge the panel. |
+| Game saves but fails compilation | Check playable names, duplicate names, forbidden text characters, nesting, spawn, and door-key references. |
+| Locked door cannot be opened | Ensure its matching key exists, is reachable, and can be carried. Unlock it before opening. |
+| Goal never wins | Check all win conditions together, direct vs nested location, and contradictory conditions. Objective prose is not a rule. |
+| Live Sandbox terminal fails | Check the existing Docker Desktop Linux engine and `grim-textworld:1.7.0` image; see [image setup](../build/textworld-setup.md). |
 
 ## Validation
 

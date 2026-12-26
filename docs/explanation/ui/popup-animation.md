@@ -1,8 +1,6 @@
 # Popup Animation and Presentation
 
-The popup displays rendered 3D frames. Overlay panel styling is handled
-separately. Window scaling and fragment-shader replacement tutorials describe
-the former sprite popup.
+The popup displays native 3D frames. Its animation state drives rendering, and a mailbox transfers completed frame generations to native presentation.
 
 ## Popup animation
 
@@ -41,26 +39,8 @@ Any chosen extension belongs here or in the separate [3D design](../../developme
 
 ## Troubleshooting
 
-1. Check actual visibility and transition state.
-2. Check whether TTS is ready and playing. A synthesis failure can occur even
-   when rendering works.
-3. Check loop delta time and renderer initialization.
-4. If state changes but the image freezes, inspect render submission and mailbox
-   generation before adding window-resampling code.
-5. Inspect actual asset/preset configuration rather than old sprite paths.
-
-Provider selection belongs to
-[voice configuration](../../how-to/voice/voice-tuning-guide.md); the selected CosyVoice path
-is not a SAPI/XTTS animation requirement.
+See [Diagnose popup animation](../../how-to/ui/troubleshoot-overlay.md#diagnose-popup-animation).
 
 ## Historical performance notes
 
-The old GDI `StretchBlt` fix described a sprite-scaling pipeline and unverified
-2-to-60-FPS/GPU-acceleration claims. It is not proof of the current 3D readback
-or presentation cost and must not be reapplied as the active renderer design.
-A 16 ms sleep specifies the pause between iterations. It does not measure the
-frame rate.
-
-Measure current render, readback/mailbox, presentation, and visibility costs
-separately before claiming performance. This consolidation ran no host,
-voice, renderer, or model runtime.
+See [Historical performance notes](../../development/history/ui/overlay-rendering-history.md#historical-performance-notes).

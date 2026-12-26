@@ -4,10 +4,6 @@ GRIM reads mouse and keyboard input even when its UI is hidden. This guide
 explains how GRIM decides which widget gets that input, how windows keep
 receiving events during a drag, and how GRIM changes the system cursor.
 
-The November 8, 2026 source review replaced the old guide to mouse input and
-panel visibility. That review covered the code for desktop and game
-interactions without testing them live.
-
 - [Cursor and capture](#cursor-and-capture)
 - [UI routing and focus](#ui-routing-and-focus)
 - [Native window hit-testing and capture](#native-window-hit-testing-and-capture)
@@ -140,34 +136,4 @@ input are separate.
 
 ## Troubleshooting and review
 
-- **A widget ignores a click.** Check how it activates and whether the gesture
-  was canceled. Then check the widget's visible bounds and clipping, which
-  panel is on top, and who owns capture or the popup. `mouseInputEnabled` is
-  already set by input capture.
-- **A click reaches the desktop.** Check the overlay's hit test and native
-  capture. Windows can deliver clicks to an app underneath when no panel
-  accepts the position and no popup, drag, resize, or router capture is active.
-- **GRIM intercepts clicks outside its panels.** Check popup visibility and
-  whether a panel is being dragged or resized or a widget has capture.
-- **A drag gets stuck or another widget responds to the release.** Check whether
-  the press and release were detected, which widget owned input that frame,
-  whether the window lost focus or the panel was hidden, and whether Windows
-  released native capture.
-- **The custom cursor stays visible.** Check which object owns the cursor
-  replacement and whether its `Restore()` call succeeded. Cursor appearance is
-  independent of input routing and capture.
-
-For manual testing, use a desktop target where clicks have no consequences.
-Try overlapping panels, dragging outside a panel before releasing, switching
-focus, showing and hiding the popup, and clicking in areas intended to let
-input through. Desktop clicks are still possible while GRIM's UI is hidden.
-
-The historical proposal's `mouse_filter_mode`, `require_panel_focus`, and
-`click_through_margin` settings are unavailable. There is no supported benchmark
-for input performance or click success.
-
-The [UI foundation checks](../../../tests/run_ui_input_foundation.ps1) cover host
-input and widget behavior. Verifying native desktop behavior requires a separate
-authorized manual test. The source review involved no test runs, program runs,
-captures, or desktop input. See [input tools](../../reference/input/tools.md) for commands that send
-input to the desktop.
+See [Diagnose cursor and input routing](../../how-to/ui/troubleshoot-overlay.md#diagnose-cursor-and-input-routing).

@@ -22,6 +22,8 @@ then use the guide or reference for the part of the system you are working on.
 | [FlashAttention](../reference/model/flash-attention.md) | Attention integration, tensor conversion, saved buffers, and backward |
 | [Batching](../reference/model/batching.md) | Fixed context rows, token budgets, ordering, and partial batches |
 | [Telemetry](../reference/model/telemetry.md) | Lattice equations, raw metrics, update order, logging, and observer API |
+| [Runtime processes](../reference/model/runtime-processes.md) | Bridge and worker ownership, options, ports |
+| [Bridges-2 watcher](../reference/model/bridges2-model-watch.md) | Transfer options, stability, and retention |
 
 The [model implementation index](../../resources/models/GRIM-text/GRIM/Docs/README.md)
 contains specialized kernel and runtime documentation. See the
@@ -34,6 +36,8 @@ structured prompts, Goal evidence, and supervision.
   ports, and troubleshooting.
 - [Bridges-2 model downloads](../how-to/model/bridges2-model-watch.md) — synchronize model artifacts
   and vocabularies and manage remote checkpoint retention.
+
+- [Identify a training log](../how-to/model/identify-training-log.md) — select and compare evidence.
 
 ## Design plans
 

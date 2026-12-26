@@ -1,4 +1,4 @@
-# OSINT setup and troubleshooting
+# Set up and troubleshoot OSINT
 
 Prepare the installed interpreter and bridge scripts before requesting a scan. See [tools](../../reference/osint/tools.md#commands) for self-audit scope.
 

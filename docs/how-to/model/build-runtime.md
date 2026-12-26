@@ -1,4 +1,4 @@
-# Build and Runtime
+# Build GRIM-text and diagnose runtime startup
 
 GRIM-text uses separate CMake projects for the CUDA trainer and the public
 HTTP bridge. This guide identifies the build configuration, explains process
@@ -49,31 +49,10 @@ finish successfully before launching it.
 
 ## Process startup
 
-```text
-G.R.I.M / MMO process manager
-  -> public HTTP bridge
-    -> train_gpu --inference worker
-      -> Phase 1 config/model/tokenizer handoff
-      -> Phase 2 generation and session state
-```
-
-- [ProcessManager.cpp](../../../MMO/Core/ProcessManager.cpp) manages the bridge.
-- [grim_text_server.cpp](../../../resources/models/GRIM-text/GRIM/grim_text_server.cpp)
-  manages its worker child and forwards requests, without owning model tensors,
-  TrainingContext, tokenizer loading, or token generation.
-- [train_gpu.cu](../../../resources/models/GRIM-text/training/train_gpu.cu) finalizes
-  the authoritative config snapshot and owns startup and the inference worker.
-- [Phase2_InferenceLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_InferenceLoop.cu)
-  orchestrates generation over that handoff.
-
-Process options are `--public-port`, `--worker-port`, and optional `--worker-exe`.
-The bridge defaults to port 11435 and the worker to port 11436. The bridge locates the GRIM root
-through the config file and launches its worker there. These options configure processes, while the worker resolves the model and
-vocabulary from its finalized configuration. A live bridge does not establish
-that its worker and model are ready.
-
-The bridge shares the host HTTP contract header. Training code and durable
-model state belong to the model runtime.
+Consult the [runtime process reference](../../reference/model/runtime-processes.md)
+to identify the host, HTTP bridge, and worker executable and their configured
+ports before debugging startup. Verify bridge liveness and worker/model
+readiness independently.
 
 ## Troubleshooting
 
@@ -87,3 +66,12 @@ If a build fails:
 
 For the earlier NVCC generator failure, see the
 [November 2025 investigation](../../development/history/model/README.md#november-5-2025--cuda-build-generator-investigation).
+
+## Diagnose repeated tokens
+
+Inspect the projection row selected by the forward/readout path, then verify
+the model and configuration loaded by the worker and the executable associated
+with the run. Use the [RMSNorm/readout reference](../../reference/model/rmsnorm-readout.md#lm-head-and-inference-readout)
+and [log attribution](../../reference/model/log-file-convention.md) to identify
+the evidence. The [historical Issue #34 report](../../development/history/model/README.md#january-13-2026--inference-readout-issue-34)
+records an earlier readout issue.

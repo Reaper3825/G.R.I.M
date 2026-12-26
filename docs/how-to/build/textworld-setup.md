@@ -1,4 +1,4 @@
-# TextWorld dependency setup
+# Set up TextWorld
 
 The pinned image supplies the Linux shell for Live Sandbox's terminal provider
 and the installed rules for offline action-catalog generation. See

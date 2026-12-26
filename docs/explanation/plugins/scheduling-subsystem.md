@@ -5,7 +5,7 @@ copied UI notifications. Schedule owns calendar storage and due-item logic.
 
 `schedule_plugin` owns six `schedule.*` tools, persistent UTC records and a
 one-second delivery poll driven by host system ticks.
-API v14 makes Calendar a native `UIPanel` subclass owned by Schedule. It directly
+Calendar is a native `UIPanel` subclass owned by Schedule. It directly
 owns buttons, inputs, scrolling, layout and actions and uses the provider service.
 Constructor registration is staged during provider initialization. After commit,
 the host attaches that same panel and publishes `panel:calendar` under Schedule.
@@ -36,5 +36,4 @@ can lose output. There is no delivery while GRIM is closed, native calendar sync
 recurrence, snooze, remote routing or background scheduler.
 
 See [tool and persistence contract](../../reference/plugins/scheduling-tools.md) for inputs, outputs,
-time semantics, limitations and focused validation commands. API v8 removes the
-old host-specific slots completely; rebuild host and plugins together.
+time semantics, limitations and focused validation commands. The native provider and host must use matching ABI versions.

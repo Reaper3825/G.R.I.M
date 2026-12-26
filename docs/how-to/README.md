@@ -10,16 +10,23 @@ Use these guides to accomplish development and operational tasks.
 
 ## Data and environments
 
-- [Prepare ConceptBlock data](data/concept-block-data-curation-guide.md) — legacy
-  import details; read the [current contract](../reference/data/grim-reasoning-data-contract.md) first.
+- [Prepare and review structured ConceptBlock data](data/concept-block-data-curation-guide.md)
 - [Generate developer pretraining data](data/developer-pt-generator.md)
 - [Edit, save, and assign World Lab environments](world/world-lab.md)
-- [Run a Goal with Qwen](../reference/world/live-world.md#run-a-goal-with-qwen)
+- [Run a Live World Goal](world/run-a-live-goal.md)
 
 ## Model and training
 
 - [Synchronize model artifacts from Bridges-2](model/bridges2-model-watch.md)
-- [Identify a training log](../reference/model/log-file-convention.md)
+- [Identify a training log](model/identify-training-log.md)
+
+## Configuration, plugins, and UI
+
+- [Add or diagnose configuration values](configuration/add-configuration-values.md)
+- [Build and verify native plugins](plugins/build-and-verify-plugins.md)
+- [Troubleshoot overlay input and rendering](ui/troubleshoot-overlay.md)
+- [Extend overlay widgets and canvases](ui/extend-overlay-widgets.md)
+- [Inspect a model in Observatory](ui/inspect-model.md)
 
 ## Voice and OSINT
 

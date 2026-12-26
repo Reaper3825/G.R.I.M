@@ -17,6 +17,7 @@ Look up the interfaces, formats, and behavior of the supported system.
 - [Reasoning inference data contract](data/grim-reasoning-data-contract.md)
 - [Runtime dataset stream](data/runtime-dataset-stream.md)
 - [Verifier pipeline](data/verifier-diagram.md)
+- [Developer pretraining generator](data/developer-pt-generator.md)
 - [World Lab controls and assets](world/world-lab-reference.md)
 - [Live World](world/live-world.md)
 - [Navigation export](world/live-world-navigation.md)
@@ -30,6 +31,8 @@ Look up the interfaces, formats, and behavior of the supported system.
 - [Batching](model/batching.md)
 - [Telemetry](model/telemetry.md)
 - [Training log conventions](model/log-file-convention.md)
+- [Runtime processes](model/runtime-processes.md)
+- [Bridges-2 watcher](model/bridges2-model-watch.md)
 
 ## Desktop, UI, and voice
 

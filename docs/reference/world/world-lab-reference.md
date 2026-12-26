@@ -8,13 +8,7 @@ captures. Other Training Control tabs are documented in the
 
 ## Quick workflow
 
-1. Open World Lab and choose New or a game from Saved games.
-2. Create rooms with **+ Room**, or drag a compass handle into empty canvas space.
-3. Connect rooms by dragging a compass handle onto another room.
-4. Add objects using Inspect, or insert presets from Assets.
-5. Select the starting room and choose **Set player start**.
-6. Save the world to retain environment edits.
-7. Open **Live** to interact with provider rooms and start a Goal.
+See [Quick workflow](../../how-to/world/world-lab.md#quick-workflow).
 
 ## World Lab controls
 
@@ -181,6 +175,31 @@ it is not necessarily considered dirty just because it has no file yet.
 Preset keys need to be assigned to a door in the destination game before they
 unlock anything. Templates do not carry challenge rules.
 
+## Path navigation
+
+Path worlds save a separate `navigation` tree:
+
+```json
+"navigation": {
+  "mode": "path",
+  "rooms": [
+    {"id": "r1", "parent": "", "segment": ""},
+    {"id": "r2", "parent": "r1", "segment": "section"}
+  ]
+}
+```
+
+Every room must occur exactly once; exactly one root has an empty segment.
+Nonroot segments contain 1–80 ASCII letters, digits, underscores or hyphens.
+Paths are case-sensitive, unique, and limited to 509 bytes (leaving room for
+`go ` in the command limit). Missing parents, cycles, and compass passages are
+rejected. Compass worlds use passages. Switching back to Compass removes
+address metadata in one undoable edit.
+
+The offline composer offers `go <room path>` and `back` for path documents.
+Live room commands follow the [Live navigation contract](live-world.md#navigation-and-inspection).
+Room assets remain individual room and object trees without external links.
+
 ## Files, recovery, and limits
 
 Paths below are relative to the repository's resolved resource directory unless
@@ -224,16 +243,7 @@ Failed writes preserve the old file.
 
 ## Troubleshooting
 
-| Symptom | Check / action |
-|---|---|
-| Game or asset missing from dropdown | Check category, extension, and folder; close the dropdown and wait for refresh. |
-| Add to world fails for an object | Select a valid holder in World Lab first; apply valid pending world edits. |
-| New/Open/capture blocked in Assets | Save or Discard the edited asset draft. |
-| Lower inspector controls missing | Scroll the inspector or enlarge the panel. |
-| Game saves but fails compilation | Check playable names, duplicate names, forbidden text characters, nesting, spawn, and door-key references. |
-| Locked door cannot be opened | Ensure its matching key exists, is reachable, and can be carried. Unlock it before opening. |
-| Goal never wins | Check all win conditions together, direct vs nested location, and contradictory conditions. Objective prose is not a rule. |
-| Live Sandbox terminal fails | Check the existing Docker Desktop Linux engine and `grim-textworld:1.7.0` image; see [image setup](../../how-to/build/textworld-setup.md). |
+See [Troubleshooting](../../how-to/world/world-lab.md#troubleshooting).
 
 ## Code ownership
 

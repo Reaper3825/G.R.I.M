@@ -64,7 +64,4 @@ samples that row during prefill and continuation.
 
 ## Troubleshooting
 
-If generation repeats tokens, check the selected projection row, the model
-and config loaded by the worker, and the binary associated with the run. See
-[log attribution](log-file-convention.md) and the
-[historical Issue #34 report](../../development/history/model/README.md#january-13-2026--inference-readout-issue-34).
+See [Diagnose repeated tokens](../../how-to/model/build-runtime.md#diagnose-repeated-tokens).

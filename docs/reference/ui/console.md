@@ -1,7 +1,6 @@
 # Console and Settings Integration
 
-The Console opens as an overlay `ConsolePanel`. It replaces the separate GDI
-console window and thread. The source was last reviewed on November 15, 2026.
+The Console opens as an overlay `ConsolePanel`. This reference covers access, prompt dispatch, visibility and provider lifetime.
 
 ## Current source
 

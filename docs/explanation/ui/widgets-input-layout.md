@@ -1,8 +1,6 @@
 # Widgets, Input, and Layout
 
-This guide explains how buttons, panel controls, containers, and the canvas
-handle input and layout, and how Settings refreshes its widgets. It replaces overlapping fix summaries and
-the obsolete proposed generic-container migration.
+Buttons, panels, containers, and canvases share routed input and geometry. This explanation follows how pointer capture and widget state affect interaction and layout.
 
 ## Buttons and panel chrome
 
@@ -53,14 +51,7 @@ through an unrelated manual loop.
 
 ## Historical fix notes
 
-Copying a vector of `shared_ptr<UIButton>` copies pointers, not button objects.
-It does not by itself lose widget state. Callback-driven collection replacement
-is a separate lifetime/iteration problem.
-
-The October 2025 panel-close/input-filter log and old 10%-100% click-success
-tables were historical claims, not verified current benchmarks. Archived
-[Settings replacement snippets](../../development/legacy/settings_menu_update_FIXED.cpp)
-must not be pasted over the current tabbed Settings implementation.
+See [Historical fix notes](../../development/history/ui/overlay-rendering-history.md#historical-fix-notes).
 
 ## Canvas primitive
 
@@ -104,27 +95,8 @@ inspection belong to feature layers, not the canvas.
 
 ### Extension example
 
-```cpp
-#include "ui/primitives/ui_canvas.hpp"
-
-class GameCanvas : public UICanvas {
-    void drawCanvasContent(OverlayRenderer& renderer) override {
-        drawWorldRect(renderer, {{20,20},{160,80}}, 0xFF303848);
-        drawWorldText(renderer, {32,32}, "Room", 0xFFFFFFFF);
-    }
-};
-```
+See [Extend the canvas](../../how-to/ui/extend-overlay-widgets.md#extend-the-canvas).
 
 ## Troubleshooting and verification
 
-If a widget ignores a click, check which panel received input, whether clipping
-excluded the pointer, and whether the widget saw both the press and the release.
-Releasing outside a button's hitbox cancels activation. If the callback still
-fails to run, check capture ownership, callback lifetime, deferred refresh, and
-coordinate conversion.
-
-From the repository root,
-[run_ui_input_foundation.ps1](../../../tests/run_ui_input_foundation.ps1) supplies
-host-only focused checks for input/panel/canvas contracts with drawing sinks.
-Native visual rendering remains a separate QA check. This documentation-only
-consolidation did not build or launch the application or run those binaries.
+See [Diagnose widget input](../../how-to/ui/troubleshoot-overlay.md#diagnose-widget-input).

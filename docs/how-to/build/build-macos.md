@@ -1,4 +1,4 @@
-# Building G.R.I.M on macOS
+# Build G.R.I.M on macOS
 
 This document describes how to build G.R.I.M on macOS. The codebase has been updated for cross-platform compilation; several features (ProcessManager, Voice TTS, Popup UI, Perception screen capture) remain Windows-implementations and will need separate ports for full macOS functionality.
 
