@@ -1,13 +1,13 @@
 # GRIM RL forward/backward training loop pseudocode
 
-Design pseudocode for the proposed
-`training/Phases/Phase2_RLTrainingLoop.cu/.hpp`. Function/type names below are
-illustrative, not implemented APIs. `TrainingStage::RL`, environment startup,
+This is the proposed training loop for
+`training/Phases/Phase2_RLTrainingLoop.cu/.hpp`. Function and type names in the
+pseudocode illustrate the design. `TrainingStage::RL`, environment startup,
 the Goal schedule handoff, and environment interaction dispatch are implemented.
 Prepared **scored RL groups** and the optimizer loop remain pending.
-The `.hpp` / `.cu` pair now exists as a source scaffold with an opaque prepared
-group input, a `bool` success placeholder, commented loop pseudocode, and an
-explicit unimplemented exception. The richer update receipt shown here remains
+The `.hpp` and `.cu` files define a scaffold that accepts an opaque prepared
+group and declares a `bool` result. Its body contains commented pseudocode and
+throws an unimplemented exception. The richer update receipt shown here remains
 proposed. The source scaffold is not wired into training dispatch or the build.
 
 ## Source-verified execution boundary
@@ -28,9 +28,9 @@ combining `ai_config.json` policy with selected compiled `model.grimcfg` facts;
 [HyperparameterGroupings.hpp](../../../resources/models/GRIM-text/Shared/HyperParameters/HyperparameterGroupings.hpp)
 provides read views, not a second config owner.
 
-The episode scheduler is a separate sequence. It supplies one complete,
-prepared, scored group: 16 tasks, four independent episodes per task, and only
-the retries that actually occurred. Generation, tool execution, grading,
+The episode scheduler runs before this loop. It supplies one scored group of
+16 tasks with four independent episodes per task, including only retries that
+actually occurred. Generation, tool execution, grading,
 rewards, advantage normalization, and pending retry-baseline calculation happen
 before this loop. The loop returns an update receipt to that sequence.
 
@@ -157,9 +157,9 @@ UpdateReceipt executePhase2RLTrainingLoop(handoff, const PreparedGroup& group) {
 }
 ```
 
-The receipt lets the owning sequence publish the consumed group, next policy
-version, and already-prepared retry EMA together with the successful update
-through existing checkpoint facilities. The loop does not calculate or update
+After a successful update, the scheduler uses the receipt to publish the
+consumed group, next policy version, and previously calculated retry EMA
+through the existing checkpoint facilities. The loop does not calculate or update
 the EMA. An optimizer failure must not publish success or permit reuse of the
 group against potentially modified weights; stop and recover from a consistent
 checkpoint. There is no implied rollback of an applied optimizer operation.
@@ -168,11 +168,11 @@ Action rows include sampled declarations, calls, READ requests, structural
 markers, and the answer terminator. Prefixes, runtime observations, feedback,
 padding, and forced tokens contribute context only. A retry can attend to the
 initial attempt, but its advantage applies only to its own sampled actions.
-The preparation adapter owns context-window handling and must preserve the
-recorded prefixes and exactly-once action coverage across microbatches.
+The preparation adapter handles context windows. It must preserve every recorded
+prefix and score each sampled action exactly once across the microbatches.
 
-The fixed RL reduction replaces SFT supervised-row weighting. Microbatch count,
-actual attempt count, and realized action length never introduce another mean.
+The fixed RL denominator replaces SFT supervised-row weighting. Do not add a
+mean over microbatches, actual attempts, or generated action length.
 The reference forward needs no graph; the policy forward must retain its graph
 through exact categorical KL and backward. Existing auxiliary losses and the
 requested clipping threshold still need the decisions recorded in the
@@ -181,8 +181,8 @@ requested clipping threshold still need the decisions recorded in the
 `training.config.rl_kl_coefficient` is an authored runtime setting, currently
 `0.02` in `ai_config.json`. It is loaded, validated as finite and nonnegative,
 preserved in the finalized config, and exposed by `rlTrainingHP()` for typed
-config and snapshot callers. It is not model geometry and does not require a
-new compiled-model schema field. The pseudocode reads the resolved value;
+config and snapshot callers. It is training policy and belongs in the runtime configuration rather than the
+compiled-model geometry schema. The pseudocode reads the resolved value;
 adaptive KL remains outside the pilot.
 
 Resolve policy and frozen-reference artifacts through the existing model store

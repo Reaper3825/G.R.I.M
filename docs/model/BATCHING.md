@@ -13,11 +13,11 @@ For an illustrative compiled context of 1,024:
 | 2,048 | 2 |
 | 1,024 | 1 |
 
-Read the actual budget and context from the selected config/artifact rather than
-using this example as the current router configuration.
+Read the actual budget from configuration and context length from the selected
+compiled artifact. The table is an example.
 Set a smaller budget to lower activation memory. The budget must accommodate at
-least one complete context row. A non-multiple is accepted; spare slots smaller
-than a complete row remain unused.
+least one complete context row. The budget can be a non-multiple of the context length. Any slots too few for a
+complete row remain unused.
 
 ## Packing contract
 
@@ -29,20 +29,25 @@ than a complete row remain unused.
 - Close a batch before the next complete context row would exceed the budget.
 - Emit the final non-empty batch, even if it does not fill the budget. No valid
   tail rows are discarded.
-- Finalized `batch_size` is a derived row capacity for runtime consumers, not an
-  additional authored example-count limit. Migrate the old raw `batch_size`
-  setting to `max_tokens_per_batch = old_batch_size * compiled_max_seq_len`.
+- Runtime consumers derive `batch_size` from the token budget and context length.
+  The token budget is the configured limit.
 
-With fixed context rows, short examples still incur padding. This change makes
-the token limit authoritative; it does not add ragged attention or concatenate
-short examples to eliminate padding.
+With fixed context rows, short examples still incur padding. The token budget counts that padding. This packing policy retains fixed rows
+and does not use ragged attention or concatenate short examples.
+
+## Configuration compatibility
+
+When migrating existing configuration, convert a raw `batch_size` setting to
+`max_tokens_per_batch = old_batch_size * compiled_max_seq_len`. The legacy
+explicit row-count override and older control messages remain supported as
+described below.
 
 ## Accumulation and control
 
 `gradient_accumulation_steps` still counts microbatches. Within an optimizer
 window, primary loss means are weighted by their supervised-token counts
 (valid gaps for the atom-identification model). The retrieval objective is
-weighted separately by query count. Reported microbatch loss means stay unscaled.
+weighted separately by query count. Telemetry reports each microbatch's unscaled loss mean.
 The existing pre-clipping accumulation normalization is applied once.
 
 An incomplete final optimizer window is flushed at the epoch boundary. Learning

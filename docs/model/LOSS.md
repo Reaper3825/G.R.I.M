@@ -1,41 +1,37 @@
-# Loss Architecture Refactor: Current TextLoss Path
+# Loss functions
 
-The February 2026 work established saved log probabilities as the loss
-forward/backward source. The current implementation retains that principle,
-but no longer uses the historical separate NLLLossGradFn -> LogSoftmaxGradFn
-backward chain. This page describes the implementation now, not that migration
-checklist or a production-readiness certificate.
+The training loop builds a scalar objective from the prepared batch. Text
+cross-entropy uses saved log probabilities and a fused backward operation to
+contribute gradients to logits. Atom-insertion batches use binary cross-entropy.
 
 ## Public boundary and objective assembly
 
 `autograd::unified_loss(logits, payload, bindings, loss_config, class_weights, stream)`
-is declared/implemented in
+is declared and implemented in
 [AutogradLoss.hpp](../../resources/models/GRIM-text/Shared/Loss/ComputeLoss/AutogradLoss.hpp)
 and [AutogradLoss.cu](../../resources/models/GRIM-text/Shared/Loss/ComputeLoss/AutogradLoss.cu).
 It requires the prepared host `BatchPayload`, matching uploaded
-`BatchDeviceBindings`, and explicit `LossConfigHP`. Callers do not supply a
-second geometry/target/workspace owner. The old `cross_entropy_loss()` public
-entrypoint and manual ComputeLossBatch orchestration are not current APIs.
+`BatchDeviceBindings`, and explicit `LossConfigHP`. The prepared payload supplies geometry and targets. The loss owns its local
+workspace. Callers use the prepared payload and matching device bindings.
 
 [AutogradTraining.cu](../../resources/models/GRIM-text/training/Autograd/AutogradTraining.cu)
 selects atom-insertion BCE or text CE as the primary objective. For text batches
 with configured retrieval and queries, it adds weighted sequence-local retrieval
-loss through autograd. There is no neural register-machine execution auxiliary
-loss or conventional MTP objective in this assembly.
+loss through autograd.
 
 ## Forward
 
-`TextLossGradFn::capture_inputs()`:
+`TextLossGradFn::capture_inputs()` executes the following steps.
 
 1. Captures the leaf-gradient destination or upstream logits producer.
 2. Creates a non-owning, non-differentiable logits view and calls
    `autograd::log_softmax()` once. It owns the resulting saved log probabilities;
-   it does not attach a LogSoftmaxGradFn for the production text loss.
+   the fused text-loss backward handles differentiation.
 3. Creates local scalar reduction scratch and calls
    `computeCrossEntropyForwardFromLogProbs()`.
 4. Retains the host mean and class-weight sum. Valid target count remains
    `BatchPayload::lm_valid_tokens`; the forward helper checks its measured count
-   against that authored count.
+   against the count in the payload.
 
 The kernel in
 [CrossEntropyNLL.cu](../../resources/models/GRIM-text/Shared/Loss/ComputeLoss/CrossEntropyNLL.cu)
@@ -72,7 +68,8 @@ full configured derivative, not the plain-CE shortcut.
 The fused kernel adds directly to the upstream logits-gradient destination.
 The active tape is notified of that contribution; passing the destination
 back through `apply()` as a second contribution would double-count it.
-Saved probabilities, not a new softmax from mutated logits, determine backward.
+Backward uses the saved probabilities so a change to logits cannot alter the
+probabilities used in the derivative.
 
 ## Accumulation and lifetime
 
@@ -80,13 +77,14 @@ The host diagnostic means are unscaled. Phase 2 supplies separate
 supervised-row accumulation scales for primary and retrieval objectives;
 the connected roots carry those scales and backward is seeded with `1.0`.
 The optimizer-window clipping boundary applies the existing configured
-accumulation normalization once. See [TRAINING_MATH_AUDIT.md](TRAINING_MATH.md).
+accumulation normalization once. See [Training math](TRAINING_MATH.md).
 
 Saved log probabilities and non-leaf gradient destinations are tape-owned.
 Forward reduction scratch is local to capture, not persistent TrainingState
-loss workspace. The batch clear scope releases retained forward/loss roots;
-TensorContract owns backward teardown.
+loss workspace. The batch clear scope releases the retained forward and loss roots.
+TensorContract releases the backward graph.
 
-The CUDA reduction uses atomic additions; source-level chain-rule consistency
-does not establish bitwise deterministic reductions, measured performance,
-or a passing GPU gradient test. Such claims require explicitly executed tests.
+## Numerical behavior and verification
+
+CUDA reductions use atomic additions. Verify determinism, performance, and GPU
+gradient correctness with the selected configuration.

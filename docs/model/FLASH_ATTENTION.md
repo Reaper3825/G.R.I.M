@@ -1,7 +1,8 @@
-# FlashAttention v2: Current Integration and Verification
+# FlashAttention v2
 
-FlashAttention v2 is the compiled attention implementation. This is no longer
-a pending migration from the handwritten attention/backward phases.
+GRIM-text uses the pinned FlashAttention v2 implementation for scaled dot-product
+attention. TensorContract manages precision conversion, saved forward buffers,
+and backward. The attention layer prepares query, key, and value tensors.
 
 ## Implemented flow
 
@@ -9,8 +10,7 @@ a pending migration from the handwritten attention/backward phases.
   builds `grim_flash_attention` from the GRIM wrapper and diagnostic units,
   using the pinned external FlashAttention source and its required headers.
 - [Flash_Attention_Kernal.cu](../../resources/models/GRIM-text/Layers/FlashAttention/Flash_Attention_Kernal.cu)
-  adapts the pinned upstream API; it is not the historical handwritten kernel
-  described by the archived entropy investigation.
+  adapts the pinned upstream API.
 - [EncoderSelfAttention_GPU.cu](../../resources/models/GRIM-text/Layers/FlashAttention/EncoderSelfAttention_GPU.cu)
   assembles attention projections and invokes the shared TensorContract path.
 - `autograd::scaled_dot_product_attention()` in
@@ -24,26 +24,22 @@ The SDPA operation allocates Q/K/V/output conversion buffers and FP32 LSE
 `[batch, query_heads, sequence]`. For a differentiable call it transfers those
 buffers to `ScaledDotProductAttentionGradFn`, together with backward workspace.
 Non-differentiable calls release the operation-local buffers without attaching
-a backward node. These are not per-layer persistent TrainingState LSE caches.
+a backward node. The operation owns these buffers for the graph's lifetime, separately from
+persistent TrainingState.
 
 The GradFn calls `flash_attn_bwd_ex()` with the saved scale, causal policy,
 ALiBi slopes, dropout probability, and dropout seed. It clears backward output
 scratch before use and preserves the forward/backward padding-bound contract.
-GQA scratch and its reduction must follow the actual query/KV head geometry;
-do not revive the old manual encoder-backward path.
+GQA scratch buffers and reductions must match the actual query and KV head
+geometry. The shared backward operation owns that work.
 
 The optional attention-off-by-one epilogue changes output and LSE before
 the GradFn captures them. Non-causal padded attention requires uploaded
-sequence lengths. These are explicit current policies, not alternate legacy
-attention implementations.
+sequence lengths. Both policies belong to the current attention implementation.
 
-## Verification still requiring execution
+## Verification
 
 After a relevant kernel or pinned-API change, explicitly requested GPU checks
 should exercise forward/backward shape, causal/padding policy, GQA, dropout-mask
 reproduction, and finite gradients. The build defines a `flash_attention_test`
-target, but target existence is not a passing test result.
-
-No trainer or attention test executable was built or run for this documentation
-update. Historical entropy notes are in
-[legacy/FLASH_ATTENTION_DIAGNOSTIC_ENTROPY_BUG.md](../legacy/FLASH_ATTENTION_DIAGNOSTIC_ENTROPY_BUG.md).
+target, which must be executed to verify the runtime behavior.

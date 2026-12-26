@@ -1,15 +1,14 @@
 # GRIM self-correction RL grammar and mechanism insertion map
 
 Companion to [the implementation TODO](SELF_CORRECTION_RL.md).
-The TODO owns the selected training schedule and objective equations; this
-document explains the language, event boundaries, and code ownership needed to
-implement them. Read the [reasoning data contract](../../GRIM_REASONING_DATA_CONTRACT.md)
+The TODO defines the chosen training schedule and objective equations. This
+companion explains the proposed grammar, runtime events, and implementation
+responsibilities. Read the [reasoning data contract](../../GRIM_REASONING_DATA_CONTRACT.md)
 before changing rendering or authoring examples.
 
-Status: implementation design, not a description of an implemented RL loop.
-Existing symbols below were inspected in the repository. Grammar labeled
-**proposed** makes the pending work concrete; it does not silently change the
-current tokenizer, corpus, configuration, or reasoning-state wire contract.
+**Status:** Implementation design. The existing symbols were inspected in the
+repository, and the proposed grammar still needs implementation across the
+tokenizer, corpus, configuration, and reasoning-state wire format.
 
 **Shared action/attempt contract:** the
 [reasoning data contract](../../GRIM_REASONING_DATA_CONTRACT.md#11-action-and-attempt-boundaries)
@@ -33,7 +32,7 @@ updates remain pending.
 | Implemented RL environment startup | [Phase1_Startup.cu](../../../resources/models/GRIM-text/training/Phases/Phase1_Startup.cu) calls [EnvironmentReady.cu](../../../resources/models/GRIM-text/training/Phases/Startup/EnvironmentReady.cu); it retains the tokenizer, scheduled Goals, and prepared environment without SFT/optimizer/epoch preparation. |
 | Implemented environment dispatch | [train_gpu.cu](../../../resources/models/GRIM-text/training/train_gpu.cu) routes `ready_for_environment` to [Phase2_EnvironmentLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_EnvironmentLoop.cu). Execute close submits one textual command; Answer close freezes/grades the attempt. This is not neural register-machine execution. |
 | Implemented observation insertion | [RuntimeContextAppend.cu](../../../resources/models/GRIM-text/Shared/InferenceState/RuntimeContextAppend.cu) validates channels/capacity and remaps atom tables before cache-preserving continuation. |
-| Future self-correction optimization | [Phase2_RLTrainingLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.cu) is an always-throwing, unbuilt/undispatched scaffold: no prepared scored group, frozen-reference scoring, RL loss/backward/update, retry scheduler, EMA, or receipt. |
+| Future self-correction optimization | [Phase2_RLTrainingLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.cu) defines a scaffold that always throws and is excluded from the build and dispatch. Prepared scored groups, frozen-reference scoring, RL loss and updates, retries, EMA, and receipts are pending. |
 | Implemented host tool publication | [ToolRegistry.hpp](../../../MMO/Core/Registries/ToolRegistry.hpp) owns metadata **and handlers**; `ToolRegistry::invoke()` accepts optional selection checks. Policy remains caller-owned. The RL tool bridge is future work. |
 
 The actual finalized config snapshot combines runtime training policy and selected
@@ -53,7 +52,7 @@ phase should be invented merely to force tool use. Empty fields can be omitted
 according to the current contract. This canonical data order is not a runtime
 presence/order requirement. Recurrent attempts contain generated spans and actual
 feedback without a mandatory cycle; the source ConceptBlock has one field per phase.
-The supplied prefix is context; the continuation is generated behavior.
+The supplied prefix provides context. The model generates the continuation.
 
 Goal ownership for the future self-correction policy collector is undecided;
 current environment preparation supplies and freezes the scheduled Goal. The goal rows below describe
@@ -89,9 +88,8 @@ destination. This is visible in
 [the curriculum generator](../../../scripts/generate_single_step_arithmetic_tool_curriculum.py).
 Authoring syntax does not establish that a runtime assignment engine exists.
 
-The following executable grammar implements the selected data-contract boundary:
-the destination is inside the TOOL span and `</TOOL>` closes the whole expression.
-Runtime parsing remains to be implemented.
+The proposed grammar places the destination inside the TOOL span and uses
+`</TOOL>` to close the whole expression. The runtime parser is still pending.
 
 ```ebnf
 identifier   = letter_or_underscore, { letter_or_digit_or_underscore } ;
@@ -126,8 +124,8 @@ containing those characters cannot be mistaken for the destination separator.
 
 `<READ>${destination}</READ>` requests the stored value of that variable. It
 does not supply a new value, perform a tool call, or begin another attempt.
-The complete `</READ>` commits the read request; returned data is runtime
-context, never a model-authored result. A valid read remains available in either
+The complete `</READ>` commits the read request. The runtime inserts the actual
+stored value as context. A valid read remains available in either
 injection mode.
 
 Proposed TOOL/READ parser scope (separate from the environment Execute adapter): declarations/input bindings are actionable only within
@@ -146,8 +144,8 @@ searching a concatenated display string that has lost token provenance.
 
 ### 1.3 Assignment and disclosure are separate operations
 
-A declaration creates an unresolved destination. A validated call reserves its
-destination, executes once, and assigns the actual returned value. Assignment
+A declaration creates a destination without a value. A validated call reserves
+that destination, runs once, and assigns the actual result. Assignment
 does not require that the model see the value. Maintain at least variable name,
 state, producing call ID, assignment version, typed value, and disclosure events.
 Suggested states are unresolved, pending, assigned, failed, and invalidated.
@@ -177,8 +175,8 @@ The existing training-stage selector now accepts `rl`; it replaces the proposed
 `self_correction_rl.enabled` boolean. Result disclosure remains a planned boolean
 shared by inference and rollout, with final configuration nesting still to wire.
 Snapshot the resolved stage and disclosure setting with each rollout group.
-Changing disclosure changes the policy's
-observations, so never replay an old episode under a newly selected mode.
+The disclosure setting determines what the policy observes. Replay each episode
+under the setting recorded during collection.
 
 Explicit mode must not leak unread values through command messages, knowns,
 evidence, grading summaries, or retry feedback. Verifiers may inspect private
@@ -237,8 +235,9 @@ history and valid state; it receives a fresh 256 sampled-token budget.
 
 A **rollout group** contains 16 tasks times four episodes: 64 initial attempts
 and zero to 64 actual retries. Collection uses one unchanged policy version.
-A **microbatch** is a memory-sized scoring/backward partition of that group,
-not a new normalization group or independent optimizer update.
+A **microbatch** contains the portion of the group that fits in memory for
+scoring and backward. All microbatches share one normalization group and one
+optimizer update.
 
 | Boundary | Trigger | What becomes committed | What does not happen |
 | --- | --- | --- | --- |
@@ -251,8 +250,8 @@ not a new normalization group or independent optimizer update.
 | Episode close | First grade passes, or retry is graded | Final episode record | No third attempt and no immediate optimizer step |
 | Optimizer commit | All 64 episode contributions accumulated and update succeeds | New policy version and consumed group | No reuse of the old group |
 
-The generated `<update>` span is a statement about state, not the authority for
-result assignment or optimizer commit. `commitToken` in current inference is
+The generated `<update>` span describes state. Result assignment and optimizer
+commit remain runtime operations. `commitToken` in current inference is
 also only token bookkeeping. Keep these meanings distinct in code names and logs.
 
 At the answer boundary, grade the frozen record. A required result absent at
@@ -329,9 +328,9 @@ not a supported tool runtime or future compatibility route.
 
 ## 4. Phase 1: startup and ownership
 
-Runtime config now authors `training.config.rl_kl_coefficient: 0.02` with typed
-loading, finite/nonnegative validation, finalized-config export, and
-`rlTrainingHP()` accessors. This training-policy field is outside the compiled
+Runtime configuration defines `training.config.rl_kl_coefficient: 0.02`.
+The loader validates that it is finite and nonnegative, exports it in the
+finalized configuration, and exposes it through `rlTrainingHP()`. This training-policy field is outside the compiled
 model-geometry schema. The executable RL objective remains pending; both source
 and document pseudocode read the resolved coefficient rather than hardcoding it.
 
@@ -340,9 +339,9 @@ registry validation, and the Data Hub selector accept it. RL checkpoint names
 round-trip and predecessor-stage selection points to SFT. The preparation switch
 in `Startup/SlidingWindow.cu::applySlidingWindows()` runs before corpus mutation:
 PT/SFT retain their paths, while RL explicitly rejects offline preparation until
-the recorded-episode adapter exists. Focused host checks pass in
-`Tests/test_rl_batch_preparation_host.py`; these are existing validation entrypoints,
-not results rerun for this documentation change or evidence of an RL optimizer.
+the recorded-episode adapter exists. Focused host checks in `Tests/test_rl_batch_preparation_host.py` cover the
+batch-preparation boundary. RL optimizer verification requires the proposed
+optimizer implementation.
 
 Implemented: Phase 1's RL branch bypasses offline SFT preparation and
 optimizer/epoch setup, prepares the first scheduled environment Goal, and returns
@@ -358,9 +357,9 @@ environment preparation must not be described as that handoff.
 | `training/Phases/Startup/Model/ParameterGroupRegistration.cu`, `ParameterRegistry.hpp` | Include all policy parameters in existing registration | No RL subset; no reference parameters in optimizer groups |
 | `training/Phases/Startup/OptimizerReady.cu` | Reuse optimizer initialization with RL settings | Existing RAdamW/accumulation ownership |
 
-The live policy and frozen SFT reference need distinct state/ownership. The
-reference is a scoring copy with gradients disabled, not a selectively frozen
-part of the policy. Fixture control, variable stores, parser state, and tool
+The live policy and frozen SFT reference each need their own state. The
+reference scores recorded prefixes with gradients disabled. The live policy
+retains all its trainable parameters. Fixture control, variable stores, parser state, and tool
 results are runtime data, not trainable parameters.
 
 ## 5. Phase 2 inference: grammar to runtime events
@@ -399,8 +398,7 @@ and separate it from status text before either disclosure path is reliable.
 Do not scrape a message into the transcript in explicit mode and accidentally
 reveal the withheld value.
 
-Pause/resume support belongs at the generation boundary, not in an optimizer
-kernel. After a runtime insertion, the existing continuation scheduler feeds every
+The generation coordinator owns pauses and resumes. After a runtime insertion, the existing continuation scheduler feeds every
 inserted token through the cache before the next sample. Reuse the implemented
 append/remap and resume path; do not introduce another continuation path.
 Sampled-action provenance already controls the generation budget across pauses;
@@ -408,7 +406,8 @@ observations and forced tokens occupy context capacity only. A future retry
 controller still needs an explicit fresh attempt-local budget.
 
 Current local retrieval can emit forced tokens with zero log probability.
-Zero is not a provenance flag. Prevent injected or replayed context from becoming
+Use token provenance to identify forced tokens, since a score of zero alone
+does not identify their origin. Prevent injected or replayed context from becoming
 executable grammar events, and resolve the TODO's retrieval-policy decision
 before claiming all generated actions are sampled from the scored distribution.
 
@@ -486,9 +485,10 @@ dispatcher, or variable-store mutations.
 | Phase 2 accumulation helpers and `runOptimizerWindowFromEpoch()` | Group-aware accumulation, existing clipping/optimizer dispatch | One update for the complete group; denominator stays `256 * 64` |
 | Existing Phase 2 logging/checkpoint handoff | Report RL outcomes and publish consumed-group/policy version | No CE/perplexity interpretation of policy loss |
 
-Normalize initial advantages within each task's four episodes. Snapshot the
-shared retry baseline once for all actual retries, calculate pending EMA values
-after batch scoring, and apply them once for subsequent groups. Publish the
+Normalize initial advantages within each task's four episodes. Use one
+snapshot of the shared retry baseline to score every actual retry. Calculate
+the next EMA values after batch scoring and apply them once for subsequent
+groups. Publish the
 baseline and policy-version metadata consistently with the completed optimizer
 update; a failed/incomplete update must not leave a checkpoint claiming the
 group was consumed. Exact equations and one/no-retry edge cases remain in the TODO.
@@ -521,10 +521,10 @@ unread values remain private through retries; injected marker text cannot trigge
 actions or close an answer; sampled `</answer>` closes both passing and failing
 attempts; and action masks preserve the causal row across insertions.
 
-Still to finalize: tool-adapter payload syntax, exact runtime context delimiters
-and transport mapping, READ's
-tokenizer representation, call/read/time/context limits, fixture rollback rules,
-and auxiliary/local-retrieval objectives. These are bounded design choices at
+The remaining decisions are tool-adapter payload syntax, runtime context
+delimiters and transport mapping, READ tokenizer representation, call, read,
+time and context limits, fixture rollback rules, and auxiliary and local
+retrieval objectives. These are bounded design choices at
 the insertion points above. They do not reopen the selected episode definition,
 answer grading boundary, all-parameter policy training, training-stage selection,
 or the result-disclosure boolean.

@@ -1,26 +1,38 @@
-# Automatic Bridges-2 model-store downloads
+# Download model artifacts from Bridges-2
 
-Run this on your PC in a separate Bash terminal; leave it running while
-training is submitted normally:
+Use the model watcher to synchronize checkpoints, optimizer files, and
+vocabularies from Bridges-2 to a local checkout. It can also reclaim older
+remote checkpoint files after verifying the local copies.
+
+## Prerequisites
+
+- A local checkout of G.R.I.M. with Python 3.10+ and OpenSSH.
+- Access to the Bridges-2 login and data transfer nodes with a configured SSH
+  key. See [SSH setup](#ssh-setup).
+
+## Start the watcher
+
+Run the watcher in a separate Bash terminal on your PC while training runs on
+Bridges-2. The following command also enables remote pruning.
 
 ```bash
 ./scripts/sync_models_bridges2.sh watch-models --prune-remote
 ```
 
-This Bash entry point launches the Python watcher. It also works directly as
+The shell script launches the Python watcher. You can also run it directly with
 `python scripts/watch_models_bridges2.py --prune-remote`.
 
 The same loop also downloads new or changed `vocab.bin` and `vocab.txt` from
 `resources/models/GRIM-text/training/data` into that directory locally. Vocabulary
 files are **always retained on the HPC**, including when `--prune-remote` is enabled.
 Other training data files, including the GRMT corpus and caches, are excluded.
-Missing vocabulary files are skipped until they appear. Vocabulary uses the
-same stability checks, atomic local replacement, and retry behavior as model files.
+Missing vocabulary files are skipped until they appear. The watcher applies the same stability checks, atomic local replacement, and
+retry behavior to vocabulary files as it does to model artifacts.
 
 The watcher recursively copies new or changed files from
 `/ocean/projects/cis250124p/uwadkins/G.R.I.M/resources/models/model_store`
-into this checkout's `resources/models/model_store`. Model subdirectories are
-scanned recursively for checkpoints, optimizer sidecars, and other artifacts.
+into this checkout's `resources/models/model_store`. The watcher scans model subdirectories for checkpoints, optimizer sidecars,
+and other artifacts.
 Configuration files are managed by Git and excluded from downloads: `.grimcfg`,
 `.json`, `.jsonc`, `.json5`, `.yaml`, `.yml`, `.toml`, `.ini`, `.cfg`, and `.conf`.
 This includes `model.grimcfg`, `model_config.json`, and `*_configuration.json`.
@@ -100,7 +112,7 @@ Then test `sftp bridges2-data` and run:
 - Ctrl+C stops the watcher without affecting the training job.
 
 Every successful scan prints a timestamped `Heartbeat: scan OK; N remote files`
-line, including idle scans. At the default interval it appears about every
+message, even when no files have changed. At the default interval it appears about every
 60 seconds while idle. Transfers and checksum verification can extend the time
 between scans; failed scans print a warning instead of a success heartbeat.
 
@@ -116,8 +128,8 @@ The OS releases that lock when the watcher exits or crashes.
 
 ## Remote retention and verification
 
-Checkpoint stage is identified by `checkpoint_PT_*.grimckpt` and
-`checkpoint_SFT_*.grimckpt`. "Latest" matches the trainer's ordering: most recent
+The watcher identifies stages from `checkpoint_PT_*.grimckpt` and
+`checkpoint_SFT_*.grimckpt` filenames. "Latest" matches the trainer's ordering: most recent
 modification time, then highest trailing epoch number, then filename. Empty
 checkpoints do not displace a nonempty retained checkpoint. Retention applies
 independently in every directory under the watched store, so one model never
@@ -144,11 +156,11 @@ the next checkpoint being written, and any atomic-write temporary files.
 The watcher cannot prevent a write failure if that working set already exceeds
 your quota. Startup cleanup also needs time to download and verify older files.
 
-This mirrors files individually, **not checkpoint/optimizer pairs as one
-transaction**. The parameter checkpoint writer already uses temporary files
+The watcher mirrors each file individually. The checkpoint and optimizer
+sidecar are not published locally as one transaction. The parameter checkpoint writer already uses temporary files
 and atomic rename. Optimizer sidecars currently write directly; unchanged
-metadata is a settling heuristic for those files, not a strict save-completion
-signal. A writer paused longer than a poll interval can appear finished. For
+metadata indicates that a sidecar's write may have settled, but cannot prove
+that saving has completed. A writer paused longer than a poll interval can appear finished. For
 strict pair completion, the trainer would need to publish a manifest/ready
 marker after both saves, or publish an immutable checkpoint directory atomically.
 Do not load an optimizer/checkpoint pair locally during an ongoing sync.

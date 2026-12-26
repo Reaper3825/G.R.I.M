@@ -1,8 +1,9 @@
-# Training Math: Current Source Contracts
+# Training math
 
-This page describes current PT/SFT training math and the source boundaries to
-verify. It is not a passing finite-difference test, current collapse diagnosis,
-or a recipe to restore removed encoder/readout centering or PC1 projection.
+Pretraining (PT) and supervised fine-tuning (SFT) share the same forward,
+backward, and optimizer infrastructure. The training loop prepares batches,
+weights the configured objectives across microbatches, and updates registered
+parameters after each accumulation window.
 
 ## 1. Prepared payload, forward, and loss
 
@@ -10,22 +11,21 @@ or a recipe to restore removed encoder/readout centering or PC1 projection.
 uploads the prepared `BatchPayload`, calls shared forward, and supplies its
 outputs plus matching device bindings to
 [AutogradTraining.cu](../../resources/models/GRIM-text/training/Autograd/AutogradTraining.cu).
-Geometry and valid target counts come from the payload, not a parallel loss
-workspace/config owner.
+The payload supplies geometry and valid target counts to the loss. The loss
+consumes that prepared data rather than deriving another set of counts.
 
 The primary objective is atom-insertion BCE when `EnableAtomIdentification`
 is set; otherwise it is text `autograd::unified_loss()`. Text batches with
 configured retrieval and queries also contribute weighted local-atom retrieval
-loss. Neural register-machine selection/transition and conventional MTP losses
-are not current objectives.
+loss.
 
 ### Text CE
 
 [AutogradLoss.cu](../../resources/models/GRIM-text/Shared/Loss/ComputeLoss/AutogradLoss.cu)
 owns saved log probabilities in `TextLossGradFn`.
 [CrossEntropyNLL.cu](../../resources/models/GRIM-text/Shared/Loss/ComputeLoss/CrossEntropyNLL.cu)
-uses target `-1` as zero supervision, rejects invalid target ranges, and verifies
-the measured forward count against `payload.lm_valid_tokens`.
+skips supervision at target `-1`, rejects invalid targets, and verifies the
+measured forward count against `payload.lm_valid_tokens`.
 
 For plain CE over `N` supervised positions:
 
@@ -39,13 +39,13 @@ into logits gradients from the saved probabilities. Smoothing, focal,
 negative-entropy regularization, and class balancing use their configured
 derivatives; they do not share the plain-CE shortcut. Class-balanced reduction
 uses the sum of target-class weights. See
-[LOSS_ARCHITECTURE_REFACTOR_FEB2026.md](LOSS.md).
+[Loss](LOSS.md).
 
 ## 2. Microbatch accumulation
 
-Let configured accumulation count be `M`; a particular window may contain
-fewer microbatches at the epoch end. Let primary supervised counts be `n_i`,
-with `N_window = sum_i n_i`.
+Let `M` be the configured accumulation count. The final window of an epoch can
+contain fewer microbatches. Let `n_i` be each microbatch's primary supervision
+count, with `N_window = sum_i n_i`.
 
 [AccumulationWeights.hpp](../../resources/models/GRIM-text/Shared/Batching/AccumulationWeights.hpp)
 implements the per-objective backward-root scale:
@@ -67,8 +67,8 @@ g_window = (1/M) * sum_i s_i * gradient(L_i)
          = sum_i (n_i/N_window) * gradient(L_i)
 ```
 
-This includes a short final window without reducing its contribution by its
-missing slots. Each objective is weighted by its own supervision count.
+The formula also normalizes a short final window over the microbatches it
+actually contains. Each objective is weighted by its own supervision count.
 For class-balanced microbatch losses this is a supervised-row-weighted mean of
 those microbatch objectives, not necessarily the same as one corpus-wide
 class-weight-sum reduction.
@@ -85,7 +85,7 @@ For `Y = X @ W.T`, MatMulGradFn in
 implements `dX = G @ W`, `dW = G.T @ X`, using accumulation beta `1.0`.
 [EmbeddingGradFn.cu](../../resources/models/GRIM-text/Shared/TensorContract/GradFns/EmbeddingGradFn.cu)
 scatter-adds the matching token/type-gated embedding contributions.
-Both paths add to the tied buffer rather than relying on overwrite ordering.
+Both paths add their gradients into the same tied buffer.
 
 [ParameterGroupRegistration.cu](../../resources/models/GRIM-text/training/Phases/Startup/Model/ParameterGroupRegistration.cu)
 registers tied embedding/LM-head weights once and rejects duplicate data-pointer
@@ -94,13 +94,12 @@ registration. Optimizer/clipping/zeroing all consume that same inventory.
 ## 4. GQA and readout
 
 The GQA reduction in `AutogradAttention.cu` sums grouped query-head dK/dV
-contributions into KV-head gradients, using `+=`. It does **not** multiply by
-the former `1/sqrt(heads_per_kv_group)` balancing factor.
+contributions into KV-head gradients using `+=`.
 
 [lm_head_GPU.cu](../../resources/models/GRIM-text/Layers/LMHead/lm_head_GPU.cu)
 applies row-local final RMSNorm and optional head-side SwiGLU residual adapter
-before projection. Configured token-type gating, positional behavior, and
-normalization remain distinct from removed centering/PC1 interventions.
+before projection. The model also uses its configured token-type gating and
+positional behavior.
 
 ## 5. Clipping and optimizer
 
@@ -112,8 +111,8 @@ RMS = sqrt(sum_all_registered_elements g*g / registered_element_count)
 ```
 
 When enabled and above the configured limit, one global coefficient scales
-the gradients. Component metrics are diagnostics, not independent clipping
-budgets. `runEpoch()` owns optimizer timing and
+the gradients. Component metrics report diagnostics. The clipping coefficient comes from the
+global measurement. `runEpoch()` owns optimizer timing and
 [OptimizerUpdate_GPU.cu](../../resources/models/GRIM-text/Shared/Optimizers/OptimizerUpdate_GPU.cu)
 dispatches the configured AdamW or RAdamW update.
 
@@ -122,20 +121,16 @@ Both optimizer step implementations apply group LR/decay multipliers.
 uses `m_hat * rsqrt(v_hat + ADAMW_EPSILON)`, with epsilon inside the square root.
 [RAdamW_Kernal_GPU.cu](../../resources/models/GRIM-text/Shared/Optimizers/RAdamW/RAdamW_Kernal_GPU.cu)
 uses its rectification policy and `sqrt(v_hat) + epsilon` in the rectified
-denominator. Do not collapse these distinct formulas into one alleged kernel.
+denominator. Keep the two optimizer formulas distinct when checking their derivatives or
+updates.
 Bias correction uses the optimizer step's actual chronology.
 
-Final RMS gamma has no current hardcoded slow-LR `0.1` registration.
 LoRA mode optimizes only registered A/B pairs while base tensors are frozen.
-See [LEARNED_PARAMETERS.md](PARAMETERS.md).
+See [Learned parameters](PARAMETERS.md).
 
-## 6. Verification boundaries
+## 6. Verification
 
-Validate derivatives against the exact configured objective, additive
-branched/tied gradients, padding/type gates, partial windows, and optimizer
-resume state using focused tests before making runtime correctness claims.
-Historical fixed token IDs, gradient magnitudes, and weight-decay ratios do
-not describe every current model. Diagnose a present run with
-[LOG_FILE_CONVENTION.md](../LOG_FILE_CONVENTION.md).
-
-No trainer/model/GPU target was built or run for this documentation maintenance.
+Use focused tests for the configured objective's derivatives, additive
+branched and tied gradients, padding and token-type gates, partial windows,
+and optimizer resume state. For a specific training run, record the input
+artifact and configuration using [log attribution](../LOG_FILE_CONVENTION.md).

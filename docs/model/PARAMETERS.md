@@ -1,6 +1,8 @@
 # GRIM-text Learned Parameters Reference
 
-This inventory describes the current source, not a fixed model-size example.
+This reference lists parameter names, ownership, stored shapes, and the
+configuration that controls registration. Dimensions depend on the selected
+model.
 Tensor owners and inventory slices are defined in
 [ParameterRegistry.hpp](../../resources/models/GRIM-text/training/Phases/Startup/Model/ParameterRegistry.hpp);
 [ParameterGroupRegistration.cu](../../resources/models/GRIM-text/training/Phases/Startup/Model/ParameterGroupRegistration.cu)
@@ -23,9 +25,8 @@ Use the finalized Phase 1 config snapshot and the actual tensor shapes:
 | `r` | Rank for the particular enabled LoRA matrix class |
 
 [HyperparameterGroupings.hpp](../../resources/models/GRIM-text/Shared/HyperParameters/HyperparameterGroupings.hpp)
-derives grouped read views from the authoritative config. Layer count, bias
-gates, precision, freezing, and feature gates are model/config facts, not
-constants maintained by this document.
+derives grouped read views from the finalized configuration. Read layer count,
+bias gates, precision, freezing, and other feature gates from that configuration.
 
 ## Base parameter inventory
 
@@ -49,7 +50,7 @@ implemented through the configured positional-bias/rotation path.
 The head-side SwiGLU residual adapter is distinct from LoRA:
 `z = RMSNorm(h)`, followed, when enabled, by
 `u = z + alpha * ((SiLU(z @ W_gate) * (z @ W_up)) @ W_down)`.
-`alpha` is an authored scalar, not an additional learned tensor. See
+Configuration supplies the scalar `alpha`. It is not learned. See
 [lm_head_GPU.cu](../../resources/models/GRIM-text/Layers/LMHead/lm_head_GPU.cu).
 
 ### Encoder attention and normalization
@@ -76,8 +77,7 @@ per-head `alpha_q`/`alpha_k` tensors or sandwich-normalization gains.
 
 ### Encoder feed-forward
 
-These are the registry's stored shapes; do not transpose the inventory merely
-to match a preferred mathematical notation.
+The table records the stored tensor orientation used by the registry.
 
 | Owner field | Registered suffix | Stored shape | Gate |
 |---|---|---|---|
@@ -98,8 +98,7 @@ to match a preferred mathematical notation.
 These owners are `AtomInsertionBoundaryParameterTensors` and
 `LocalAtomRetrievalParameterTensors`. Atom insertion is grouped as LM-head
 parameters; retrieval uses `ARG_SELECTOR` precision/type metadata and encoder
-statistics. That enum name does not imply the removed decode-time slot selector
-is active.
+statistics.
 
 ## LoRA inventory
 
@@ -117,9 +116,9 @@ five matrix classes, each with its own rank/alpha/precision:
 
 These shapes come from `makeLoRAMatrixSpecs()` and `registerLoRAParameters()`.
 The separate `checkpoint_parameter_groups` records the base inventory.
-Do not include frozen base tensors in the LoRA optimizer or mistake
-model-side adapter support for completion of the planned MMO personalization
-queue. See [GRIM_TEXT_LORA_SUPPORT_PLAN.md](plans/LORA_PERSONALIZATION.md).
+The optimizer uses the A/B inventory and checkpoint I/O uses the base
+inventory. See the [LoRA personalization plan](plans/LORA_PERSONALIZATION.md)
+for MMO integration.
 
 ## Registration, tying, and optimizer policy
 
@@ -128,14 +127,13 @@ queue. See [GRIM_TEXT_LORA_SUPPORT_PLAN.md](plans/LORA_PERSONALIZATION.md).
 - `ParameterGroup` borrows a tensor and optimizer moment bindings. Duplicate
   names or duplicate data-pointer registration reject the complete transaction.
 - Base registrations use `wd_mult=1.0` and `lr_mult=1.0` unless an explicit
-  registration changes them. Final gamma does not currently receive the old
-  hardcoded `lr_mult=0.1`.
+  registration changes them.
 - LoRA registration uses `wd_mult=0.0`, `lr_mult=1.0`, and class-specific precision.
 - Optimizer step implementations apply `effective_lr = learning_rate *
   group.lr_multiplier` and effective decay using `group.upsilon` and
   `group.weight_decay_multiplier`.
-- Precision metadata selects the compute policy; current stored parameter and
-  checkpoint payload bytes are FP32.
+- Precision metadata selects how computation runs. The current parameter storage
+  and checkpoint payloads use FP32.
 
 Optimizer behavior is implemented in
 [AdamW_Kernal_GPU.cu](../../resources/models/GRIM-text/Shared/Optimizers/AdamW/AdamW_Kernal_GPU.cu)
@@ -152,10 +150,7 @@ weight tables.
 
 Base checkpoint I/O and LoRA training resume I/O have different inventories.
 [LoRATrainingCheckpoint.hpp](../../resources/models/GRIM-text/Common/LoRATrainingCheckpoint.hpp)
-defines the separate LoRA training format; registry enum values reserved for
-retired components are not current tensor owners.
-
-ReasoningHead, neural ExecutionBlock/register-machine parameters, NumberEncoder,
-SlotSeedEncoder, decode-time slot selector, learned uncertainty-loss weights,
-and conventional MTP heads are not part of the current live inventory.
-Historical architecture documents are under [legacy](../legacy).
+defines the separate LoRA training format. Use the manifest and registered
+inventory to resolve checkpoint entries. See
+[development history](history/README.md#other-superseded-model-mechanisms) for
+older architecture-specific parameters and reserved enum values.

@@ -1,10 +1,8 @@
 # RMSNorm Analysis Report - GRIM-text Training Diagnostics
 
-> Historical log snapshot. The dimensions, measurements, owner names, and
-> health assessments below describe the cited `training_run.log`, not a newly
-> checked model. Current normalization/readout math is documented in
-> [RMSNorm and readout](../RMSNORM_READOUT.md); no runtime validation is
-> performed by retaining this analysis.
+> **Historical report:** The dimensions, measurements, owner names, and health
+> assessments below describe the cited `training_run.log`. For current formulas
+> and implementation details, see [RMSNorm and readout](../RMSNORM_READOUT.md).
 
 **Date:** Generated from `training_run.log`  
 **Model:** GRIM-text Transformer (12 encoder layers)  
@@ -14,7 +12,8 @@
 
 ## Executive Summary
 
-This analysis traces all RMSNorm-related diagnostics from the GRIM-text training log to understand normalization behavior during forward and backward passes. The key findings are:
+This report examines the RMSNorm diagnostics from forward and backward passes
+in the cited training log. The table summarizes the original findings.
 
 | Aspect | Status | Details |
 |--------|--------|---------|
@@ -74,7 +73,7 @@ From log lines 147-149:
 | 10 | 1.0000 | 1.0000 | ✅ |
 | 11 | 1.0000 | 1.0000 | ✅ |
 
-**Conclusion:** All gamma parameters correctly initialized to 1.0, matching expected behavior for RMSNorm initialization.
+All gamma parameters were initialized to 1.0, as expected in this run.
 
 ---
 
@@ -101,7 +100,8 @@ The diagnostic tags `[Issue91-FWD-rms_input]` and `[Issue94-RMSNorm-INPUT/OUTPUT
 
 ### 3.2 Layer 0 Anomaly Analysis
 
-**Observation:** Layer 0 receives embedding output with significantly lower RMS (0.1767) compared to deeper layers (~2.0).
+Layer 0 received embedding output with an RMS of 0.1767. Deeper layers received
+activations with RMS values around 2.0.
 
 **Explanation:** 
 - Layer 0 input comes directly from embeddings (after ScratchBlock)
@@ -114,7 +114,8 @@ The diagnostic tags `[Issue91-FWD-rms_input]` and `[Issue94-RMSNorm-INPUT/OUTPUT
 [Issue94-RMSNorm-OUTPUT] layer=0: per_row_rms: 0.9837-0.9838
 ```
 
-The RMSNorm correctly normalizes this lower-magnitude input to output RMS≈0.98, which is slightly below 1.0. This is expected behavior due to the narrow input range.
+RMSNorm produced an output RMS of approximately 0.98, slightly below 1.0.
+The original report attributed this to the narrow input range.
 
 ### 3.3 RMSNorm Normalization Quality
 
@@ -139,11 +140,12 @@ From log line 1686:
 [AutogradTraining] INFO: Step 3: Final RMSNorm applied with autograd
 ```
 
-This confirms the final normalization before LM head is properly tracked by the autograd system.
+The log records autograd applying final normalization before the LM head.
 
 ### 4.2 Gradient Flow Through RMSNorm (Batch 0)
 
-The backward pass logs show gradients flowing through RMSNorm operations with tag `[MATMUL-BWD-TO-A] op=rms_norm` and `[RMS-BWD-IN]`:
+The tags `[MATMUL-BWD-TO-A] op=rms_norm` and `[RMS-BWD-IN]` record the RMSNorm
+gradient flow.
 
 | Call | numel | grad_max | grad_rms | Layer Context |
 |------|-------|----------|----------|---------------|
@@ -232,7 +234,8 @@ Embedding Backward
 | 10 | 2.2135 | 2.2473 | +1.5% |
 | 11 | 2.2314 | 2.2546 | +1.0% |
 
-**Observation:** Slight increase in input RMS across layers from Batch 0 to Batch 1 (~1-3%), indicating normal model activation dynamics.
+From Batch 0 to Batch 1, the input RMS of most layers increased by roughly
+1–3%. The original report interpreted this as normal activation behavior.
 
 ### 5.2 Output RMS Consistency
 
@@ -267,7 +270,8 @@ From log lines 557-571, Layer 0 Flash Attention shows extreme LSE (Log-Sum-Exp) 
 
 ### 6.2 Cause Analysis
 
-The LSE explosion in Layer 0 is caused by the QKV output magnitude issue documented in `[DebugQKVExpectations]`:
+The original analysis attributed the unusually large Layer 0 LSE values to the
+QKV output magnitude recorded by `[DebugQKVExpectations]`.
 
 ```
 ACTUAL OUTPUT [7168 × 1280]: rms=10.4451 (expected ~0.85)
@@ -280,7 +284,8 @@ With Q/K values having RMS of ~10.5 instead of ~1.0:
 - Actual: scores have std ~100 (10.5 × 10.5 / 8 ≈ 14)
 - LSE = log(sum(exp(scores))) → explodes with large score magnitudes
 
-**Note:** This is related to Issue #95 (Layer 0 QKV magnitude anomaly), not an RMSNorm bug.
+The investigation associated the anomaly with Issue #95, which concerns Layer
+0 QKV magnitude.
 
 ---
 
@@ -328,8 +333,10 @@ From the gradient flow pattern:
 ### 8.3 Recommendations
 
 1. **Monitor gamma updates:** Track gamma parameter changes during training to ensure learning
-2. **Layer 0 scrutiny:** The embedding→Layer 0 transition has unique characteristics worth monitoring
-3. **Gradient component tracking:** Current `rms` gradient component in `[GradTrace]` appears healthy
+2. **Layer 0 input:** Track the RMS at the transition from embedding output to
+   Layer 0.
+3. **Gradient component tracking:** In this run, the `rms` component in
+   `[GradTrace]` appeared healthy.
 
 ---
 

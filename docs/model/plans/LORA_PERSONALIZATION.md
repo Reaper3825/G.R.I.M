@@ -1,12 +1,14 @@
 # GRIM-text LoRA Support Plan
 
-Status: mixed implementation map and future MMO personalization design.
-Model-side LoRA ownership, low-rank forward binding, A/B-only training registration,
-and resumable training checkpoints are implemented. The permanent rolling-context
+**Status:** Model-side LoRA ownership, low-rank forward binding, A/B-only
+training registration, and resumable training checkpoints are implemented. The permanent rolling-context
 boundary, personalization queue, inference-artifact publication/reload, and
 adapter-aware MMO readiness remain future work.
 
-This document turns the MMO requirement that "LoRA is the personalization bridge" into a repository-grounded implementation plan for GRIM-text. It covers the permanent-session source boundary, adapter artifact, inference application, process/config handoff, publication/reload, training ownership, and verification needed before MMO can require a personalized router.
+This plan explains how MMO would use LoRA for personalization in GRIM-text. It
+describes the permanent conversation, adapter files, inference application,
+startup configuration, training, publication, and verification needed before
+MMO can require a personalized router.
 
 ## Outcome
 
@@ -21,13 +23,18 @@ validated router-only LoRA artifact
 GRIM-text inference worker
 ```
 
-The adapter remains separate for its entire lifetime. Inference must never merge the LoRA delta into the base tensor buffers or write either artifact. A separate trainer may read the base checkpoint and training inputs, but may publish only a LoRA artifact.
+Keep the adapter separate for its entire lifetime. Inference must not merge
+the delta into the base tensors or write either artifact. The proposed trainer
+can read the base checkpoint and training inputs, but may publish only a LoRA
+artifact.
 
-The selected future design gives GRIM one permanent conversation. `SessionContextManager` is Buffer 1: the active short-term context for that conversation. When token pressure advances beyond a safe boundary, it freezes and retires part of the oldest active span. That boundary feeds both the existing memory pipeline and the near-term LoRA personalization queue. Context retirement and LoRA training are separate transactions: Buffer 1 advances without waiting for training, and inference retains the current window and adapter until a candidate is accepted. Whether requests run concurrently with training is a resource-mode decision.
+The selected future design gives GRIM one permanent conversation. `SessionContextManager` is Buffer 1: the active short-term context for that conversation. When the serialized prompt approaches the configured token limit, it freezes
+and retires part of the oldest active span. Retired spans feed the existing
+memory pipeline and provide eligible examples for the planned LoRA queue. Context retirement and LoRA training are separate transactions: Buffer 1 advances without waiting for training, and inference retains the current window and adapter until a candidate is accepted. Whether requests run concurrently with training is a resource-mode decision.
 
 ## What exists today
 
-The body-side MMO model contract is partially ready:
+MMO already provides the following configuration and supporting components.
 
 - `MMO/Shared/MMD.hpp` has router-only `ModelInfo::lora_path` and `hard_copy_path` fields.
 - `MMO/Core/Registries/ModelRegistry.cpp` rejects those fields on sub-models.
@@ -47,13 +54,12 @@ The body-side MMO model contract is partially ready:
 | Implemented host metadata/process boundary | [ModelRegistry.cpp](../../../MMO/Core/Registries/ModelRegistry.cpp) retains router-only `lora_path`/`hard_copy_path` metadata; [ProcessManager.cpp](../../../MMO/Core/ProcessManager.cpp) launches with named public/worker ports, not model/vocab/adapter overrides. Neither connects `mmo.router.lora_path` to model adapter loading. |
 | Future body lifecycle | [SessionContextManager.cpp](../../../MMO/Core/SessionContextManager.cpp) owns session history and pending interaction state; token-pressure retirement, boundary artifacts, durable personalization manifests/queue, candidate evaluation/publication, adapter identity readiness, and coordinated reload are not implemented. |
 
-Model runtime support is not evidence that a deployed personalized MMO router,
-dedicated micro-trainer, or inference `.grimlora` artifact loader exists.
-The training checkpoint is a resumable training product, **not** that proposed
-inference artifact. [LoRAPlan.md](../../../resources/models/GRIM-text/GRIM/Docs/LoRAPlan.md)
+Model-side LoRA runs the low-rank forward and training paths. The personalized
+MMO router, dedicated micro-trainer, and inference `.grimlora` loader remain
+planned. The existing training checkpoint stores resumable training state. [LoRAPlan.md](../../../resources/models/GRIM-text/GRIM/Docs/LoRAPlan.md)
 is orientation/design history; its planning labels do not override the source above.
 
-The current worker/process chain:
+The current processes and their responsibilities are listed below.
 
 - `resources/models/GRIM-text/GRIM/grim_text_server.cpp` is an HTTP bridge. The actual model owner is the `train_gpu --inference` child process.
 - `train_gpu --inference` is the model owner; it finalizes the actual config snapshot using runtime policy plus selected compiled model facts. Launchers do not reconstruct model configuration.
@@ -64,17 +70,18 @@ The current worker/process chain:
 - Model tensor ownership, low-rank forward application, LoRA-only optimizer registration, and training checkpoint format/lifecycle exist. A distinct inference-artifact loader, adapter identity endpoint, and personalized router reload/publication protocol do not.
 - `ModelRegistry` enforces "sub-models cannot have LoRA" but does not yet enforce "an enabled/enforced router must have a valid LoRA."
 
-The startup prerequisite is fixed: `train_gpu` consumes one finalized snapshot,
-with `ai_config.json` policy and selected `model.grimcfg` facts. Future router
-artifact integration must extend those authoritative owners, not add a launcher
-override, second grouping owner, or sidecar policy.
+At startup, `train_gpu` consumes one finalized snapshot combining runtime
+policy from `ai_config.json` with the selected `model.grimcfg`. Future router
+artifact loading must use that configuration rather than introducing another
+launcher override, grouping owner, or sidecar policy.
 
 ## Model-side V1 contract and future router policy
 
 ### Adapter targets
 
-Model-side V1 supports exactly five independently enabled matrix classes in every
-transformer layer; the earlier attention-only proposal is superseded:
+Model-side V1 supports five independently enabled matrix classes in every
+transformer layer. The table includes the implemented FFN targets as well as
+attention.
 
 | Target | Current base shape | LoRA factors | Forward delta |
 |---|---:|---:|---|
@@ -96,15 +103,15 @@ The concrete attention target identities are `layerN_qkv_weight` and
 
 For an illustrative `d_model=768`, 12-head/4-KV-head, 12-layer model,
 `qkv_dim=1280`; rank-8 attention-only adapters have 344,064 parameters.
-That is not the complete five-class inventory or a claim about the selected
-compiled model. FFN dimensions, enabled classes, per-class ranks, and precision
-must be read from finalized model/training configuration.
+The example counts only attention adapters. Read FFN dimensions, enabled
+classes, per-class ranks, and precision from the finalized model and training
+configuration to compute the complete inventory.
 
 ### Initialization and numeric policy
 
 - Trainable `A` uses seeded Xavier-uniform initialization in current assembly.
 - Trainable `B` starts at zero, making a new adapter exactly behavior-neutral before training.
-- Current registration stamps per-class precision from authoritative configuration; do not substitute this plan's old FP32-only policy.
+- Registration uses per-class precision from the finalized configuration.
 - Adapter-specific dropout is not an implemented policy in this map; any future choice must be authored and validated in the existing config owner.
 - Multiple active adapters and per-request adapter selection are out of scope. One GRIM-text router process has exactly one active adapter.
 
@@ -294,8 +301,7 @@ through the model forward's existing policy:
 - inference: no autograd graph, read-only A/B tensors;
 - LoRA trainer: autograd tracks A/B while base projection tensors remain detached/frozen.
 
-The factored projection is implemented without base merging. Kernel fusion is a
-future measured optimization, not a reason to replace the current primitive.
+The factored projection is implemented without base merging. Kernel fusion remains an optimization to evaluate with measurements.
 
 ### 6. Future adapter-aware status and observability
 
@@ -317,13 +323,15 @@ Add adapter identity to the internal and public status surfaces:
 }
 ```
 
-The body should not mark the router ready merely because the port answers. Readiness requires the expected adapter ID/revision and verified base fingerprint when personalization is required.
+When personalization is required, MMO must verify the expected adapter ID,
+revision, and base fingerprint before marking the router ready.
 
 Log per-process identity at startup. Per-request logs should include adapter ID/revision, not file contents. Add aggregate adapter overhead timing around the low-rank projections before considering fusion.
 
 ## Future publication and reload
 
-Training is out-of-band. The publication sequence is:
+Training runs independently of inference. The proposed publication process is
+as follows.
 
 1. Trainer writes `<lora_path>.tmp` in the same directory.
 2. Trainer flushes and closes the file.
@@ -334,7 +342,11 @@ Training is out-of-band. The publication sequence is:
 7. The body detects the new artifact identity and restarts the router process.
 8. Readiness succeeds only after status reports the new adapter identity.
 
-V1 uses process restart, not in-process tensor mutation. This follows the MMO v1 one-process-per-model rule and guarantees that no request observes a half-replaced adapter registry. If the new process fails readiness, restore/restart the previous known-good artifact and surface a structured personalization-load error.
+V1 plans to restart the process when an adapter changes. This follows MMO's
+one-process-per-model rule and prevents requests from seeing a partially
+replaced adapter registry. If the new process fails its readiness check,
+restore the previous known-good artifact, restart, and report a structured
+personalization-load error.
 
 In-flight requests may finish on the old process before restart. New requests must not be admitted between drain and verified readiness.
 
@@ -365,7 +377,7 @@ one permanent GRIM conversation
   -> rolling token-pressure boundary
        -> Buffer 2/3 memory consolidation and exact retrieval references
        -> eligible personalization sequences for LoRA
-  -> bounded LoRA-only trainer (1-interval set/learned sequences)
+  -> bounded LoRA-only trainer (1–10 new sequences)
   -> evaluated candidate adapter
   -> safe-boundary adapter activation
 ```
@@ -374,9 +386,9 @@ Buffer 1 owns what the model needs now: system/personality instructions, current
 
 ### Token-pressure boundary
 
-The future boundary is based on tokens produced by the real GRIM tokenizer,
-not message count. Current history trimming uses `conversation_history_size`;
-effective context capacity comes from the selected compiled model, not an old
+The planned boundary measures tokens with the active GRIM tokenizer. Current
+history trimming uses the message count in `conversation_history_size`.
+Effective context capacity comes from the selected compiled model, not an old
 `training.config.max_seq_len=1024` assumption. Message-count trimming must be replaced by token accounting before this feature is enabled.
 
 Let:
@@ -431,7 +443,9 @@ ContextBoundaryArtifact
   validation_status
 ```
 
-The artifact is both a compact continuation record and the handoff envelope. It preserves exact source/memory references so a gist does not become the only copy of a fact. The LoRA queue consumes only its eligible `personalization_candidates`; it does not blindly train on every retired message.
+The artifact records the compacted conversation state and passes references to
+the memory and personalization pipelines. It preserves exact source and memory
+references so the gist does not become the only record of a fact. The LoRA queue consumes only its eligible `personalization_candidates`; it does not blindly train on every retired message.
 
 Good personalization candidates include confirmed corrections, repeated stable preferences, successful recurring intent-to-tool mappings, response-style preferences, and bounded RL/direct-feedback signals tied to inspectable source events. One-off facts, secrets, temporary paths, transient visual observations, unresolved claims, and raw capsule prose are memory/retrieval material unless separately promoted by policy.
 
@@ -504,7 +518,11 @@ dropout would require an explicit new authored policy.
 
 ## Future frequent micro-training operating model
 
-The expected workload is not a conventional fine-tuning run. Rolling context boundaries may accumulate roughly 1-interval set/learned new eligible personalization sequences and trigger training as often as once per hour. The trainer must therefore be resumable, bounded, cheap to invoke, and safe on tiny datasets. It remains a near-term component of this design, not a deferred replacement for context management.
+Rolling context boundaries may supply one to ten eligible personalization
+sequences per run, with training as often as once per hour. The trainer must
+resume existing state, limit the number of steps, keep startup overhead low,
+and account for the risk of overfitting small datasets. It consumes eligible
+examples from context management.
 
 ### Trigger and queue policy
 
@@ -517,7 +535,10 @@ Recommended trigger rule:
 - require at least `min_new_sequences_per_run` (initially 1); and
 - debounce after new input so a burst becomes one run rather than several one-example runs.
 
-The scheduler takes an immutable manifest snapshot of at most 1-interval set/learned new sequence IDs, including their boundary and source-memory references. Records arriving after the snapshot remain pending for the next run. A single-writer lease prevents overlapping trainers or publishers.
+The scheduler freezes a manifest containing at most
+`max_new_sequences_per_run` new sequence IDs and their boundary and source-memory
+references. Records arriving after the snapshot remain pending for the next run.
+A single-writer lease prevents trainers or publishers from overlapping.
 
 Suggested canonical `ai_config.json` section:
 
@@ -554,7 +575,9 @@ Suggested canonical `ai_config.json` section:
 }
 ```
 
-These are starting limits, not claimed optimal values. Training telemetry must record actual startup time, step time, peak VRAM, and evaluation time so the interval and step budget can be tuned locally.
+These limits are proposed starting values. Record startup time, step time,
+peak VRAM, and evaluation time so the interval and step budget can be tuned
+against measurements.
 
 ### What "LoRA-only training" means mechanically
 
@@ -570,7 +593,8 @@ The full transformer still performs forward computation, and backward propagatio
 
 The existing TensorContract matmul creates a gradient node when either input requires gradients and records the two inputs' flags independently. This is compatible with frozen base weights plus trainable LoRA branches, but it needs an explicit test for input-gradient propagation with `base_weight.requires_grad=false` before relying on it.
 
-Do not implement LoRA mode by building the normal full-model `parameter_groups` and then assigning a zero learning rate. Base groups must be structurally absent from the LoRA optimizer. This avoids full-model moment allocation, accidental weight decay, unnecessary gradient buffers, and a future configuration mistake re-enabling base updates.
+Build the LoRA optimizer with only the A/B entries. Setting a zero learning rate
+on the full-model `parameter_groups` would leave base groups in its inventory. This avoids full-model moment allocation, accidental weight decay, unnecessary gradient buffers, and a future configuration mistake re-enabling base updates.
 
 ### Resumable trainer state
 
@@ -655,7 +679,7 @@ This prevents an hourly scheduler from repeatedly training and rejecting the sam
 - Add tokenizer-measured prompt accounting, monotonic event/token positions, pinned state, a recent-tail budget, and a compression frontier to `SessionContextManager`.
 - Add immutable `ContextBoundaryArtifact` snapshots with dialogue state, episodic gist, memory references, correction/reward provenance, and personalization candidates.
 - Commit boundary artifacts atomically and advance the frontier with compare-and-swap semantics while new turns append beyond the frozen cutoff.
-- Feed eligible candidates from committed boundaries into the durable 1-interval set/learned sequence LoRA queue.
+- Feed eligible candidates from committed boundaries into the durable LoRA queue for eligible sequences.
 
 Exit criterion: one permanent conversation can pass multiple configured context limits without changing session identity, silently dropping live state, or waiting for LoRA training; every retired span has exact source/memory provenance and can feed the trainer.
 
@@ -691,7 +715,7 @@ Exit criterion: a deterministic non-zero fixture changes expected logits, a zero
 ### Slice 3 - Trainer and candidate publication
 
 - Add the separate on-demand micro-trainer lifecycle using the implemented A/B-only optimizer inventory.
-- Add the durable 1-interval set/learned sequence queue, immutable run manifests, replay sampling, and idempotent example IDs.
+- Add the durable queue for eligible sequences, immutable run manifests, replay sampling, and idempotent example IDs.
 - Add dataset normalization for boundary/correction/tool/approved-memory inputs with response-token loss masks.
 - Reuse implemented `.grimlorackpt` resume; add bounded micro-run/manifest semantics, candidate evaluation, inference artifact export/publication, and rollback.
 - Integrate ResourceCoordinator leases and the default exclusive-GPU drain/train/restart lifecycle.
@@ -708,7 +732,7 @@ Exit criterion: jobs containing 1, 5, and 10 new sequences can resume LoRA-only 
 
 Exit criterion: an atomic adapter update becomes active on the next verified router process without partial reads or base-only fallback.
 
-## Required tests (validation design, not results from this documentation change)
+## Required tests (validation design)
 
 ### Artifact and validation
 
@@ -735,8 +759,8 @@ Exit criterion: an atomic adapter update becomes active on the next verified rou
 
 ### Frequent micro-training
 
-- Trigger at 1-interval set/learned pending sequences or the configured maximum age, never with zero sequences.
-- Snapshot at most 1-interval set/learned IDs; examples arriving during a run stay queued for the next run.
+- Trigger at the configured sequence threshold or maximum age, with at least one pending sequence.
+- Snapshot at most `max_new_sequences_per_run` IDs. Examples arriving during a run stay queued.
 - Run successfully with 1, 5, and 10 new sequences plus deterministic replay.
 - Verify normal base `parameter_groups` are absent from the trainer optimizer and have no moment tensors.
 - Verify frozen base matmuls propagate required activation gradients without producing base-weight gradients.
@@ -783,7 +807,7 @@ LoRA support is ready for enforced MMO only when all of the following are true:
 - both attention execution paths apply the adapter;
 - status proves which base and adapter are active;
 - the trainer updates only adapter tensors and cannot save the base;
-- hourly/on-demand 1-interval set/learned sequence jobs resume LoRA-only optimizer state and obey bounded step/resource policies;
+- hourly or on-demand jobs of one to ten sequences resume LoRA-only optimizer state and obey the configured step and resource limits;
 - committed rolling boundaries feed those jobs without changing the single permanent session or placing training on the context-compaction critical path;
 - publication is atomic and restart/rollback is coordinated;
 - corrupt, missing, stale, or incompatible adapters fail closed;
@@ -791,7 +815,9 @@ LoRA support is ready for enforced MMO only when all of the following are true:
 
 ## Deferred decisions
 
-- FFN, LM-head, selector, or ExecutionBlock targets.
+- Additional LM-head adapter targets. FFN gate, up, and down targets are already
+  implemented. The historical selector and ExecutionBlock targets were retired
+  with those model components.
 - Per-user multi-adapter hosting.
 - Adapter composition or weighted stacking.
 - Request-time enable/disable or scaling.

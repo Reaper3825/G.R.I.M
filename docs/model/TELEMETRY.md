@@ -1,8 +1,9 @@
 # Telemetry
 
-Lattice measurement, sigma/raw-mirror math, and the retained observer API are
-one documentation domain. Measurements must not be mistaken for a connected
-adaptive training controller.
+Training telemetry records model and optimizer statistics for monitoring and
+analysis. The lattice maintains running means, variance estimates, and slope
+and outlier statistics at multiple update levels. CSV output records measured
+values. The observer API can classify conditions.
 
 ## Lattice statistics
 
@@ -20,14 +21,14 @@ sigma = sqrt(max(m2-mu*mu, epsilon*mu*mu, 0))
 ```
 
 The kernel records `sigma_jump = sigma - old_sigma_prev`, updates `v_sigma`,
-then assigns `sigma_prev = sigma`. Slope computation happens **after** this
-assignment: the field named `sigma_prev` contains current sigma at that point.
-Do not document its slope denominator as the prior update's sigma.
+then assigns `sigma_prev = sigma`. The kernel computes the slope **after** this assignment. At that point,
+`sigma_prev` holds the current sigma and the slope uses that value in its
+denominator.
 
 Raw and normalized first-sample slopes are zero. The scale-aware floor can
 produce nonzero first-sample sigma for nonzero observations; a zero observation
-can still have zero sigma. The guard, not an assumed positive initial variance,
-prevents the first-sample slope spike.
+can still have zero sigma. The first-sample guard prevents a slope spike even if the initial variance is
+zero.
 
 | Metric | Dependency |
 |---|---|
@@ -47,25 +48,21 @@ prevents the first-sample slope spike.
 | `delta_sigma` | Sigma minus slow sigma anchor |
 
 Higher levels update on their stride using the preceding level's mean and the
-same bias correction/floor/slope guards. Raw mirrors remove particular
-normalization dependencies, not every dependency of an adaptive cutoff.
+same bias correction/floor/slope guards. Raw counterparts omit specific normalization steps. An adaptive cutoff can
+still depend on sigma, as the `outlier_raw` expression demonstrates.
 
 ## Active measurement and logging
 
 [TelemetryUpdate.cu](../../resources/models/GRIM-text/Shared/Telemetry/TelemetryUpdate.cu),
 the lattice, and [TelemetryCsvLogger.cu](../../resources/models/GRIM-text/Shared/Telemetry/TelemetryCsvLogger.cu)
-remain measurement/logging paths. These are distinct from the retained decision
-observer. Identify the log/CSV, stream/level, sample count, and active config
-when interpreting spikes. Old CV/autocorrelation and multi-thousand-step
-transient numbers are historical observations, not guarantees of these equations.
-See [log attribution](../LOG_FILE_CONVENTION.md).
+measure and log training statistics. When interpreting spikes, identify the
+log or CSV file, stream, level, sample count, and selected configuration. See
+[log attribution](../LOG_FILE_CONVENTION.md).
 
 ## Monitoring boundary
 
-The April 2026 cleanup removed skip/quarantine/rescale/noise/cooldown/restart
-actions from the observer.
 [TelemetryControl_GPU.hpp](../../resources/models/GRIM-text/Shared/Telemetry/TelemetryControl_GPU.hpp)
-now exposes Continue/FatalError only. `ControlDecision` is 48 bytes with action,
+exposes Continue/FatalError. `ControlDecision` is 48 bytes with action,
 spike severity, accumulation-bug flags, ratio, normalized gradient, error code,
 and padding. Persistent observer state is 64 bytes.
 
@@ -74,16 +71,12 @@ can classify spike severity and repeated low-gradient/nonzero-loss conditions.
 Its diagnostic normalized gradient is not a command to modify parameter grads.
 
 [TelemetryInitInputs.cu](../../resources/models/GRIM-text/training/Phases/Startup/Telemetry/TelemetryInitInputs.cu)
-authors observer config, and [Phase1_Startup.hpp](../../resources/models/GRIM-text/training/Phases/Phase1_Startup.hpp)
-retains config/controller fields. Current phase call sites do not invoke
-`TelemetryControl::evaluate()` as a per-step training controller.
-Class/config/kernel existence alone is not evidence of live decisions.
+builds the observer configuration, and [Phase1_Startup.hpp](../../resources/models/GRIM-text/training/Phases/Phase1_Startup.hpp)
+owns the configuration and controller fields. The live Phase 2 loop does not
+invoke `TelemetryControl::evaluate()` for per-step decisions.
 
 Actual [Phase2 checks](../../resources/models/GRIM-text/training/Phases/Phase2_TrainingLoop.cu)
 and [autograd checks](../../resources/models/GRIM-text/training/Autograd/AutogradTraining.cu)
 reject invalid/empty payloads, verify gradient delivery, check finite gradients
-at the clipping boundary, and check updated weights. Intended accumulation
-weighting, global clipping, LR scheduling, and configured optimizer updates
-remain active math, not the removed telemetry interventions.
-
-No training, GPU telemetry, or benchmark was run for this consolidation.
+at the clipping boundary, and check updated weights. Accumulation weighting, global clipping, LR scheduling, and configured
+optimizer updates remain part of the active training loop.

@@ -1,7 +1,7 @@
 # Rank Geometry and Gradient Interpretation
 
-Exact fixed-input algebra and its qualifications live together here, not in
-competing collapse proofs/fact-check summaries.
+This guide derives rank bounds for a linear projection with fixed input and
+explains what those bounds can establish about training collapse.
 
 ## Fixed-input algebra
 
@@ -24,8 +24,9 @@ u_i = sum_t G[t,i] * c_t
 rank(dW) <= 1
 ```
 
-Retain the `c_t` weighting. This is one contribution; different branch/window
-contributions sum and can have higher rank.
+Each term retains its `c_t` weight. This bound applies to one gradient
+contribution. Summing contributions from branches or microbatches in an
+accumulation window can increase rank.
 
 For an arbitrary actual optimizer update `U`, holding `X` fixed:
 
@@ -57,8 +58,8 @@ assuming pre/post-normalization cosine remains unchanged.
 
 Take rank-one `G = [[1,2],[2,4]]` and apply `f(g)=g/(abs(g)+0.1)` elementwise.
 Its determinant is approximately `-0.0201115184`, so the result has rank two.
-This refutes arbitrary elementwise rank preservation; it is not a reproduced
-GRIM optimizer step.
+The example shows that an arbitrary elementwise transform can increase rank.
+It is a mathematical counterexample rather than a measured GRIM optimizer step.
 
 [AdamW_Kernal_GPU.cu](../../resources/models/GRIM-text/Shared/Optimizers/AdamW/AdamW_Kernal_GPU.cu)
 uses moment history and `rsqrt(v_hat+epsilon)`;
@@ -66,11 +67,10 @@ uses moment history and `rsqrt(v_hat+epsilon)`;
 has rectified/unadapted phases, epsilon, and decay. Neither establishes an
 unconditional separable map from the current gradient.
 
-## Historical measurements
+## Applying the bounds to training diagnostics
 
-[Equation trace](investigations/equation_trace.txt) and the
-[plateau investigation](../PLATEAU_BUG_INVESTIGATION.md) retain their original
-run scope. They do not diagnose a current model or prove a particular
-intervention is necessary. Removed centering/PC1 paths are not requirements
-to reinstate. Use [training math](TRAINING_MATH.md) and named current logs
-for an actual regression investigation.
+Use the tensors and logs from the run being diagnosed. Check the actual
+optimizer formula, normalization, and input geometry before interpreting a
+low-rank contribution. See [training math](TRAINING_MATH.md) and
+[log attribution](../LOG_FILE_CONVENTION.md). The
+[model development history](history/README.md) links to historical evidence.

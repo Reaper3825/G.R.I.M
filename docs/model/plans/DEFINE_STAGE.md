@@ -1,17 +1,18 @@
 # GRIM Define Stage — Design Decisions and Current Status
 
-Status: design only. No variable runtime or staged-training implementation has
-been introduced by this discussion.
+**Status:** Proposed design. The variable runtime and staged-training path
+remain unimplemented.
 
 The existing authoring contract is
 [GRIM_REASONING_DATA_CONTRACT.md](../../GRIM_REASONING_DATA_CONTRACT.md).
-This document records proposed runtime semantics and distinguishes agreed
-decisions from questions that remain open.
+This document records the proposed definition runtime, the decisions already
+made, and the questions still open.
 
 ## Scope
 
-Turn declarations and literal assignments authored inside `<define>` into actual
-local variable state, with an explicit lifetime and atomic commit boundary.
+The proposed runtime converts declarations and literal assignments inside
+`<define>` into local variables. It defines when those values become available
+and how long they survive.
 
 Included:
 
@@ -95,8 +96,8 @@ Close </define>
     -> commit all definitions together
 ```
 
-No definition becomes committed merely because its semicolon has been emitted.
-If one definition fails, the entire transaction fails.
+A semicolon closes an individual definition. The section commits only after
+all definitions validate, so one invalid definition rejects the entire section.
 
 Required invariants:
 
@@ -108,9 +109,8 @@ Required invariants:
   is allowed to cross that boundary.
 - Separate generated sequences have isolated environments.
 
-The declaration state must distinguish an uninitialized variable from an
-initialized variable. An uninitialized declaration is valid; it is not a
-definition failure.
+The environment records whether each variable has been initialized. A valid
+declaration can leave its variable uninitialized.
 
 ## 4. Ownership and File Separation
 
@@ -126,9 +126,9 @@ The responsibilities must remain separate:
 | Local variable environment | Own committed variable identities, values, and initialized/uninitialized state |
 | Sequence coordinator | Own stage chronology and authorize the commit boundary |
 
-These are responsibility boundaries, not finalized filenames or class names.
-The implementation should use cleanly separated files rather than embedding
-the parser and environment inside the inference loop.
+The table describes responsibilities. Exact filenames and class names remain
+open. Keep the parser and environment in their own files outside the inference
+loop.
 
 The variable environment must not be owned by the tokenizer, atom detector,
 AtomTable, transient forward outputs, or autograd tape. It must not be a shared
@@ -141,9 +141,8 @@ The KV cache and variable environment are distinct:
 
 ## 5. Failure Handling
 
-Model-authored definition rejection is an explicit unsuccessful sequence
-outcome, not a process crash or a successful response containing an error
-sentence.
+If a generated definition is rejected, mark the sequence as failed and report
+why. Keep the process running.
 
 Parser progress must distinguish:
 
@@ -199,9 +198,9 @@ transaction terminates that rollout at the definition boundary.
 Do not silently replace rejected generated definitions with authored ones and
 claim the same rollout succeeded.
 
-Multiple forward calls alone do not turn teacher-forced training into rollout
-training. Parsing and committing discrete generated text does not by itself
-provide a gradient through validation or rejection.
+Teacher-forced training remains teacher-forced even if it uses multiple
+forward calls. Parsing and committing discrete generated text does not provide
+a gradient through validation or rejection.
 
 Also, syntactic validity does not prove task correctness. A valid literal
 assignment can still contain the wrong value. The objective that teaches
@@ -238,8 +237,8 @@ The precise ordering requirement is:
 > and commit must have succeeded, and the closing token must have been processed
 > into the causal model context.
 
-Making committed variables available to the coordinator does not yet establish
-how a future forward consumes them. That consumer interface is outside this
+A separate design decision will establish how a future forward pass consumes
+the committed variables. That consumer interface is outside this
 definition-only scope and has not been designed.
 
 ### Existing cache limitation for training
@@ -248,9 +247,9 @@ The existing
 [shared-forward KV-cache interface](../../../resources/models/GRIM-text/Shared/Forward/ModelForward_GPU.hpp)
 requires parameter-graph connection to be disabled.
 
-It provides the chronology for generated rollouts, but it is not currently a
-graph-connected staged-training cache. We have not decided how to train through
-the staged computation.
+The cache supports the sequence of forward calls needed for generated rollouts.
+It does not retain a connected parameter graph for staged training. How to
+train through that computation remains open.
 
 Options discussed, not selected:
 

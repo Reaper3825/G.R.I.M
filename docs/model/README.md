@@ -1,60 +1,64 @@
-# Model and Training Documentation
+# Model and training documentation
 
-GRIM-text is separate from the host build. These guides are organized by
-current contract, not by the date of a migration or the name of a bug.
-Executable code remains authoritative; no runtime validation is implied by
-moving a document here.
+GRIM-text is G.R.I.M.'s model runtime. Start with the architecture overview,
+then use the guide or reference for the part of the system you are working on.
 
-## Current contracts
+## Architecture and concepts
 
-| Guide | Scope |
+| Document | What it explains |
 |---|---|
-| [Build and runtime](BUILD_RUNTIME.md) | Host/model/HTTP-worker ownership and historical generator context |
-| [Autograd](AUTOGRAD.md) | Registry-owned persistent gradients, tape, and batch cleanup |
-| [Loss](LOSS.md) | TextLossGradFn, saved log probabilities, fused logits backward, and objective assembly |
-| [Parameters](PARAMETERS.md) | Actual tensor names/shapes/gates, tying, precision, LoRA, and checkpoint inventory |
-| [RMSNorm and readout](RMSNORM_READOUT.md) | Row-local forward/backward math, gamma ownership, and inference last-row readout |
-| [Batching](BATCHING.md) | Fixed context rows, token budget, ordering, and partial batches |
-| [Training math](TRAINING_MATH.md) | Per-objective accumulation weights, global clipping, GQA, and optimizer semantics |
-| [Telemetry](TELEMETRY.md) | Lattice equations/raw mirrors, update ordering, active measurements, and retained observer boundary |
-| [Rank geometry](RANK_GEOMETRY.md) | Exact rank-one algebra, optimizer counterexample, and limits on collapse interpretations |
-| [Readiness](READINESS.md) | Source-grounded release checks; not a production certificate |
-| [Bridges-2 model watch](BRIDGES2_MODEL_WATCH.md) | Existing cluster tooling and operational caveats; remote state needs separate evidence |
+| [GRIM-text architecture](ARCHITECTURE.md) | Model ownership, configuration, training and inference data flow |
+| [Autograd](AUTOGRAD.md) | Gradient ownership, accumulation, and graph lifetime |
+| [Training math](TRAINING_MATH.md) | Objectives, accumulation weights, clipping, and optimizer updates |
+| [Rank geometry](RANK_GEOMETRY.md) | Rank bounds and interpretation of gradients and model outputs |
 
-The [model-side feature index](../../resources/models/GRIM-text/GRIM/Docs/README.md)
-contains additional specialized kernel/runtime documentation. Neither index
-replaces the source when implementation and older feature notes disagree.
+## Technical reference
 
-## Designs and unfinished integration
-
-Keep the intended direction without presenting it as an implemented runtime:
-
-| Plan | Boundary |
+| Document | What it covers |
 |---|---|
-| [Define stage](plans/DEFINE_STAGE.md) | Proposed variable transaction/staged-training semantics |
+| [Parameters](PARAMETERS.md) | Tensor names, shapes, feature gates, tying, precision, LoRA, and checkpoint formats |
+| [Loss](LOSS.md) | TextLossGradFn, objective assembly, saved log probabilities, and fused backward |
+| [RMSNorm and readout](RMSNORM_READOUT.md) | Normalization math, gamma ownership, and inference last-row readout |
+| [FlashAttention](FLASH_ATTENTION.md) | Attention integration, tensor conversion, saved buffers, and backward |
+| [Batching](BATCHING.md) | Fixed context rows, token budgets, ordering, and partial batches |
+| [Telemetry](TELEMETRY.md) | Lattice equations, raw metrics, update order, logging, and observer API |
+
+The [model implementation index](../../resources/models/GRIM-text/GRIM/Docs/README.md)
+contains specialized kernel and runtime documentation. See the
+[reasoning inference data contract](../GRIM_REASONING_DATA_CONTRACT.md) for
+structured prompts, Goal evidence, and supervision.
+
+## Developer guides
+
+- [Build and runtime](BUILD_RUNTIME.md) — build configuration, process ownership,
+  ports, and troubleshooting.
+- [Bridges-2 model downloads](BRIDGES2_MODEL_WATCH.md) — synchronize model artifacts
+  and vocabularies and manage remote checkpoint retention.
+
+## Design plans
+
+| Plan | Scope |
+|---|---|
+| [Define stage](plans/DEFINE_STAGE.md) | Proposed variable transactions and staged-training semantics |
 | [RL training loop](plans/RL_TRAINING_LOOP.md) | Scored-group policy/reference replay and optimizer design |
-| [RL grammar](plans/RL_GRAMMAR.md) | Proposed TOOL/READ grammar and mechanism insertion |
-| [Self-correction RL](plans/SELF_CORRECTION_RL.md) | Collection, retry, reward/advantage, and update integration |
-| [LoRA personalization](plans/LORA_PERSONALIZATION.md) | Implemented model adapters versus pending MMO publication/queue/reload |
+| [RL grammar](plans/RL_GRAMMAR.md) | Proposed TOOL/READ grammar and runtime integration |
+| [Self-correction RL](plans/SELF_CORRECTION_RL.md) | Collection, retry, reward and advantage, and update integration |
+| [LoRA personalization](plans/LORA_PERSONALIZATION.md) | Model adapters and planned MMO publication, queue, and reload |
 
-Environment interaction is implemented separately from the throwing RL update
-scaffold. Model-side LoRA exists; that does not complete all personalization
-designs. The shared [reasoning contract](../GRIM_REASONING_DATA_CONTRACT.md)
-remains the cross-feature authoring/inference boundary.
+## Development history and investigations
 
-## Historical investigations
+- [GRIM-text development history](history/README.md) — migration chronology,
+  old implementations, and superseded design details.
+- [RMSNorm training analysis](investigations/RMSNORM_TRAINING_ANALYSIS.md) —
+  measurements and health assessments of the cited training log.
+- [Vocabulary metrics](investigations/VOCAB_METRICS.md) — March 2026 corpus
+  and vocabulary measurements.
+- [Equation trace](investigations/equation_trace.txt) — original run algebra
+  and measurements.
+- [Plateau investigation](../PLATEAU_BUG_INVESTIGATION.md) — historical
+  training run evidence.
+- [Project reports](../reports/) and [legacy documents](../legacy/) — project
+  history and earlier architecture.
 
-- [RMSNorm training analysis](investigations/RMSNORM_TRAINING_ANALYSIS.md):
-  original log-specific measurements and health assessments.
-- [Vocabulary metrics](investigations/VOCAB_METRICS.md):
-  the March corpus/artifact snapshot, not current vocabulary facts.
-- [Equation trace](investigations/equation_trace.txt):
-  preserved historical run algebra and measurements.
-- [Plateau investigation](../PLATEAU_BUG_INVESTIGATION.md):
-  preserved established root document with an explicit historical notice.
-- [Project reports](../reports/): wider-project activity, not model contracts.
-
-Run identity, log filename/timestamp, artifact/config identity, and the
-historical/current distinction matter. Use [log attribution](../LOG_FILE_CONVENTION.md).
-Do not restore removed centering, PC1, MTP, or neural execution mechanisms from
-historical notes or [legacy documents](../legacy/).
+Use [log attribution](../LOG_FILE_CONVENTION.md) to identify a run by its log
+filename and timestamp, model artifact, and configuration.

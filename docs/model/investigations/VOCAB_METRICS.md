@@ -1,9 +1,9 @@
 # GRMT Corpus + Vocabulary Metrics Report
 
-> Historical March 2026 artifact snapshot. These counts and token-ID
-> interpretations are not current model/vocabulary facts. The actual layout
-> is defined by [TokenLayout.hpp](../../../resources/models/GRIM-text/Shared/UnigramByte/TokenLayout.hpp);
-> reproducing these measurements requires the identified original artifacts.
+> **Historical report:** The counts and token-ID interpretations below describe
+> the March 2026 artifacts. Reproducing the measurements requires those same
+> files. See [TokenLayout.hpp](../../../resources/models/GRIM-text/Shared/UnigramByte/TokenLayout.hpp)
+> for the current layout.
 
 **Date:** March 31, 2026  
 **Cluster:** Bridges-2 (PSC)  
@@ -121,13 +121,27 @@
 
 ## Warnings
 
-- **Byte fallback rate is 49.00%** — nearly half of all tokens are single-byte fallbacks rather than learned unigram pieces. This indicates the vocabulary is undersized for the corpus diversity, or the unigram training data was insufficiently representative. Consider increasing `vocab_size` or retraining the unigram model on a more representative sample.
+In this corpus, **49.00% of tokens were byte fallbacks**. The original analysis
+suggested that the vocabulary might be too small for the corpus or that the
+unigram training sample might be insufficiently representative. It proposed
+increasing `vocab_size` or retraining the unigram model on a more representative
+sample.
 
 ## Key Observations
 
-1. **Space token dominates** — ID 36 (space) accounts for 35.9% of all tokens. This is expected for whitespace-delimited text but inflates the byte fallback count since space is in the byte range [0–255].
-2. **`N` at rank 2 (2.22%)** — byte 0x4E appearing this frequently suggests either data with many bare newlines/numbers or an encoding artifact worth investigating.
-3. **1,797 dead vocab IDs** — 17.5% of the vocabulary is never exercised. These slots waste embedding parameters. A vocab prune + retrain would reclaim capacity.
-4. **Shannon entropy 7.51 / 13.05** — the distribution is heavily skewed toward a small set of frequent tokens. Entropy efficiency is 57.5% of theoretical max.
-5. **Bottom tokens appear only twice each** — the long tail of near-singleton subwords suggests the unigram trainer overfit to rare patterns. These could be pruned without loss.
+1. **Space frequency.** In this snapshot, ID 36 (space) accounted for 35.9% of all
+tokens. The original report noted that space falls in the byte range [0–255] and
+contributes heavily to the measured byte fallback rate.
+2. **`N` at rank 2 (2.22%).** The original report suggested that frequent byte 0x4E
+occurrences might reflect data containing many bare newlines or numbers, or an
+encoding artifact. This explanation was a hypothesis.
+3. **1,797 unused IDs.** The scan observed no occurrences of 17.5% of the
+vocabulary. The original report proposed pruning and retraining the vocabulary
+to reclaim embedding capacity.
+4. **Shannon entropy.** The measured ratio of 7.51 / 13.05 gives 57.5% of the
+theoretical maximum. Token counts are concentrated among a small set of
+frequent tokens.
+5. **Rare tokens.** Each token in the bottom 20 appeared twice. The original
+report interpreted this as possible overfitting to rare subwords and suggested
+that pruning them might have little effect.
 6. **Fertility 2.42 tok/word** — reasonable for a 10K vocab. For comparison, GPT-2 (50K vocab) achieves ~1.3, SentencePiece 32K typically ~1.5–1.8.

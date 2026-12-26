@@ -1,25 +1,27 @@
-# Autograd Migration: Current Ownership and Gradient Flow
+# Autograd
 
-The January 2026 migration moved parameter gradients into TensorContract.
-The current implementation is registry-owned, tape-driven autograd, not the
-former manual output/encoder/input backward phases or encoder gradient getters.
+GRIM-text uses TensorContract for automatic differentiation. The parameter
+registry owns model tensors and their persistent gradients. The autograd tape
+records operations and propagates derivatives through the forward graph.
 
 ## Current flow
+
+### Forward and backward execution
 
 1. Phase 1 allocates parameter tensor owners in
    [ParameterRegistry.hpp](../../resources/models/GRIM-text/training/Phases/Startup/Model/ParameterRegistry.hpp).
 2. [ParameterGroupRegistration.cu](../../resources/models/GRIM-text/training/Phases/Startup/Model/ParameterGroupRegistration.cu)
    validates and publishes the complete inventory. `ParameterGroup` entries
-   borrow the registry's tensors; they are not second parameter owners.
+   borrow the registry's tensors without taking ownership.
 3. [Phase2_TrainingLoop.cu](../../resources/models/GRIM-text/training/Phases/Phase2_TrainingLoop.cu)
-   uploads a prepared `BatchPayload`, calls shared forward, and supplies the
-   returned graph outputs and matching device bindings to loss/backward.
+   uploads a prepared `BatchPayload`, runs the shared forward pass, and passes
+   its graph outputs and matching device bindings to loss and backward.
 4. [AutogradTraining.cu](../../resources/models/GRIM-text/training/Autograd/AutogradTraining.cu)
    assembles the connected objective and calls
    `loss_tensor.backward(nullptr, 1.0f, ctx.payload, ctx.device_bindings)`.
-5. TensorContract GradFns contribute to the tape's gradient destinations.
-   The epoch loop owns accumulation completion, normalization/clipping, and
-   configured optimizer dispatch.
+5. TensorContract GradFns add contributions to the tape's gradient destinations.
+   The epoch loop completes accumulation, normalizes and clips gradients, and
+   dispatches the configured optimizer.
 
 ## Persistent gradients
 
@@ -34,8 +36,8 @@ uses accumulation beta `1.0f`; embedding scatter contributions accumulate throug
 Tied embedding/LM-head storage is registered once, so both graph branches
 contribute to one gradient buffer and receive one optimizer update.
 
-Raw pointers still exist at CUDA/cuBLAS launch boundaries. The invariant is
-correct ownership and accumulation, not the absence of every `float*`.
+CUDA and cuBLAS calls still use raw pointers such as `float*`. Tensor ownership
+and gradient accumulation must remain correct across those calls.
 
 ## Ownership and teardown
 
@@ -44,15 +46,20 @@ correct ownership and accumulation, not the absence of every `float*`.
 - The current batch's shared-forward result and `AutogradLossState` are transient.
   `processBatch()` uses `ProcessBatchStepStateClearScope` to clear them.
 - Saved tensors and non-leaf gradients belong to the tape, not the registry.
-- Late diagnostics consume reduced snapshots, not live graph tensors.
+- Diagnostics that run after backward read reduced snapshots.
 
 In LoRA mode the optimizer inventory contains only trainable A/B pairs; the
 separate base checkpoint inventory remains read-only. See
-[LEARNED_PARAMETERS.md](PARAMETERS.md).
+[Learned parameters](PARAMETERS.md).
 
-## Source verification
+## Implementation entry points
 
-The relevant implementation boundaries are `buildParameterGroups()`,
-`processBatch()`, and `executeAutogradBackward()` in the sources above.
-This document describes source wiring; it does not assert that a training run
-or a GPU gradient test was executed during documentation maintenance.
+| Function | Responsibility |
+|---|---|
+| `buildParameterGroups()` | Validate and publish the parameter inventory |
+| `processBatch()` | Execute a prepared batch and release transient batch state |
+| `executeAutogradBackward()` | Run backward, zeroing persistent gradients at the start of an accumulation window |
+
+See [training math](TRAINING_MATH.md) for normalization and clipping and
+[development history](history/README.md#january-2026--autograd-migration) for
+the earlier migration.

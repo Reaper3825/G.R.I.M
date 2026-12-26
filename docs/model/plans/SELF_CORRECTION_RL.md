@@ -1,11 +1,11 @@
 # GRIM self-correction RL implementation TODO
 
-Scope: add feedback-conditioned, two-attempt policy training to the existing
-GRIM-text pipeline. This is an implementation handoff, not a training-run request.
+**Scope:** Add feedback-conditioned, two-attempt policy training to the
+existing GRIM-text pipeline. This document describes implementation work.
 
 Companion: [grammar, commit boundaries, and phase-by-phase mechanism insertion map](RL_GRAMMAR.md).
-It expands the integration points below and marks proposed grammar separately
-from current executable behavior.
+It explains the integration points below and identifies which grammar changes
+are still proposed.
 
 Scope note: the [reasoning data contract](../../GRIM_REASONING_DATA_CONTRACT.md)
 defines an attempt as an ordered trajectory of generated spans and actual
@@ -14,8 +14,8 @@ runtime requires no non-return phase, fixed phase order, or repeated DDEA cycle.
 TextWorld receives one command at Execute close; Answer close submits the attempt
 for grading and never dispatches a command. EOS, token/context overflow, invalid
 output, or infrastructure errors can terminate without a completed Answer.
-This TODO's two-attempt tool-training schedule and Execute-based TOOL/READ design
-remain a separately scoped proposal, not the TextWorld interaction contract.
+The two-attempt training schedule and Execute-based TOOL/READ grammar are
+separate proposals from TextWorld's current interaction contract.
 Do not apply the two-attempt budget to individual environment actions.
 
 ## Source-verified implemented versus future boundary
@@ -28,16 +28,17 @@ Do not apply the two-attempt budget to individual environment actions.
 | Future | [Phase2_RLTrainingLoop.cu](../../../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.cu) always throws and is neither built nor dispatched. Scored-group preparation, policy/reference replay, RL loss/backward/optimizer updates, retries, advantages, EMA, and receipts remain pending. |
 | Implemented host boundary, future RL bridge | [ToolRegistry.hpp](../../../MMO/Core/Registries/ToolRegistry.hpp) publishes metadata and callables together and can enforce canonical Model tool IDs. Policy remains caller-owned. |
 
-Runtime policy and selected compiled `model.grimcfg` facts are finalized on the
-actual snapshot by [HyperParameters_GPU.hpp](../../../resources/models/GRIM-text/Shared/HyperParameters/HyperParameters_GPU.hpp).
+Runtime policy and the selected compiled `model.grimcfg` determine the finalized
+configuration snapshot in [HyperParameters_GPU.hpp](../../../resources/models/GRIM-text/Shared/HyperParameters/HyperParameters_GPU.hpp).
 [HyperparameterGroupings.hpp](../../../resources/models/GRIM-text/Shared/HyperParameters/HyperparameterGroupings.hpp)
-only provides read views. Future RL controls must not introduce sidecar config.
+provides grouped read views. Add future RL settings through the existing
+configuration owner.
 
 The objective is goal-directed tool use: choose an appropriate available tool,
 bind valid arguments, interpret its actual result, and satisfy the supplied
 goal and constraints. Self-correction means using execution and goal-check
-feedback to repair a failed attempt. Arithmetic is one task family for exercising
-this behavior; numeric answer matching is not the general reward contract.
+feedback to repair a failed attempt. Arithmetic is one task family used to exercise this behavior. Each task's
+verifier determines success using that task's criteria.
 
 ## Reuse existing infrastructure
 
@@ -69,9 +70,9 @@ Existing integration points:
 | Autograd loss primitives | `resources/models/GRIM-text/Shared/Loss/ComputeLoss/AutogradLoss.cu` |
 | Training/update orchestration | `resources/models/GRIM-text/training/Phases/Phase2_TrainingLoop.cu` |
 
-These are integration boundaries, not an already-connected RL tool loop.
-Host MMO/tool source references describe a future adapter/protocol boundary,
-not permission for the standalone GRIM-text build to include host headers.
+These components supply the starting points for RL integration. The planned
+adapter will connect the standalone GRIM-text model to MMO tools through a
+protocol boundary, without importing host headers.
 Structured prefill now retains an in-memory `ConceptSpanDelimiterMap` shared
 with generation. Sessions identify configured marker IDs and retain generated
 span events/ranges without text decoding. The loop now returns at a valid
@@ -135,9 +136,9 @@ and unmet-goal cases so correction is learned from distinct feedback causes.
 Arithmetic uses the same call/result/goal checks, with numeric comparison only
 inside that family's verifier.
 
-Keep model-visible observations separate from private grading data. Expose
-tool values through the configured result-access path below; return execution
-status and actionable unmet-criterion feedback without bypassing that path.
+Keep observations separate from private grading data. Disclose tool values
+through the configured result-access mode. Provide execution status and feedback
+about unmet criteria without revealing data the mode still withholds.
 Keep hidden reference answers and expected action traces private. A value
 genuinely returned by the selected tool is valid feedback once access is due,
 even when it answers the task. Preserve the goal across attempts and introduce
@@ -173,14 +174,14 @@ post-close output bindings as specified in the reasoning data contract.
 | Success | `false` (default) | Assign the result privately; resume with value-free assignment/status feedback and expose the value only after a valid sampled `<READ>...</READ>` request |
 | Error | Either value | Automatically append error feedback and resume; no READ is required to learn that the operation failed |
 
-The boolean controls automatic injection of **successful result values only**.
-Tool execution errors, call-validation errors, and READ-resolution errors are
-automatically injected in both modes, including on the retry. Include the error
+The boolean controls whether successful result values are inserted automatically.
+Both modes insert tool execution errors, call-validation errors, and
+READ-resolution errors, including on the retry. Include the error
 code/reason and relevant call or variable identity so the model can correct its
 action. Do not assign an error as a successful destination value or expose stale,
 partial, or otherwise withheld successful-result data inside the error message.
-An injected error stays within the same attempt; it does not itself trigger a
-retry or close grading before `</answer>`.
+An injected error stays within the current attempt. Grading and any retry wait
+until the attempt ends.
 
 The `<READ>` and `</READ>` delimiters bound a variable-read request, analogous
 to the existing `<TOOL>` and `</TOOL>` delimiters for tool references. Its body
@@ -253,11 +254,10 @@ Update `docs/GRIM_REASONING_DATA_CONTRACT.md` when these semantics are implement
 | Requested clipping threshold | 1.0; clipping-metric interpretation remains open below |
 | Rollout reuse | None |
 
-A first attempt closes at `</answer>` and is then graded. A passing grade
-completes the episode; a failing grade triggers the one allowed retry. Runtime
+Grade the first attempt when it closes at `</answer>`. A passing grade ends
+the episode. A failing grade triggers its one allowed retry. Runtime
 goal checks must neither stop generation early nor extend it past `</answer>`.
-An update contains 64 initial
-attempts and 0–64 retries. Do not fabricate missing retries. This pilot uses
+An update contains 64 initial attempts and 0–64 retries. Do not fabricate missing retries. This pilot uses
 attempt-local rewards, not the full SCoRe two-stage/progress-bonus schedule or
 PPO optimization epochs.
 
@@ -324,8 +324,9 @@ decision and must not become a parameter-freezing mechanism.
 - [x] Release the active session on terminal return, inspection completion, or advance failure; reject resume without a matching tokenizer and span-paused session. Beginning a new inference explicitly resets the previous live trajectory. Return cumulative trajectory snapshots rather than moving the live session out at a span boundary.
 - [x] Pass focused host tests for delimiter scope/ambiguity, valid and malformed span boundaries, EOS versus span/limit reasons, two successive pause/resume segments, pending-marker processing, queued runtime tokens before the next sample, sampled/context accounting, and terminal cleanup. The trajectory test compiles the production scheduling loop with GPU forwarding substituted; the cached-forward host test also passes. No GPU/model/training binary was built or run for this work.
 
-These are generation primitives, not a connected RL episode or tool loop.
-The returned continuation is still cumulative from the original prefill boundary.
+These generation primitives support the planned RL episode and tool loop.
+The returned continuation contains everything generated since the original
+prefill boundary.
 Runtime-context appending/atom remapping and the environment's answer-close,
 execution, and grading are implemented. Retry collection and TOOL/READ-specific
 handlers remain below.
@@ -358,10 +359,9 @@ handlers remain below.
 - [ ] Group four episodes per task and 16 tasks per update under one unchanged policy version.
 - [ ] Add focused tests for both boolean paths, no value leakage before READ in explicit mode (including retries/errors), correct variable resolution, failed/stale bindings, and reads that never re-execute tools.
 
-Runtime outcome checks determine reward and retry selection after the answer
-boundary; they do not determine when the model finishes its answer. An execution error
-does not necessarily fail an attempt if the model recovers within its budget;
-a successful command does not necessarily complete the goal. Final attempt
+After the answer boundary, runtime outcome checks determine reward and whether
+a retry is needed. The model can recover from an execution error within its
+budget, and a successful command can still leave the goal incomplete. Final attempt
 success comes from the common goal-check contract, not the tool's status alone.
 
 ## 2. Carry episode data into training
@@ -457,10 +457,10 @@ s_2^2=\frac{1}{m-1}\sum_{j=1}^{m}(R_{j,2}-\bar R_2)^2,
 \qquad v_2'=0.9v_2+0.1s_2^2.
 $$
 
-With one retry in the entire batch, update only the mean and retain the previous
+With one retry in the entire batch, update only the mean and keep the previous
 variance. With no retries, leave both statistics unchanged. Apply the standard
-deviation floor when calculating advantages; the EMA variance update remains
-the equation above. Update the baseline once per rollout batch, not once per
+deviation floor when calculating advantages, and use the unfloored variance in
+the EMA update above. Update the baseline once per rollout batch, not once per
 task, attempt, or microbatch.
 
 | Actual retries for a task | Treatment |
@@ -510,8 +510,8 @@ $$
 `e,a` ranges only over actual attempts. `M` contains sampled generated-action
 positions, including sampled structural/stop tokens and excluding prompt,
 tool descriptions/results, feedback, padding, and runtime-forced tokens.
-Advantages are detached. The
-current distribution remains differentiable throughout the categorical KL;
+Advantages are detached. The current distribution remains differentiable
+throughout the categorical KL, while
 the reference distribution has no gradients. No gradient passes through the
 discrete sampling decision or runtime outcome checker.
 
@@ -524,9 +524,9 @@ For monitoring only, report `sum(KL) / actual scored generated-token count` in
 nats per token (report unavailable for zero tokens). Keep this diagnostic
 separate from the fixed-budget loss reduction and its `0.02` coefficient.
 
-The existing cached forward requires `connect_parameter_graph == false`.
-Collect with existing cached generation and recompute for gradients; this task
-does not require a differentiable KV-cache implementation.
+The existing cached forward requires `connect_parameter_graph == false`. Use
+cached generation to collect rollouts, then recompute forward for gradients
+without requiring a differentiable KV cache.
 
 ## 5. Integrate one update per episode group
 
@@ -536,10 +536,10 @@ Episode scheduling and retry collection remain separate from that loop.
 The source scaffold now lives in
 [`Phase2_RLTrainingLoop.hpp`](../../../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.hpp)
 and [`.cu`](../../../resources/models/GRIM-text/training/Phases/Phase2_RLTrainingLoop.cu).
-Its entrypoint takes a preparation-owned group by const reference and currently
-throws; the body documents pseudocode, not executable RL operations. Its current
-success-result placeholder is `bool`; the update receipt remains a design
-in the companion pseudocode document, not an implemented handoff type.
+The entrypoint takes a const reference to a group owned by preparation. It
+currently throws, with the proposed loop recorded as pseudocode in the body.
+The scaffold declares a `bool` result. The richer update receipt remains a
+proposal in the companion document.
 
 - [x] Add `TrainingStage::RL` / `training_stage: "rl"` to existing stage parsing, curriculum selection, checkpoint identity, and the batch-preparation switch; reject unsupported offline RL preparation before corpus mutation.
 - [ ] Implement episode-to-payload preparation behind the RL branch; replace the explicit unimplemented guard only when recorded episode data can be prepared correctly.
