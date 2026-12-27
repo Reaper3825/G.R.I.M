@@ -551,6 +551,11 @@ application frame thread, which also retires the plugin. Shutdown unregisters
 the render callbacks, clears native input, and drains Cesium destruction before
 the loader releases the library.
 
+CAD Plugin owns the `cad` panel, native viewport attachment, and CAD render
+pass. It reserves a host panel view per provider instance and unregisters the
+render pass before releasing the view and framebuffer at shutdown. See the
+[CAD provider](../../../plugins/cad_plugin/README.md) for the foundation's scope.
+
 `tests/run_ui_input_foundation.ps1` tests native controls, direct provider attachment,
 collision/replacement, and synchronous retirement. It also builds
 an isolated Schedule DLL against the headless test host's exports and tests

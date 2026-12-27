@@ -326,6 +326,14 @@ resource identities, guarded launch arguments, testing and platform limitations.
 
 ## Native panels
 
+### CAD plugin
+
+`cad_plugin` owns the CAD panel (`cad`), native viewport attachment, and
+CAD render pass. It imports the host UI and shared bgfx rendering interfaces.
+The UI plugin supplies generic panel operations. The foundation currently
+renders an empty viewport. See [CAD provider](cad_plugin/README.md) for scope
+and lifecycle.
+
 ### Console plugin
 
 `console_plugin` owns the native Console panel (`console`), including its widgets,

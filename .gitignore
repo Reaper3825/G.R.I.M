@@ -468,6 +468,43 @@ cache/geospatial/*.sqlite-wal
 !/plugins/geospatial_plugin/shaders/
 !/plugins/geospatial_plugin/shaders/*.sc
 
+# Provider-owned CAD sources. Generated meshes and build output stay ignored.
+!/plugins/cad_plugin/
+/plugins/cad_plugin/*
+!/plugins/cad_plugin/CMakeLists.txt
+!/plugins/cad_plugin/README.md
+!/plugins/cad_plugin/*.cpp
+!/plugins/cad_plugin/*.hpp
+!/plugins/cad_plugin/ui/
+/plugins/cad_plugin/ui/*
+!/plugins/cad_plugin/ui/*.cpp
+!/plugins/cad_plugin/ui/*.hpp
+!/plugins/cad_plugin/geometry/
+/plugins/cad_plugin/geometry/*
+!/plugins/cad_plugin/geometry/.gitkeep
+!/plugins/cad_plugin/geometry/*.cpp
+!/plugins/cad_plugin/geometry/*.hpp
+!/plugins/cad_plugin/topology/
+/plugins/cad_plugin/topology/*
+!/plugins/cad_plugin/topology/.gitkeep
+!/plugins/cad_plugin/topology/*.cpp
+!/plugins/cad_plugin/topology/*.hpp
+!/plugins/cad_plugin/rendering/
+/plugins/cad_plugin/rendering/*
+!/plugins/cad_plugin/rendering/.gitkeep
+!/plugins/cad_plugin/rendering/*.cpp
+!/plugins/cad_plugin/rendering/*.hpp
+!/plugins/cad_plugin/benchmarks/
+/plugins/cad_plugin/benchmarks/*
+!/plugins/cad_plugin/benchmarks/.gitkeep
+!/plugins/cad_plugin/benchmarks/*.cpp
+!/plugins/cad_plugin/benchmarks/*.hpp
+!/plugins/cad_plugin/tests/
+/plugins/cad_plugin/tests/*
+!/plugins/cad_plugin/tests/.gitkeep
+!/plugins/cad_plugin/tests/*.cpp
+!/plugins/cad_plugin/tests/*.hpp
+
 # Source manifests live under provider directories; deployed copies stay ignored.
 !/plugins/network_test_plugin/
 /plugins/network_test_plugin/*

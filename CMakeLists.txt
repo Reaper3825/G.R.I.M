@@ -372,6 +372,10 @@ set_target_properties(GRIM PROPERTIES
 # =========================================================
 add_library(GRIM_EXPORT INTERFACE)
 target_link_libraries(GRIM_EXPORT INTERFACE GRIM)
+if(APPLE)
+    # macOS dylibs resolve exported host symbols when GRIM loads them.
+    target_link_options(GRIM_EXPORT INTERFACE "LINKER:-undefined,dynamic_lookup")
+endif()
 
 # macOS frameworks for platform window layer + Metal BGFX backend
 if(APPLE)

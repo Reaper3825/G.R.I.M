@@ -8,6 +8,11 @@
 #include <utility>
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 
+UIRoot& UIRoot::get() {
+    static UIRoot instance;
+    return instance;
+}
+
 void UIRoot::bindPanelResource(const std::string& key, uint64_t runtime,
                               const std::string& instance) {
     if (!isUIThread()) throw std::logic_error("Panel resource binding requires the UI thread");

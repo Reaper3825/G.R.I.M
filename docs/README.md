@@ -33,6 +33,7 @@ For design proposals, engineering investigations, and historical reports, see
 | Voice capture, transcription, synthesis, and playback | `plugins/voice_plugin` | [Voice provider](../plugins/voice_plugin/README.md) | [Voice provider tests](../tests/voice_provider_tests.cpp) |
 | OSINT collection, jobs, and cache | `plugins/osint_plugin` | [OSINT provider](../plugins/osint_plugin/README.md) | [Provider tests](../tests/osint_provider_tests.cpp), [process tests](../tests/osint_process_tests.cpp) |
 | GeoSpatial panel, globe camera, and Cesium rendering | `plugins/geospatial_plugin` | [Plugin deployment](../plugins/README.md#build-and-deployment) | — |
+| CAD panel and native CAD viewport | `plugins/cad_plugin` | [CAD provider](../plugins/cad_plugin/README.md) | — |
 | Generic panel operations | `plugins/ui_plugin` | [Panel operations](reference/ui/panel-operations.md) | — |
 | Live world and Goal attempt | [`LiveWorldSession`](../world_lab/live_world_session.hpp) | [Live World](reference/world/live-world.md) | [Live World tests](../tests/live_world_tests.cpp) and [editor provider integration](../tests/text_editor_plugin_tests.cpp) |
 | Provider verb eligibility and argument binding | [`WorldToolDispatch`](../world_lab/world_tool_dispatch.hpp). `ToolRegistry` owns invocation and providers own their handlers. | [Plugin API](reference/plugins/plugin-api.md) | [Application provider integration](../tests/application_plugin_tests.cpp) |

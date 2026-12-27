@@ -37,10 +37,7 @@ struct UIPanelOperationResult {
 
 class GRIM_HOST_API UIRoot {
 public:
-    static UIRoot& get() {
-        static UIRoot instance;
-        return instance;
-    }
+    static UIRoot& get();
 
     void requireUIThread() const;
     void init(HWND hwnd, uint32_t width, uint32_t height);
