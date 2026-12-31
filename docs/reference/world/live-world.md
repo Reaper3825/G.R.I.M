@@ -52,6 +52,13 @@ course, the demo inspects a working directory and returns to System Hub.
 
 See [Run a Live World Goal](../../how-to/world/run-a-live-goal.md) for the procedure.
 
+Qwen's thinking mode is enabled. Ollama returns reasoning in `message.thinking`
+and the controller interprets only `message.content` as a command or answer.
+The controller streams thinking and content into the selected turn while the
+request is active. The HTTP transport allows long-running generation while
+bytes continue arriving and reports a transport timeout after a sustained
+60-second interval without progress. An action is dispatched only after the
+stream reports a completed turn.
 Qwen replies with one plain-text world command while pursuing the Goal. When
 the observed results show the Goal is complete, Qwen starts its reply with
 `response:` and follows it with a brief report. The host submits that report
@@ -61,6 +68,17 @@ as the final answer. World commands in the model input are suggestions.
 eligible tool directly with its ID and arguments, including on the first turn.
 The host checks the session mode, current provider, argument type, and any
 required visible resource when dispatching.
+
+Each Qwen request uses an 8,192-token context with a 1,024-token minimum output
+reserve in the input budget. `num_predict = -1` allows generation up to the
+runner's context and stop conditions. The host conservatively budgets serialized
+UTF-8 input bytes, reserving space for system instructions and chat-template tokens. The model
+input retains the Goal, constraints, current observation, available commands,
+and latest action result. If the request exceeds the budget, older action
+results are removed in chronological order and `omitted_action_results` records
+the number omitted. An oversized request that cannot retain these fields fails
+before dispatch. The host keeps the complete attempt history for grading and
+captures, and disables Ollama's automatic prompt truncation for these requests.
 
 Qwen gets up to 12 action turns and one last opportunity to submit a final answer
 at the limit. The attempt ends as incomplete if Qwen reaches the limit without
@@ -83,11 +101,24 @@ verdict. A Qwen capture also writes `ollama-capture-*.json` alongside the world
 history. It records the exact requests, raw replies, HTTP status, and session
 action links. Invalid UTF-8 response bodies are stored in
 `response_body_bytes`.
+For streamed turns, `stream_response_body` preserves the exact HTTP NDJSON
+response, and `response_body` contains the assembled Ollama reply. Invalid
+UTF-8 stream bytes are retained in `stream_response_body_bytes`.
+When Ollama supplies `message.thinking`, the capture preserves its text in
+`thinking`, including on incomplete or ignored turns.
+For a submitted single-line model command, `execute_span` stores the normalized
+command wrapped in `<execute>` and `</execute>` on separate lines. Final answers,
+ignored replies, and malformed command text have no Execute span. The existing
+action ID and world-history link identify the corresponding feedback and outcome.
+When both fields are present, `combined_result` contains the thinking text inside
+`<think>` delimiters followed by the Execute span. This is a teacher capture for
+review; the controller dispatches the command content only.
 
 Open **Model turns** to inspect the current run or a saved capture. **Model
 input** shows the sent Goal, observation, action history, and world suggestions.
-**Reply and outcome** links the response to its session action and resulting
-checks. **Raw JSON** shows the original Ollama request and response bodies.
+**Reply and outcome** displays incoming thinking and reply text, then links the
+completed response to its session action and resulting checks. **Raw JSON** shows
+the original Ollama request and response stream, along with the assembled reply.
 
 ## Navigation and inspection
 

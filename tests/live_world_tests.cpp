@@ -1,12 +1,41 @@
 #include "MMO/Core/Registries/ProviderRegistry.hpp"
 #include "world_lab/live_world_profile_assignments.hpp"
 #include "world_lab/live_world_turn.hpp"
+#include "world_lab/ollama_chat_stream.hpp"
 #include <iostream>
 
 using namespace GRIM::MMO;
 using namespace GRIM::WorldLab;
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 int main() try {
+    {
+        OllamaChatStream stream;
+        const std::string first = "{\"message\":{\"thinking\":\"Inspect\"},\"done\":false}\n";
+        const std::string second = "{\"message\":{\"thinking\":\" the hub.\"},\"done\":false}\n";
+        const std::string third = "{\"message\":{\"content\":\"look\"},\"done\":false}\n";
+        const std::string final = "{\"message\":{},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":8}";
+        check(stream.append(first.substr(0, 17)) && stream.snapshot().empty(),
+              "A partial Ollama frame produced a premature reply");
+        check(stream.append(first.substr(17) + second) &&
+              nlohmann::json::parse(stream.snapshot()).at("message").at("thinking") == "Inspect the hub.",
+              "Streamed thinking did not accumulate across HTTP chunks");
+        check(stream.append(third + final), "Valid model reply stream was rejected");
+        const auto result = stream.finish(200, {});
+        const auto reply = nlohmann::json::parse(result.body);
+        check(result.error.empty() && result.raw == first + second + third + final &&
+              reply.at("message").at("thinking") == "Inspect the hub." && reply.at("message").at("content") == "look" &&
+              reply.at("done") == true && reply.at("eval_count") == 8,
+              "Completed stream lost its exact bytes, reasoning, command or final metrics");
+
+        OllamaChatStream incomplete;
+        check(incomplete.append(first) && !incomplete.finish(200, {}).error.empty(),
+              "A stream without its terminal frame was accepted as a complete turn");
+        OllamaChatStream cancelled;
+        check(cancelled.append(first), "Initial thinking was rejected");
+        cancelled.cancel();
+        check(!cancelled.append(second) && !cancelled.finish(200, "cancelled").error.empty(),
+              "Cancelled thinking stream was accepted as complete");
+    }
     {
         namespace fs = std::filesystem;
         const auto directory = fs::temp_directory_path() / makeEnvironmentId();
@@ -57,6 +86,20 @@ int main() try {
               results.back().at("feedback") == briefing &&
               modelInput.dump().find("Editor status review") == std::string::npos,
               "System Hub feedback exposed the Goal title or lost the briefing");
+        auto fullWindow = modelInput;
+        slideLiveModelInput(fullWindow, modelInput.dump().size());
+        check(fullWindow == modelInput, "A complete model input was changed unnecessarily");
+        auto expectedWindow = modelInput;
+        expectedWindow["action_results"] = nlohmann::ordered_json::array({results.back()});
+        expectedWindow["omitted_action_results"] = 2;
+        auto slidingWindow = modelInput;
+        slideLiveModelInput(slidingWindow, expectedWindow.dump().size());
+        check(slidingWindow == expectedWindow && buildLiveModelInput(session, 3) == modelInput,
+              "Sliding the model input removed current Goal state or modified session history");
+        bool windowRejected = false;
+        try { slideLiveModelInput(slidingWindow, expectedWindow.dump().size() - 1); }
+        catch (const std::runtime_error&) { windowRejected = true; }
+        check(windowRejected, "An oversized latest action was silently discarded");
         session.setToolExecutionMode(ToolExecutionMode::Sandbox);
         check(session.observation().at("sandbox_profile") == "practice-fixture",
               "Entering Sandbox lost the selected Goal profile");

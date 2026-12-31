@@ -85,8 +85,12 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
     const auto responseBody = turn.value("response_body", std::string{});
     if (details == TurnDetails::Raw) {
         section("HTTP request body", requestBody);
-        if (turn.contains("awaiting_reply")) section("HTTP response", "Waiting for Ollama.");
-        field(turn, "response_body", "HTTP response body");
+        if (turn.contains("awaiting_reply")) section("HTTP response", "Receiving Ollama's reply.");
+        if (turn.contains("stream_response_body") || turn.contains("stream_response_body_bytes")) {
+            field(turn, "stream_response_body", "HTTP response stream");
+            field(turn, "stream_response_body_bytes", "HTTP response stream bytes (invalid UTF-8)");
+            field(turn, "response_body", "Assembled Ollama reply");
+        } else field(turn, "response_body", "HTTP response body");
         field(turn, "response_body_bytes", "HTTP response bytes (invalid UTF-8)");
         field(turn, "transport_error", "Transport error");
         return text;
@@ -149,6 +153,7 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
                     {"world_commands", "World commands"}, {"available_commands", "World commands"},
                     {"callable_tools", "Callable tools and answer"}, {"value_command_templates", "Callable tools and answer"},
                     {"prompt", "Task prompt"}, {"remaining_actions", "Remaining actions"},
+                    {"omitted_action_results", "Older action results omitted"},
                     {"next_requested_action", "Next requested action"}, {"next_requested_editor_tool", "Next requested editor tool"}
                 };
                 const auto label = std::find_if(std::begin(labels), std::end(labels), [&](const auto& entry) { return entry.first == key; });
@@ -160,10 +165,13 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
         return text;
     }
 
-    if (turn.contains("awaiting_reply")) section("Ollama", "Waiting for reply.");
+    if (turn.contains("awaiting_reply")) section("Ollama", "Receiving reply.");
     field(turn, "http_status", "HTTP status");
     const auto response = Json::parse(responseBody, nullptr, false);
     if (response.is_object()) {
+        if (turn.contains("thinking")) field(turn, "thinking", "Qwen's thinking");
+        else if (const auto message = response.find("message"); message != response.end() && message->is_object())
+            field(*message, "thinking", "Qwen's thinking");
         if (const auto message = response.find("message"); message != response.end() && message->contains("content")) {
             const auto content = message->find("content");
             const auto reply = content->is_string() ? Json::parse(content->get_ref<const std::string&>(), nullptr, false) : Json{};
@@ -183,6 +191,8 @@ inline std::string formatModelTurn(const nlohmann::json& turn, const std::vector
     field(turn, "observed_history_index", "Observed history index");
     field(turn, "action_id", "Session action ID");
     field(turn, "resolved_command", "Submitted command");
+    field(turn, "execute_span", "Captured Execute span");
+    field(turn, "combined_result", "Combined thinking and Execute");
     field(turn, "dispatched_command", "Dispatched command");
     field(turn, "transport_error", "Transport error");
     field(turn, "error", "Run error");

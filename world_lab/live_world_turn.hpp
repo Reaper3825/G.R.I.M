@@ -3,6 +3,22 @@
 
 namespace GRIM::WorldLab {
 
+// Bound the serialized model input while preserving a contiguous suffix of
+// action receipts. The session retains the complete history used for grading.
+inline void slideLiveModelInput(nlohmann::ordered_json& input, std::size_t byteBudget) {
+    const auto serializedSize = [&] {
+        return input.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size();
+    };
+    std::size_t omitted = 0;
+    while (serializedSize() > byteBudget && input.at("action_results").size() > 1) {
+        auto& history = input.at("action_results");
+        history.erase(history.begin());
+        input["omitted_action_results"] = ++omitted;
+    }
+    if (serializedSize() > byteBudget)
+        throw std::runtime_error("Live Goal, current observation and latest action exceed the Qwen input window.");
+}
+
 inline nlohmann::ordered_json buildLiveModelInput(const LiveWorldSession& session,
                                                   std::size_t remainingActions) {
     const auto state = session.observation();

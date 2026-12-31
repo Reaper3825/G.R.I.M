@@ -27,6 +27,7 @@ public:
     void setReadOnly(bool value) { readOnly = value; }
     bool isReadOnly() const { return readOnly; }
     void scrollToTop() { scrollOffset = 0.0f; reflowAnchorLine = -1; }
+    void scrollToBottom() { scrollOffset = static_cast<float>(text.size()); reflowAnchorLine = -1; }
     std::string getText() const { return text; }
     std::string getLabel() const { return label; }
     

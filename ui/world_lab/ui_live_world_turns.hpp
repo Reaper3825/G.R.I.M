@@ -47,6 +47,8 @@ public:
         const bool live = source_.getSelectedIndex() == 0;
         const auto count = live ? model_.turns().size() : saved_.turns.size();
         if (count != turnCount_) {
+            if (live && turnCount_ == 0 && count > 0 && detail_.getSelectedIndex() == 0)
+                detail_.setSelectedIndex(1);
             if (count < turnCount_) turn_.setSelectedIndex(0);
             turnCount_ = count;
             std::vector<std::string> turns{"Latest turn"};
@@ -64,7 +66,8 @@ public:
             const auto& history = live ? session_.history() : saved_.history;
             const auto mode = static_cast<GRIM::WorldLab::TurnDetails>(detail_.getSelectedIndex());
             show("Turn " + std::to_string(index + 1) + "\n\n" +
-                 GRIM::WorldLab::formatModelTurn(record, history, mode, live ? std::string{} : saved_.historyError));
+                 GRIM::WorldLab::formatModelTurn(record, history, mode, live ? std::string{} : saved_.historyError),
+                 live && selected == 0 && record.contains("awaiting_reply") && mode == GRIM::WorldLab::TurnDetails::Outcome);
         } catch (const std::exception& error) {
             show("Cannot display this turn. " + std::string(error.what()));
         }
@@ -94,11 +97,12 @@ private:
         refresh(true);
     }
 
-    void show(const std::string& text) {
+    void show(const std::string& text, bool followTail = false) {
         if (displayed_ == text) return;
         displayed_ = text;
         text_.setText(text);
-        text_.scrollToTop();
+        if (followTail) text_.scrollToBottom();
+        else text_.scrollToTop();
     }
 
     const GRIM::WorldLab::LiveWorldModelRun& model_;

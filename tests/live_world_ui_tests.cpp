@@ -18,13 +18,27 @@ void runLiveWorldUITests() {
     {
         GRIM::WorldLab::OllamaTurnTrace turn;
         turn.requestBody = " {\r\n\"messages\" : [] }\n";
-        turn.responseBody = "{\"message\":{\"content\":\"test\"}}\n";
+        turn.responseBody = "{\"message\":{\"thinking\":\"I should inspect the hub.\",\"content\":\"look\"}}\n";
         turn.httpStatus = 200;
         turn.resolvedCommand = turn.dispatchedCommand = "look";
+        turn.actionId = 1;
         auto row = nlohmann::json::parse(turn.toJson(2).dump());
         check(row.at("turn") == 2 && row.at("request_body") == turn.requestBody &&
               row.at("response_body") == turn.responseBody && row.at("http_status") == 200 &&
-              row.at("dispatched_command") == "look", "Ollama trace altered the HTTP payload or lost its command");
+              row.at("dispatched_command") == "look" && row.at("execute_span") == "<execute>\nlook\n</execute>\n" &&
+              row.at("thinking") == "I should inspect the hub." &&
+              row.at("combined_result") == "<think>\nI should inspect the hub.\n</think>\n<execute>\nlook\n</execute>\n",
+              "Ollama trace altered the HTTP payload or lost its Execute span");
+
+        turn.resolvedCommand = "reasoning\nlook";
+        row = turn.toJson(2);
+        check(row.contains("thinking") && !row.contains("execute_span") && !row.contains("combined_result"),
+              "Multiline reasoning became a completed Execute span or lost its thinking");
+        turn.resolvedCommand.reset();
+        row = turn.toJson(2);
+        check(row.contains("thinking") && !row.contains("execute_span") && !row.contains("combined_result"),
+              "A reply without a command became an Execute span or lost its thinking");
+        turn.resolvedCommand = "look";
 
         turn.responseBody.assign(1, static_cast<char>(0xff));
         turn.httpStatus = 503;
@@ -32,7 +46,7 @@ void runLiveWorldUITests() {
         turn.ignored = true;
         row = nlohmann::json::parse(turn.toJson(3).dump());
         check(!row.contains("response_body") && row.at("response_body_bytes") == nlohmann::json::array({255}) &&
-              row.at("ignored_after_stop") == true && row.at("error") == "Expected failure",
+              row.at("ignored_after_stop") == true && row.at("error") == "Expected failure" && !row.contains("execute_span"),
               "Ollama trace lost the malformed response or its failure status");
 
         GRIM::WorldLab::OllamaTurnTrace pending;
@@ -41,6 +55,11 @@ void runLiveWorldUITests() {
         row = pending.toJson(4);
         check(row.at("request_body") == pending.requestBody && row.at("awaiting_reply") == true &&
               !row.contains("http_status"), "An in-flight turn lost its request or reported an HTTP response early");
+        pending.responseBody = R"({"message":{"thinking":"Still reasoning.","content":""},"done":false})";
+        row = pending.toJson(4);
+        check(row.at("thinking") == "Still reasoning." && !row.contains("execute_span") &&
+              GRIM::WorldLab::formatModelTurn(row, {}, GRIM::WorldLab::TurnDetails::Outcome).find("Still reasoning.") != std::string::npos,
+              "The in-flight model turn does not show streamed thinking");
     }
     const auto captureDirectory = std::filesystem::temp_directory_path() / GRIM::WorldLab::makeEnvironmentId();
     struct CaptureCleanup {
@@ -409,7 +428,7 @@ void runLiveWorldUITests() {
               "An empty completion report should allow another reply");
         const auto request = Json::parse(trace[0].at("request_body").get<std::string>());
         const auto instruction = request.at("messages")[0].at("content").get<std::string>();
-        check(!request.contains("format") && instruction.find("response:") != std::string::npos,
+        check(request.at("think") == true && request.at("stream") == true && !request.contains("format") && instruction.find("response:") != std::string::npos,
               "Qwen was not instructed to use a plain-text completion prefix");
         const auto& rejection = live.history().at(trace[1].at("world_history_index").get<std::size_t>());
         check(rejection.state.at("action_status") == "rejected" &&

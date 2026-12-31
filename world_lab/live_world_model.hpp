@@ -2,6 +2,7 @@
 #include <future>
 #include <functional>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,9 +11,10 @@
 
 namespace GRIM::WorldLab {
 class LiveWorldSession;
+class OllamaChatStream;
 
 struct OllamaTurnTrace {
-    std::string requestBody, responseBody, transportError, error;
+    std::string requestBody, responseBody, streamBody, transportError, error;
     std::optional<std::string> resolvedCommand, dispatchedCommand;
     std::optional<std::size_t> observedHistoryIndex, worldHistoryIndex, attemptHistoryIndex;
     std::optional<uint64_t> actionId;
@@ -29,9 +31,10 @@ public:
     struct TransportResponse {
         std::string body, error;
         long status = 0;
+        std::string streamBody;
     };
     using Transport = std::function<TransportResponse(const std::string&)>;
-    explicit LiveWorldModelRun(Transport transport = postOllama) : transport_(std::move(transport)) {}
+    explicit LiveWorldModelRun(Transport transport = {}) : transport_(std::move(transport)) {}
     bool running() const { return running_; }
     bool busy() const;
     const std::string& status() const { return status_; }
@@ -45,13 +48,15 @@ public:
     void tick(LiveWorldSession& session);
 
 private:
-    static TransportResponse postOllama(const std::string& body);
+    static TransportResponse postOllama(const std::string& body, const std::shared_ptr<OllamaChatStream>& stream);
+    void refreshStream();
     void requestTurn(const LiveWorldSession& session);
     void receiveReply(bool ignored);
     void finishAttempt(LiveWorldSession& session, std::optional<std::string> answer);
     void finish(std::string status);
 
     Transport transport_;
+    std::shared_ptr<OllamaChatStream> stream_;
     std::future<TransportResponse> turn_;
     std::optional<uint64_t> pendingAction_;
     std::vector<OllamaTurnTrace> transportTrace_;

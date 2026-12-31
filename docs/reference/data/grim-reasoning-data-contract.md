@@ -1243,6 +1243,14 @@ evidence and private checks for the editor pilot assignments. Uncovered
 requirements yield an unverified verdict. The Qwen adapter projects Goal text,
 check statuses, and permitted action feedback. It advertises `inventory` as a
 discovery command and accepts direct calls to known eligible tools.
+The Ollama turn capture also stores `execute_span`, wrapping a submitted,
+syntactically valid single-line command in the canonical Execute delimiters.
+Qwen's separate `message.thinking` text is preserved verbatim in `thinking`.
+When both fields are present, `combined_result` records the thinking text in
+`<think>` delimiters followed by the Execute span. The combined teacher capture
+requires review and projection into GRIM's configured reasoning spans before
+training. The raw reply and action receipt remain available for review. Final
+answers, ignored replies, and malformed command text do not acquire Execute spans.
 
 The [historical internal demonstrations](../../../DataCollection/curated/grim_internal_state_v1/demonstrations/README.md)
 retain authored action and feedback boundaries. Their private verification

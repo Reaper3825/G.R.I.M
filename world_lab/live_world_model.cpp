@@ -1,5 +1,6 @@
 #include "live_world_model.hpp"
 #include "live_world_turn.hpp"
+#include "ollama_chat_stream.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -14,6 +15,9 @@ namespace {
 using nlohmann::json;
 constexpr auto model = "qwen3.5:9b-q4_K_M";
 constexpr std::size_t maxActions = 12;
+constexpr std::size_t contextTokens = 8192;
+constexpr std::size_t outputReserveTokens = 1024;
+constexpr std::size_t chatTemplateReserve = 128;
 
 template<class F>
 auto runAsync(F work) {
@@ -28,17 +32,22 @@ bool ready(const std::future<T>& work) {
     return work.valid() && work.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
-std::string ollamaRequestBody(const nlohmann::ordered_json& input) {
-    constexpr auto instruction =
+std::string ollamaRequestBody(nlohmann::ordered_json input) {
+    constexpr std::string_view instruction =
         "You operate in GRIM World Lab. Pursue the Goal within its constraints. "
-        "Use the current observation, location, and action results to track progress. "
-        "Use one tool at a time for actions."
-        "Use inventory to discover tools or examine followed by a tool ID for its contract. "
-        "When all Success criteria are Satisfied the Goal is complete, start your reply with response: to indicate completion"
-        "and briefly report what you accomplished.";
+        "Use the supplied observations and action results to determine what is known and what remains necessary. "
+        "When additional information or an action is needed, submit one world command. "
+        "Use inventory to discover tools and examine followed by a tool ID to inspect their contracts. "
+        "When the available information is sufficient, begin your answer with response: followed by your report. "
+        "Verification statuses represent the world's current ability to evaluate a requirement. "
+        "An unverified status may require evaluation after your answer is submitted.";
+    // Qwen's byte-level tokenizer can encode at most one token per input
+    // byte, plus chat template tokens. Reserve space for the current reply.
+    const auto inputBudget = contextTokens - outputReserveTokens - chatTemplateReserve - instruction.size();
+    slideLiveModelInput(input, inputBudget);
     const json body = {
-        {"model", model}, {"think", false}, {"stream", false},
-        {"options", {{"temperature", 0}, {"num_ctx", 8192}, {"num_predict", 1024}}},
+        {"model", model}, {"think", true}, {"stream", true}, {"truncate", false},
+        {"options", {{"temperature", 0}, {"num_ctx", contextTokens}, {"num_predict", -1}}},
         {"messages", json::array({
             {{"role", "system"}, {"content", instruction}},
             {{"role", "user"}, {"content", input.dump(-1, ' ', false, json::error_handler_t::replace)}}
@@ -64,15 +73,19 @@ std::string readOllamaReply(const OllamaTurnTrace& trace) {
 
 }
 
-LiveWorldModelRun::TransportResponse LiveWorldModelRun::postOllama(const std::string& body) {
+LiveWorldModelRun::TransportResponse LiveWorldModelRun::postOllama(const std::string& body, const std::shared_ptr<OllamaChatStream>& stream) {
     try {
         auto result = cpr::Post(
             cpr::Url{"http://127.0.0.1:11434/api/chat"}, cpr::Header{{"Content-Type", "application/json"}},
-            cpr::Body{body}, cpr::ConnectTimeout{3000}, cpr::Timeout{60000},
+            cpr::Body{body}, cpr::ConnectTimeout{3000}, cpr::LowSpeed{1, std::chrono::seconds{60}},
+            cpr::WriteCallback{[stream](std::string_view bytes, intptr_t) { return stream->append(bytes); }},
+            cpr::ProgressCallback{[stream](auto, auto, auto, auto, intptr_t) { return !stream->cancelled(); }},
             cpr::Proxies{{"http", ""}}, cpr::Redirect{false});
-        return {std::move(result.text), result.error ? std::move(result.error.message) : std::string{}, result.status_code};
+        auto response = stream->finish(result.status_code, result.error ? result.error.message : std::string{});
+        return {std::move(response.body), std::move(response.error), result.status_code, std::move(response.raw)};
     } catch (const std::exception& error) {
-        return {{}, error.what(), 0};
+        auto response = stream->finish(0, error.what());
+        return {std::move(response.body), std::move(response.error), 0, std::move(response.raw)};
     }
 }
 
@@ -82,6 +95,8 @@ nlohmann::json OllamaTurnTrace::toJson(std::size_t turn) const {
         record["awaiting_reply"] = true;
     } else {
         record["http_status"] = httpStatus;
+    }
+    if (!awaitingReply || !responseBody.empty()) {
         // Invalid UTF-8 must not make the capture fail or replace response bytes.
         try {
             record["response_body"] = responseBody;
@@ -90,8 +105,41 @@ nlohmann::json OllamaTurnTrace::toJson(std::size_t turn) const {
             record.erase("response_body");
             record["response_body_bytes"] = std::vector<unsigned char>(responseBody.begin(), responseBody.end());
         }
+        const auto response = json::parse(responseBody, nullptr, false);
+        if (response.is_object()) {
+            const auto message = response.find("message");
+            if (message != response.end() && message->is_object()) {
+                const auto thinking = message->find("thinking");
+                if (thinking != message->end() && thinking->is_string())
+                    record["thinking"] = *thinking;
+            }
+        }
     }
-    if (resolvedCommand) record["resolved_command"] = *resolvedCommand;
+    if (!streamBody.empty()) {
+        try {
+            record["stream_response_body"] = streamBody;
+            (void)record.at("stream_response_body").dump();
+        } catch (const json::type_error&) {
+            record.erase("stream_response_body");
+            record["stream_response_body_bytes"] = std::vector<unsigned char>(streamBody.begin(), streamBody.end());
+        }
+    }
+    if (resolvedCommand) {
+        record["resolved_command"] = *resolvedCommand;
+        if (actionId && !ignored && !awaitingReply) {
+            try {
+                const auto command = normalizeWorldCommand(*resolvedCommand);
+                record["execute_span"] = "<execute>\n" + command + "\n</execute>\n";
+            } catch (const std::invalid_argument&) {
+                // Malformed replies remain in the raw trace and rejection
+                // receipt, without becoming a completed Execute span.
+            }
+        }
+    }
+    if (record.contains("thinking") && record.contains("execute_span")) {
+        record["combined_result"] = "<think>\n" + record.at("thinking").get_ref<const std::string&>() +
+            "\n</think>\n" + record.at("execute_span").get_ref<const std::string&>();
+    }
     if (dispatchedCommand) record["dispatched_command"] = *dispatchedCommand;
     if (actionId) record["action_id"] = *actionId;
     if (observedHistoryIndex) record["observed_history_index"] = *observedHistoryIndex;
@@ -134,6 +182,7 @@ void LiveWorldModelRun::finish(std::string status) {
 
 void LiveWorldModelRun::stop() {
     if (running_) {
+        if (stream_) stream_->cancel();
         finishing_ = true;
         finish("Qwen run stopped.");
     }
@@ -156,20 +205,36 @@ void LiveWorldModelRun::requestTurn(const LiveWorldSession& session) {
     const auto used = transportTrace_.size();
     auto input = buildLiveModelInput(session, used < maxActions ? maxActions - used : 0);
     if (!turnFeedback_.empty()) input["turn_feedback"] = std::exchange(turnFeedback_, {});
-    auto body = ollamaRequestBody(input);
+    auto body = ollamaRequestBody(std::move(input));
     auto& trace = transportTrace_.emplace_back();
     trace.requestBody = body;
     trace.awaitingReply = true;
     trace.observedHistoryIndex = session.history().size() - 1;
     ++traceRevision_;
     try {
-        turn_ = runAsync([transport = transport_, body = std::move(body)] { return transport(body); });
+        if (transport_) {
+            turn_ = runAsync([transport = transport_, body = std::move(body)] { return transport(body); });
+        } else {
+            stream_ = std::make_shared<OllamaChatStream>();
+            turn_ = runAsync([stream = stream_, body = std::move(body)] { return postOllama(body, stream); });
+        }
     } catch (const std::exception& error) {
+        stream_.reset();
         trace.awaitingReply = false;
         trace.transportError = error.what();
         throw;
     }
     status_ = "Qwen is choosing the next step...";
+}
+
+void LiveWorldModelRun::refreshStream() {
+    if (!stream_) return;
+    auto body = stream_->snapshot();
+    auto& trace = transportTrace_.back();
+    if (trace.responseBody != body) {
+        trace.responseBody = std::move(body);
+        ++traceRevision_;
+    }
 }
 
 void LiveWorldModelRun::receiveReply(bool ignored) {
@@ -179,13 +244,16 @@ void LiveWorldModelRun::receiveReply(bool ignored) {
     auto response = turn_.get();
     trace.httpStatus = response.status;
     trace.responseBody = std::move(response.body);
+    trace.streamBody = std::move(response.streamBody);
     trace.transportError = std::move(response.error);
     trace.ignored = ignored;
+    stream_.reset();
 }
 
 void LiveWorldModelRun::tick(LiveWorldSession& session) {
     if (!busy()) return;
     try {
+        refreshStream();
         if (pendingAction_) {
             const auto index = session.actionHistoryIndex(*pendingAction_);
             if (!index) return;
@@ -202,7 +270,10 @@ void LiveWorldModelRun::tick(LiveWorldSession& session) {
             }
         }
         if (!running_) {
-            if (ready(turn_)) receiveReply(true);
+            if (turn_.valid()) {
+                if (!ready(turn_)) return;
+                receiveReply(true);
+            }
             if (finishing_) finishAttempt(session, std::nullopt);
             return;
         }
