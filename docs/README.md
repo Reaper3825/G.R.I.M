@@ -36,4 +36,5 @@ For design proposals, engineering investigations, and historical reports, see
 | CAD panel and native CAD viewport | `plugins/cad_plugin` | [CAD provider](../plugins/cad_plugin/README.md) | — |
 | Generic panel operations | `plugins/ui_plugin` | [Panel operations](reference/ui/panel-operations.md) | — |
 | Live world and Goal attempt | [`LiveWorldSession`](../world_lab/live_world_session.hpp) | [Live World](reference/world/live-world.md) | [Live World tests](../tests/live_world_tests.cpp) and [editor provider integration](../tests/text_editor_plugin_tests.cpp) |
+| Local Ollama server lifecycle | [`ollama_server_manager`](../ai/ollama_server_manager.cpp) | [Live World model startup](reference/world/live-world.md#run-a-goal-with-qwen) | — |
 | Provider verb eligibility and argument binding | [`WorldToolDispatch`](../world_lab/world_tool_dispatch.hpp). `ToolRegistry` owns invocation and providers own their handlers. | [Plugin API](reference/plugins/plugin-api.md) | [Application provider integration](../tests/application_plugin_tests.cpp) |

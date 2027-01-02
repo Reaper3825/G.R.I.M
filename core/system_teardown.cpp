@@ -4,6 +4,7 @@
 
 #include "../MMO/UI/UISurfaceRegistry.hpp"
 #include "../ai/grim_text_server_manager.hpp"
+#include "../ai/ollama_server_manager.hpp"
 #include "../bootstrap/bootstrap.hpp"
 #include "../control/devices/server/device_comm_server.hpp"
 #include "../logger.hpp"
@@ -129,6 +130,7 @@ void shutdownApplication(
     }
 
     stopGRIMTextServer();
+    stopOllamaServer();
 
     Mouse::shutdown();
 

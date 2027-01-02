@@ -9,6 +9,7 @@
 #include "logger.hpp"
 #include "ai/ai.hpp"
 #include "ai/grim_text_server_manager.hpp"  // For GRIM-text server
+#include "ai/ollama_server_manager.hpp"
 #include "../MMO/Core/HardwareInventory.hpp"
 #include "../MMO/Core/ResourceSignal.hpp"
 #include "../MMO/Core/ResourceCoordinator.hpp"
@@ -95,6 +96,7 @@ static void bootstrapHardwareAndResources() {
 // Phase 3: Subsystem initialization (voice, RL, server)
 // ================================================================
 static void bootstrapSubsystems() {
+    LOG_PHASE("Ollama server startup", GRIM::startOllamaServer());
     if (aiConfig.value("backend", "auto") == "grim_native") {
         LOG_DEBUG("Bootstrap", "Starting GRIM-text server...");
         if (GRIM::startGRIMTextServer()) {

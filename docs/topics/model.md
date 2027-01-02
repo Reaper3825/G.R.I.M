@@ -24,6 +24,7 @@ then use the guide or reference for the part of the system you are working on.
 | [Telemetry](../reference/model/telemetry.md) | Lattice equations, raw metrics, update order, logging, and observer API |
 | [Runtime processes](../reference/model/runtime-processes.md) | Bridge and worker ownership, options, ports |
 | [Bridges-2 watcher](../reference/model/bridges2-model-watch.md) | Transfer options, stability, and retention |
+| [Remote GRIM datasets](../reference/data/remote-datasets.md) | Private Hugging Face repositories, dataset revisions, upload and download commands |
 
 The [model implementation index](../../resources/models/GRIM-text/GRIM/Docs/README.md)
 contains specialized kernel and runtime documentation. See the

@@ -16,6 +16,7 @@ Look up the interfaces, formats, and behavior of the supported system.
 - [Configuration system](configuration/config-system.md)
 - [Reasoning inference data contract](data/grim-reasoning-data-contract.md)
 - [Runtime dataset stream](data/runtime-dataset-stream.md)
+- [Remote GRIM datasets](data/remote-datasets.md)
 - [Verifier pipeline](data/verifier-diagram.md)
 - [Developer pretraining generator](data/developer-pt-generator.md)
 - [World Lab controls and assets](world/world-lab-reference.md)

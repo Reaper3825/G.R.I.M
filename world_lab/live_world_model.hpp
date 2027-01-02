@@ -35,6 +35,7 @@ public:
     };
     using Transport = std::function<TransportResponse(const std::string&)>;
     explicit LiveWorldModelRun(Transport transport = {}) : transport_(std::move(transport)) {}
+    ~LiveWorldModelRun();
     bool running() const { return running_; }
     bool busy() const;
     const std::string& status() const { return status_; }

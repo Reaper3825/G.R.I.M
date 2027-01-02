@@ -1,6 +1,7 @@
 #include "live_world_model.hpp"
 #include "live_world_turn.hpp"
 #include "ollama_chat_stream.hpp"
+#include "ai/ollama_server_manager.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -58,7 +59,7 @@ std::string ollamaRequestBody(nlohmann::ordered_json input) {
 
 std::string readOllamaReply(const OllamaTurnTrace& trace) {
     if (!trace.transportError.empty())
-        throw std::runtime_error("Ollama at 127.0.0.1:11434: " + trace.transportError);
+        throw std::runtime_error("Ollama at " + std::string(localOllamaUrl) + ": " + trace.transportError);
     const auto response = json::parse(trace.responseBody, nullptr, false);
     if (trace.httpStatus != 200) {
         const auto detail = response.is_object() ? response.value("error", std::string{}) : std::string{};
@@ -76,7 +77,7 @@ std::string readOllamaReply(const OllamaTurnTrace& trace) {
 LiveWorldModelRun::TransportResponse LiveWorldModelRun::postOllama(const std::string& body, const std::shared_ptr<OllamaChatStream>& stream) {
     try {
         auto result = cpr::Post(
-            cpr::Url{"http://127.0.0.1:11434/api/chat"}, cpr::Header{{"Content-Type", "application/json"}},
+            cpr::Url{std::string(localOllamaUrl) + "/api/chat"}, cpr::Header{{"Content-Type", "application/json"}},
             cpr::Body{body}, cpr::ConnectTimeout{3000}, cpr::LowSpeed{1, std::chrono::seconds{60}},
             cpr::WriteCallback{[stream](std::string_view bytes, intptr_t) { return stream->append(bytes); }},
             cpr::ProgressCallback{[stream](auto, auto, auto, auto, intptr_t) { return !stream->cancelled(); }},
@@ -160,6 +161,11 @@ nlohmann::json LiveWorldModelRun::transportTrace() const {
 
 bool LiveWorldModelRun::busy() const {
     return running_ || finishing_ || pendingAction_.has_value() || turn_.valid();
+}
+
+LiveWorldModelRun::~LiveWorldModelRun() {
+    if (stream_) stream_->cancel();
+    if (turn_.valid()) turn_.wait();
 }
 
 void LiveWorldModelRun::start(LiveWorldSession& session) {

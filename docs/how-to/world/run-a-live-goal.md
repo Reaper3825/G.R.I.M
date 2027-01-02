@@ -12,8 +12,10 @@ when available and the configured profile otherwise.
 
 ## Run a Goal with Qwen
 
-With Ollama serving locally, select **Sandbox mode**, choose a Goal, and select
-**Run Qwen**. Qwen drives the same host-owned Live world and staged Sandbox
+On Windows, GRIM starts Ollama automatically when the local API is unavailable.
+Install the Ollama CLI and the `qwen3.5:9b-q4_K_M` model before running a Goal.
+Select **Sandbox mode**, choose a Goal, and select **Run Qwen** to load Qwen on
+its first inference request. Qwen drives the same host-owned Live world and staged Sandbox
 used by manual commands. It can continue an open attempt for the selected Goal.
 Starting a fresh attempt or changing the execution mode resets the room,
 action history, and Sandbox copy.

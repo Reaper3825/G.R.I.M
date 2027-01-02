@@ -52,6 +52,21 @@ course, the demo inspects a working directory and returns to System Hub.
 
 See [Run a Live World Goal](../../how-to/world/run-a-live-goal.md) for the procedure.
 
+On Windows, GRIM bootstrap starts the local Ollama API at
+`http://127.0.0.1:11434` when it is not already available. The host checks the
+installed-model list to establish readiness. If it starts `ollama serve`, it
+owns that process and its runner children until system teardown. An existing
+Ollama API is reused as an external service. Startup failures are logged so
+GRIM can continue to initialize. The executable is resolved from
+`GRIM_OLLAMA_EXECUTABLE` (an absolute path), `PATH`, or the standard Windows
+installation directory under `%LOCALAPPDATA%\Programs\Ollama`.
+
+The server starts without a generation request. **Run Qwen** sends the first
+chat request for `qwen3.5:9b-q4_K_M`, which Ollama loads on demand if the model
+is installed. Ollama's configured idle retention governs the loaded model
+between and after Goal attempts. The model controller cancels and drains its
+active request when the Live view is destroyed.
+
 Qwen's thinking mode is enabled. Ollama returns reasoning in `message.thinking`
 and the controller interprets only `message.content` as a command or answer.
 The controller streams thinking and content into the selected turn while the
